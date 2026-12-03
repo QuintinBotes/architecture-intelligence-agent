@@ -19,7 +19,7 @@ const ctx = (r: FixtureRun, who: string, extra: Partial<WorkflowContext> = {}): 
 const code = (c: string) => (e: unknown) => e instanceof PublicError && e.code === c;
 const snaps = (r: FixtureRun) => {
   const s = r.ingest.corpus.snapshots;
-  return { baselineId: s.find((x) => x.scope === 'git-a/shop')!.id, targetId: s.find((x) => x.label.endsWith('page 81 v7'))!.id, v6: s.find((x) => x.label.endsWith('page 81 v6'))!.id, p99: s.find((x) => x.scope === 'wiki-a/99')!.id };
+  return { baselineId: s.find((x) => x.scope === 'git-a/shop')!.id, targetId: s.find((x) => x.label.endsWith('page 81 v7'))!.id, p99: s.find((x) => x.scope === 'wiki-a/99')!.id };
 };
 const req = (r: FixtureRun, over: Partial<CompareRequest> = {}): CompareRequest =>
   ({ baselineId: snaps(r).baselineId, targetId: snaps(r).targetId, scope: 'component:checkout', mappingVersion: r.ingest.versions.mappings, ...over });

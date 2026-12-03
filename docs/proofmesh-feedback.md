@@ -12,6 +12,10 @@ Build under test: Proofmesh 0.1.0, linked from source at `75319ada` (installed `
 | PM-4 | [#905](https://github.com/QuintinBotes/proofmesh/issues/905) | Snapshot export manifest carries the OS user name and wall-clock time; not reproducible. | Nothing; importer ignores `origin`. Exports must not be shared until fixed. |
 | PM-5 | [#906](https://github.com/QuintinBotes/proofmesh/issues/906) | `--version` does not identify the build; linked clone runs stale `dist` silently. Related #126. | Pinning by version is impossible; pin by commit and rebuilt `dist`. |
 | PM-2 | [#907](https://github.com/QuintinBotes/proofmesh/issues/907) | `export --format csv --out out.csv` creates a directory. | Nothing. |
+| PM-8 | [#924](https://github.com/QuintinBotes/proofmesh/issues/924) | A templated Helm/Kubernetes manifest is indexed with no workload and no reason. | Reporting templated constructs as partial (009 US3 AS2). |
+| PM-9 | [#925](https://github.com/QuintinBotes/proofmesh/issues/925) | A malformed Kubernetes manifest reads as indexed with syntax complete, not `invalid_yaml`. | Quarantining malformed manifests (009 edge case). |
+| PM-10 | [#926](https://github.com/QuintinBotes/proofmesh/issues/926) | OpenAPI remote and relative-file `$ref` are not recorded; operations read as complete. | Reporting remote `$ref` as partial (009 US3 AS2). |
+| PM-11 | [#927](https://github.com/QuintinBotes/proofmesh/issues/927) | Kubernetes workload facts omit `metadata.namespace`. | Environment of declared deployment intent (009 US2 AS3). |
 
 Observed working as intended: `--rev` indexes a commit without reading the working tree; `analysis_mode` is `no_execution`; evidence carries line and byte ranges plus blob sha256 and extractor version; OpenAPI paths and Flask routes are linked by `contract_match`; k8s Deployment image digests are captured; colliding routes are reported `ambiguous` with candidates rather than guessed.
 
