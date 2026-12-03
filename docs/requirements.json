@@ -14,7 +14,8 @@
         { "file": "tests/ledger.test.ts" },
         { "file": "tests/worker.crash.test.ts" },
         { "file": "tests/worker.changes.test.ts" },
-        { "file": "tests/worker.ledger.test.ts" }
+        { "file": "tests/worker.ledger.test.ts" },
+        { "file": "tests/worker.live-context.test.ts" }
       ],
       "blockers": [
         { "what": "Live sync of approved sources (M3): IAM/security gate", "owner": "IAM/security", "link": "https://github.com/QuintinBotes/architecture-intelligence-agent/blob/main/docs/implementation-plan.md" }
@@ -124,6 +125,7 @@
       "id": "R9", "title": "Bounded failure, operations and recoverability",
       "evidence": [
         { "file": "tests/purge.restore.test.ts" },
+        { "file": "tests/extract.errors.test.ts" },
         { "file": "tests/purge.restore-connectors.test.ts" },
         { "file": "tests/worker.faults.test.ts" },
         { "file": "tests/worker.retry.test.ts" },

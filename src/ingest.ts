@@ -24,7 +24,11 @@ export interface Scenario {
   target: { label: string; instance: string; page: string; version: number };
   impactSubject: string;
 }
-export interface GitSource { instance: string; repo: string; path: string; commits: string[] }
+export interface GitSource {
+  instance: string; repo: string; path: string; commits: string[];
+  /** The source commit when `path` holds a local copy of exactly one (a materialized GitHub pin): revisions and the snapshot are recorded under it. */
+  as?: string;
+}
 export interface IngestInput {
   git: GitSource[];
   wikiExports: string[];
@@ -107,6 +111,7 @@ export function ingest(input: IngestInput): IngestResult {
   for (const src of input.git) {
     for (const ref of src.commits) {
       const commit = resolveCommit(src.path, ref);
+      const native = src.as ?? commit;
       const info = commitInfo(src.path, commit);
       const revByPath = new Map<string, { rev: Revision; text: string; bytes: Buffer }>();
       for (const entry of listTree(src.path, commit)) {
@@ -117,24 +122,24 @@ export function ingest(input: IngestInput): IngestResult {
           item = fileItem(src.instance, src.repo, entry.path);
           c.items.push(item);
         }
-        if (!bytes) { limitations.push(`${entry.path}@${commit.slice(0, 12)} exceeds the size cap and was not read`); continue; }
+        if (!bytes) { limitations.push(`${entry.path}@${native.slice(0, 12)} exceeds the size cap and was not read`); continue; }
         let text: string;
-        try { text = canonicalText(bytes); } catch { limitations.push(`${entry.path}@${commit.slice(0, 12)} is not UTF-8 text and was not read`); continue; }
-        const rev = fileRevision(item, commit, info.authoredAt, bytes, input.capturedAt);
+        try { text = canonicalText(bytes); } catch { limitations.push(`${entry.path}@${native.slice(0, 12)} is not UTF-8 text and was not read`); continue; }
+        const rev = fileRevision(item, native, info.authoredAt, bytes, input.capturedAt);
         c.revisions.push(rev);
         item.currentRevision = rev.id; // last pinned commit wins
         revByPath.set(entry.path, { rev, text, bytes });
       }
       c.snapshots.push({
-        id: hid('snap', src.instance, src.repo, commit), scope: `${src.instance}/${src.repo}`, state: 'current',
-        effectiveAt: info.authoredAt, revisionIds: [...revByPath.values()].map((r) => r.rev.id).sort(), label: `${src.repo}@${commit.slice(0, 12)}`,
+        id: hid('snap', src.instance, src.repo, native), scope: `${src.instance}/${src.repo}`, state: 'current',
+        effectiveAt: info.authoredAt, revisionIds: [...revByPath.values()].map((r) => r.rev.id).sort(), label: `${src.repo}@${native.slice(0, 12)}`,
       });
 
       const pm = extractCommit(src.path, commit, input.proofmeshDataDir, src.repo);
       versions.proofmesh = `store ${pm.storeFormat}, export ${pm.exportSchema}, adapters ${pm.adapters.map((a) => `${a.id}@${a.version}`).sort().join(' ')}`;
       importProofmesh(pm, revByPath);
       for (const cv of pm.coverage) {
-        limitations.push(`${cv.path}@${commit.slice(0, 12)}: partial coverage (${cv.reason}: ${cv.detail})`);
+        limitations.push(`${cv.path}@${native.slice(0, 12)}: partial coverage (${cv.reason}: ${cv.detail})`);
         const r = revByPath.get(cv.path);
         if (r) r.rev.coverage = 'partial';
       }
@@ -383,11 +388,12 @@ export function addWikiVersion(b: Builder, instance: string, v: WikiVersion, cap
   // Only an accepted decision that does not declare itself superseded forms a target; supersession
   // declared by another accepted record is applied in authorizedView. Conflicting accepted records all stay.
   if (isDecision && (status !== 'accepted' || refs('superseded-by').length)) return;
-  c.snapshots.push({
-    id: hid('snap', instance, nativeId, v.version), scope: `${instance}/${nativeId}`, state: isDecision ? 'target' : 'current',
-    effectiveAt: v.authoredAt, revisionIds: [rev.id], label: `${instance} page ${nativeId} v${v.version}`,
-  });
+  c.snapshots.push(pageSnapshot(instance, nativeId, v.version, rev, isDecision ? 'target' : 'current'));
 }
+
+export const pageSnapshot = (instance: string, pageId: string, version: number, rev: Revision, state: Snapshot['state']): Snapshot => ({
+  id: hid('snap', instance, pageId, version), scope: `${instance}/${pageId}`, state, effectiveAt: rev.authoredAt ?? rev.capturedAt, revisionIds: [rev.id], label: `${instance} page ${pageId} v${version}`,
+});
 
 /** Rules over target statements; they combine statements of one revision only, so they run per page. */
 export function deriveTargetRules(b: Builder) {
