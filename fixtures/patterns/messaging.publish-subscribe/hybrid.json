@@ -1,0 +1,21 @@
+{
+  "kind": "hybrid",
+  "description": "Fan-out on one event coexists with a synchronous call between the same components and a single-subscriber event.",
+  "expect": { "result": "match", "hypotheses": ["target event:order-placed match", "target event:refund-issued abstain"] },
+  "entities": [
+    { "id": "component:orders", "type": "component", "name": "orders" },
+    { "id": "component:billing", "type": "component", "name": "billing" },
+    { "id": "component:shipping", "type": "component", "name": "shipping" },
+    { "id": "component:ledger", "type": "component", "name": "ledger" },
+    { "id": "event:order-placed", "type": "event", "name": "OrderPlaced" },
+    { "id": "event:refund-issued", "type": "event", "name": "RefundIssued" }
+  ],
+  "claims": [
+    { "id": "k1", "subject": "component:orders", "predicate": "publishes", "object": "event:order-placed", "state": "target", "attrs": {} },
+    { "id": "k2", "subject": "component:billing", "predicate": "consumes", "object": "event:order-placed", "state": "target", "attrs": {} },
+    { "id": "k3", "subject": "component:shipping", "predicate": "consumes", "object": "event:order-placed", "state": "target", "attrs": {} },
+    { "id": "k4", "subject": "component:orders", "predicate": "calls", "object": "component:billing", "state": "target", "attrs": { "style": "sync" } },
+    { "id": "k5", "subject": "component:billing", "predicate": "publishes", "object": "event:refund-issued", "state": "target", "attrs": {} },
+    { "id": "k6", "subject": "component:ledger", "predicate": "consumes", "object": "event:refund-issued", "state": "target", "attrs": {} }
+  ]
+}

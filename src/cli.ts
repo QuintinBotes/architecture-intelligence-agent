@@ -16,7 +16,9 @@ const USAGE = `usage: archintel <command>
   review --ledger <dir|postgres-url> --authority <file> --principal <name> --out <dir>
       query step only: authorize, compare and render from a ledger; spawns no process
   migrate --admin-url <postgres-url>
-      release step only: create or upgrade the server ledger schema as its owning role`;
+      release step only: create or upgrade the server ledger schema as its owning role
+  catalog report [--format json|md]
+      print actual describe/detect/recommend gate state per pattern from catalog/gates.json`;
 
 const opt = (rest: string[], names: string[]) =>
   parseArgs({ args: rest, options: Object.fromEntries(names.map((n) => [n, { type: 'string' as const }])) }).values as Record<string, string | undefined>;
@@ -52,6 +54,14 @@ async function main(argv: string[]): Promise<number> {
     const { files } = reviewPacket({ ingest, authority, principal });
     writeOutput(v.out, files);
     process.stdout.write(`wrote ${Object.keys(files).length} files to ${v.out}\n`);
+    return 0;
+  }
+  if (cmd === 'catalog') {
+    const [sub, ...r] = rest;
+    const v = opt(r, ['format']);
+    if (sub !== 'report' || !['json', 'md', undefined].includes(v.format)) return usage();
+    const { catalogReport } = await import('./catalog.ts');
+    process.stdout.write(catalogReport(v.format === 'md' ? 'md' : 'json'));
     return 0;
   }
   if (cmd === 'migrate') {

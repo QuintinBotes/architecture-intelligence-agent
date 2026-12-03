@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "note": "Actual describe/detect/recommend state per pattern. Namespace defaults, then per-pattern overrides. A gate above disabled must pass promotionCheck (tests/catalog.test.ts re-checks this file).",
+  "defaults": {
+    "*": { "describe": "experimental", "detect": "disabled", "recommend": "disabled" },
+    "unknot": { "describe": "experimental", "detect": "disabled", "recommend": "disabled" }
+  },
+  "patterns": {
+    "unknot/messaging.publish-subscribe": { "detect": "experimental" }
+  }
+}

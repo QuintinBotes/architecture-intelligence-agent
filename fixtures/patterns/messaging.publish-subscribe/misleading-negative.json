@@ -1,0 +1,18 @@
+{
+  "kind": "misleading-negative",
+  "description": "CQRS-like and event-like names over plain synchronous CRUD: no publish or subscribe facts.",
+  "expect": { "result": "no-match", "hypotheses": [] },
+  "entities": [
+    { "id": "component:order-command-handler", "type": "component", "name": "OrderCommandHandler" },
+    { "id": "component:order-query-service", "type": "component", "name": "OrderQueryService" },
+    { "id": "component:order-events-publisher", "type": "component", "name": "OrderEventsPublisher" },
+    { "id": "component:order-event-bus", "type": "component", "name": "OrderEventBus" },
+    { "id": "api:order-read-model", "type": "api", "name": "order-read-model" }
+  ],
+  "claims": [
+    { "id": "k1", "subject": "component:order-command-handler", "predicate": "interacts", "object": "component:order-query-service", "state": "current", "attrs": { "style": "sync-http" } },
+    { "id": "k2", "subject": "component:order-command-handler", "predicate": "consumes", "object": "api:order-read-model", "state": "current", "attrs": {} },
+    { "id": "k3", "subject": "component:order-query-service", "predicate": "consumes", "object": "api:order-read-model", "state": "current", "attrs": {} },
+    { "id": "k4", "subject": "component:order-events-publisher", "predicate": "interacts", "object": "component:order-event-bus", "state": "current", "attrs": { "style": "sync-http" } }
+  ]
+}

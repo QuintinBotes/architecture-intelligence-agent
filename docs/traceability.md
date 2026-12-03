@@ -33,7 +33,7 @@ Build: working tree of this repository, Proofmesh `75319ada` (store 0.19 stale d
 | R5 options | **Partial**: no-change + alternatives, missing constraints requested, catalog descriptions cited | Options derived from visible gap rows only. Constraint input and T05 cases: M4. |
 | R6 local packet, no external writes | **M1 passed** | Seven files; command allowlist; query step under network-denied permission. |
 | R7 least privilege | **M1 simulation passed**: revocation before render, noninterference with hidden page present/absent, outage fail-closed, inert injections | Simulation only; real delegated checks blocked on IAM approval (M3). |
-| R8 open-world catalog | Not started beyond describe-only import of 266 Unknot cards | M4. |
+| R8 open-world catalog | **Partial (#11)**: independent D/E/R gates in `catalog/gates.json`; promotion check (five fixture kinds; detect enable needs ≥20 held-out predictions at ≥90% precision); publish-subscribe detector `experimental`, zero forced matches on its T08 fixtures; custom packs validated against the card schema, describe-only; `archintel catalog report`. No detector `enabled` (no held-out set); recommend gates all disabled; other starter detectors not started. | `tests/catalog.test.ts`, `fixtures/patterns/`. Card schema's external `$ref`s are not vendored, so those fields are unchecked. |
 | R9 bounded failure, ops | Not started beyond fail-closed and PublicError messages | M2/M5. |
 | R10, R11 | Not started | M4/M5. |
 

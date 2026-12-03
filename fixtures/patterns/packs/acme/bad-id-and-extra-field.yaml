@@ -1,0 +1,21 @@
+schema_version: "1.0"
+id: Regional Relay
+name: "Relay with an unknown field"
+category: infrastructure
+problem: "Invalid on purpose: the id breaks the pattern and run is not a card field."
+forces: []
+applicability_signals: []
+required_evidence: []
+preconditions: []
+contraindications: []
+benefits: []
+liabilities: []
+introduced_complexity: []
+architecture_invariants: []
+transformations: []
+proof_obligations: []
+rollback_strategies: []
+composes_with: []
+conflicts_with: []
+version: 1.0.0
+run: "echo never executed"
