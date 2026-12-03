@@ -59,14 +59,15 @@ test('a remote module is partial coverage; nothing is fetched or planned', () =>
   assert.ok(!run.corpus.claims.some((k) => k.object.includes('git.x.test')), 'the module source is reported, not turned into a dependency');
 });
 
-// Known gaps, tracked upstream. Each assertion flips when Proofmesh fixes the issue; then classify the
-// new reason in coverageReason (src/extract/proofmesh.ts) and update docs/support-matrix-artifacts.md.
-test('known gap proofmesh#924: a templated Helm manifest carries no reason', () => {
-  assert.ok(!snap.coverage.some((c) => c.path === 'helm/templates/deployment.yaml'));
-  assert.ok(!snap.symbols.some((s) => s.path === 'helm/templates/deployment.yaml'));
+test('a templated Helm manifest is partial coverage with its reason; nothing is rendered (T010, proofmesh#924)', () => {
+  assert.match(run.limitations.filter((l) => l.startsWith('helm/templates/deployment.yaml@')).join('\n'), /partial coverage \(templated: templated:helm\)/);
+  assert.equal(run.corpus.revisions.find((r) => r.title === 'helm/templates/deployment.yaml')?.coverage, 'partial');
+  assert.ok(!run.corpus.claims.some((k) => k.subject.includes('helm/templates/deployment.yaml')), 'no workload guessed from a template');
 });
-test('known gap proofmesh#925: a malformed Kubernetes manifest reads as indexed', () => {
-  assert.ok(!snap.coverage.some((c) => c.path === 'k8s/broken.yaml'));
+test('a malformed Kubernetes manifest is quarantined as malformed; no claim from it (T011, proofmesh#925)', () => {
+  assert.match(run.limitations.filter((l) => l.startsWith('k8s/broken.yaml@')).join('\n'), /partial coverage \(malformed: invalid_yaml:line \d+: /);
+  assert.equal(run.corpus.revisions.find((r) => r.title === 'k8s/broken.yaml')?.coverage, 'partial');
+  assert.ok(!run.corpus.claims.some((k) => k.subject.includes('k8s/broken.yaml')));
 });
 test('remote and relative OpenAPI $ref are partial coverage; nothing is fetched (T008, proofmesh#926)', () => {
   assert.ok(snap.symbols.some((s) => s.path === 'api/openapi.yaml' && s.kind === 'endpoint'), 'operations are read');
@@ -110,9 +111,9 @@ test('two catalog entries with one name are not merged; review required (T015)',
   assert.ok(owners.every((k) => k.limitations.some((l) => /review required/.test(l))));
   assert.ok(run.limitations.includes('Catalog entity component:default/audit is declared by 2 entries (audit-copy/catalog-info.yaml, audit/catalog-info.yaml); review required, not merged'));
 });
-test('known gap proofmesh#927: workload facts carry no namespace, so no environment is declared', () => {
-  const f = snap.facts.find((x) => x.source.kind === 'workload');
-  assert.ok(f && f.detail.image, 'image digest captured');
-  assert.ok(!JSON.stringify(f.detail).includes('staging'));
-  assert.equal(run.corpus.claims.find((k) => k.attrs.intent === 'deployment')?.env, 'source-only');
+test('deployment intent carries the namespace its manifest declares as its environment (T006, proofmesh#927)', () => {
+  const k = run.corpus.claims.find((x) => x.attrs.intent === 'deployment' && x.subject.includes('k8s/ledger.yaml'));
+  assert.equal(k?.kind, 'declared');
+  assert.equal(k.env, 'staging');
+  assert.ok(k.limitations.some((l) => /not an observed deployment; environment is the namespace the manifest declares/.test(l)));
 });

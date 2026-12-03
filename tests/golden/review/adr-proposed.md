@@ -10,7 +10,7 @@ decision-makers: architecture council (to be confirmed)
 
 ## Context and problem statement
 
-Candidate change in interaction, not proven noncompliance: source shows a synchronous HTTP call, the approved target specifies asynchronous event. Target date 2027-Q1 not yet due. [E2][E3][E4][E5]
+Candidate change in interaction, not proven noncompliance: source shows a synchronous HTTP call, the approved target specifies asynchronous event. Target date 2027-Q1 not yet due. [E1][E3][E4][E5]
 
 ## Decision drivers
 

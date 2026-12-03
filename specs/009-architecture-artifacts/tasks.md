@@ -21,31 +21,32 @@ Blocked tasks stay unchecked and name the upstream issue (constitution VII).
 - [x] T003 [US2] Tests `tests/artifacts.adr.test.ts`: status and supersession are declared claims anchored to the frontmatter line; target snapshots only for accepted, non-superseded decisions; conflicting accepted decisions both kept; checkout ADR-7 v6 forms no target (AS1)
 - [x] T004 [US2] `frontmatterLines` in `src/extract/adr.ts`; decision-record claims and target eligibility in `addWikiVersion`; supersession pass in `deriveTargetRules` (`src/ingest.ts`)
 - [x] T005 [US2] Test then implementation: a Proofmesh `workload` fact is declared deployment intent with a limitation, never observed; no observed production claim (AS3, FR-003)
-- [ ] T006 [US2] Deployment intent carries the environment declared in the manifest — BLOCKED: proofmesh#927 (namespace not extracted; watch test flips)
+- [x] T006 [US2] Deployment intent carries the namespace its manifest declares as its environment; none declared stays `source-only` (`tests/artifacts.ingest.test.ts`); unblocked by proofmesh#927
 - [x] T007 [US2] OpenAPI operations as declared `exposes` claims anchored to their byte and line range, for files a reviewed mapping names (existing importer; checked in M1). Unmapped files need catalog API facts (proofmesh#903)
 - [x] T008 [US2] OpenAPI remote/relative `$ref` reported partial (`external-ref` coverage, never fetched); unblocked by proofmesh#926
 
 ## Phase 3: User Story 3 - Infrastructure as code (P2)
 
 - [x] T009 [US3] Tests then implementation `tests/artifacts.ingest.test.ts`: `PmSnapshot.coverage` from Proofmesh file dispositions and unresolved configuration assertions; ingest limitations with reason classes (oversize, vendored, unsupported, external-module) and `partial` revisions (AS2, edge cases)
-- [ ] T010 [US3] Templated manifests reported partial with a reason — BLOCKED: proofmesh#924 (watch test)
-- [ ] T011 [US3] Malformed manifests quarantined as `malformed` — BLOCKED: proofmesh#925 (watch test; class mapping already in `coverageReason`)
+- [x] T010 [US3] Templated manifests reported partial with reason `templated` (Proofmesh detail `templated:helm` on an indexed file); unblocked by proofmesh#924
+- [x] T011 [US3] Malformed manifests quarantined as `malformed`, no claims (`invalid_yaml`); unblocked by proofmesh#925
 - [ ] T012 [US3] Literal IaC resources as declared claims anchored to their block (Proofmesh already emits Terraform `resource` symbols with ranges; importing them is not in this PR)
 
 ## Phase 4: User Story 1 - Declared ownership and APIs from catalogs (P1)
 
 - [x] T013 [US1] Declared `owned_by` and `provides` from catalog entries, citing the entry's value line (`tests/artifacts.ingest.test.ts`); unblocked by proofmesh#903
-- [ ] T014 [US1] SC-001: checkout packet unchanged with components and APIs from catalog evidence instead of `mappings.json` — BLOCKED: proofmesh#940 (`metadata.title` not recorded, so `Settlement.v1` cannot be named from the catalog; watch test in `tests/proofmesh-contract.test.ts`). Then import component locations (symbol signature) and API definition links
+- [x] T014 [US1] SC-001: checkout packet byte-identical with components and APIs from catalog evidence instead of `mappings.json` (`tests/artifacts.catalog.test.ts`): title, component location and API definition link; reviewed mapping wins on a shared id. Unblocked by proofmesh#940; a value holding `; ` is ambiguous upstream (proofmesh#963). The checkout fixture's `title: Checkout` is dropped: it contradicted the reviewed display name `checkout`
 - [x] T015 [US1] Duplicate catalog names → review required, no merge (`tests/artifacts.ingest.test.ts`)
 - [x] T020 HTTP contract rule with the URL host (proofmesh#902): same-route services infer an interaction only when Proofmesh narrows by a Compose service, and say so (`tests/ingest.http-host.test.ts`)
 
 ## Phase 5: Polish
 
-- [x] T016 Known-gap watch tests for #924–#927 beside the existing #902/#903 watch (SC-002)
+- [x] T016 Known-gap watch tests for #924–#927 beside the existing #902/#903 watch (SC-002); all flipped and replaced by behaviour tests
 - [x] T017 [P] `docs/support-matrix-artifacts.md` (FR-005)
 - [x] T018 [P] `docs/proofmesh-feedback.md` and `docs/traceability.md` R2/R3
 - [x] T019 M1 packet byte-identical; full suite and typecheck on both supported Proofmesh builds
 - [x] T021 Pin Proofmesh `513dd697` (store 0.21); M1 golden regenerated: adapter versions, the call's URL host, and settlement ownership now declared by its catalog entry
+- [x] T022 Pin Proofmesh `6e62c51c` (store 0.21 unchanged); M1 golden regenerated: adapter versions (build and python 0.3.7) and the fixture commit (checkout catalog title dropped); same rows and claims
 
 ## Deferred (named, not built)
 

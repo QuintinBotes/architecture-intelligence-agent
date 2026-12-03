@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-03
 
-**Status**: Draft · Partially **blocked**: SC-001 (catalog in place of the reviewed mapping) on [proofmesh#940](https://github.com/QuintinBotes/proofmesh/issues/940); templated and malformed manifests and manifest environments on proofmesh#924, #925, #927.
+**Status**: Draft · No upstream blocker since the Proofmesh `6e62c51c` pin (proofmesh#924, #925, #927, #940 fixed). Open: literal IaC resources as claims (T012).
 
 **Milestone**: M3 · **Requirements**: R1, R2, R3, R4 · **Eval cases**: T02, T03
 

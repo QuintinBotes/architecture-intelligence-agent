@@ -66,7 +66,8 @@ export function builder(m: Mappings) {
 
   // ---- Reviewed mappings: aliases, scoped to this tenant (R3) ----
   const alias = new Map<string, Set<string>>();
-  for (const x of [...m.components, ...m.apis, ...m.events]) for (const a of [x.name, ...x.aliases]) alias.set(a.toLowerCase(), (alias.get(a.toLowerCase()) ?? new Set()).add(x.id));
+  const addAliases = (x: { id: string; name: string; aliases: string[] }) => { for (const a of [x.name, ...x.aliases]) alias.set(a.toLowerCase(), (alias.get(a.toLowerCase()) ?? new Set()).add(x.id)); };
+  [...m.components, ...m.apis, ...m.events].forEach(addAliases);
   const typeOf = (id: string) => id.split(':')[0];
   const resolveName = (name: string): string => {
     const ids = [...(alias.get(name.toLowerCase()) ?? [])].sort();
@@ -77,7 +78,7 @@ export function builder(m: Mappings) {
     // Unknown names stay unresolved rather than merged with a similar entity.
     return ent(`unresolved:${name}`, 'unresolved', name);
   };
-  return { c, entities, ent, addClaim, resolveName };
+  return { c, entities, ent, addClaim, resolveName, addAliases };
 }
 
 /** A Git path is an item; its identity is revision-local (renames are reviewed links, not identity). */
@@ -94,11 +95,12 @@ export const fileRevision = (item: SourceItem, commit: string, authoredAt: strin
 };
 
 export function ingest(input: IngestInput): IngestResult {
-  const b = builder(input.mappings);
+  // Catalog entries extend the reviewed mapping as commits are read (SC-001); the caller's copy is not changed.
+  const m: Mappings = { ...input.mappings, components: [...input.mappings.components], apis: [...input.mappings.apis] };
+  const b = builder(m);
   const { c, ent, addClaim } = b;
   const limitations: string[] = [];
   const versions = baseVersions(input.mappings);
-  const m = input.mappings;
   const componentOfPath = (p: string) => m.components.find((x) => x.paths.some((pre) => p.startsWith(pre)));
 
   // ---- Git sources: inert blob reads at pinned commits; Proofmesh for code facts ----
@@ -164,6 +166,43 @@ export function ingest(input: IngestInput): IngestResult {
         : origin === 'documentation' || origin === 'human_assertion' || DECLARATIVE.has(extname(path)) ? 'declared' : 'observed';
     const tool = (a: string, v: string) => `proofmesh:${a}@${v}`;
 
+    // Backstage catalog entries (proofmesh#903). A ref two entries declare is not merged: each entry keeps its own claims.
+    const CATALOG_REF = /^(component|api|system|resource|group):([^/]+)\/(.+)$/;
+    const declaredBy = new Map<string, string[]>();
+    for (const s of pm.symbols) if (CATALOG_REF.test(s.qualifiedName)) declaredBy.set(s.qualifiedName, [...(declaredBy.get(s.qualifiedName) ?? []), s.path]);
+    for (const [ref, paths] of declaredBy) if (paths.length > 1) limitations.push(`Catalog entity ${ref} is declared by ${paths.length} entries (${paths.sort().join(', ')}); review required, not merged`);
+    // A ref `kind:namespace/name` becomes the id the reviewed mapping and ADRs use; a group is a team.
+    const catalogId = (ref: string) => {
+      const [, kind, ns, name] = CATALOG_REF.exec(ref)!;
+      return `${kind === 'group' ? 'team' : kind}:${ns === 'default' ? '' : `${ns}/`}${name}`;
+    };
+    const catalogEnt = (ref: string) => {
+      const id = catalogId(ref);
+      return ent(id, id.split(':')[0], [...m.components, ...m.apis].find((x) => x.id === id)?.name ?? CATALOG_REF.exec(ref)![3]);
+    };
+    // SC-001: a catalog Component or API no reviewed mapping names becomes one. Its display name is its title, else its
+    // name; a Component's location is its code path, an API's linked definition is its OpenAPI file. A shared ref maps nothing.
+    const linked = (rule: string, relation?: string) => pm.facts.filter((f) => f.detail.rule === rule && (!relation || f.detail.relation === relation));
+    const definition = new Map(linked('backstage_definition').flatMap((f) => (f.targetFile ? [[f.source.qualifiedName, f.targetFile] as const] : [])));
+    const provider = new Map(linked('backstage_relation', 'providesApis').flatMap((f) => (f.target ? [[f.target.qualifiedName, f.source.qualifiedName] as const] : [])));
+    for (const s of pm.symbols) {
+      const [, kind, , name] = CATALOG_REF.exec(s.qualifiedName) ?? [];
+      if ((kind !== 'component' && kind !== 'api') || declaredBy.get(s.qualifiedName)!.length > 1) continue;
+      const id = catalogId(s.qualifiedName);
+      if ([...m.components, ...m.apis].some((x) => x.id === id)) continue; // the reviewed mapping wins
+      // Title is the signature's last field (proofmesh#940), so it runs to the end; a value holding "; " is ambiguous (proofmesh#963).
+      const title = /(?:^|; )title: (.*)$/.exec(s.signature ?? '')?.[1];
+      const x = { id, name: title ?? name, aliases: title ? [name, title] : [name] };
+      if (kind === 'api') m.apis.push({ ...x, openapi: definition.get(s.qualifiedName) ?? '', provider: provider.has(s.qualifiedName) ? catalogId(provider.get(s.qualifiedName)!) : '' });
+      else {
+        const loc = /(?:^|; )location: (.*?)(?:; title: |$)/.exec(s.signature ?? '')?.[1];
+        // Only a path inside the repository; '.' (the whole repository) and a URL annotation attribute no code.
+        const inRepo = loc && loc !== '.' && !loc.includes(':') && !loc.split('/').includes('..');
+        m.components.push({ ...x, paths: inRepo ? [`${loc}/`] : [] });
+      }
+      b.addAliases(x);
+    }
+
     // Declared endpoints in OpenAPI files belong to the API the mapping names for that file.
     const exposesByEndpoint = new Map<string, Claim>();
     for (const s of pm.symbols) {
@@ -179,18 +218,6 @@ export function ingest(input: IngestInput): IngestResult {
       exposesByEndpoint.set(s.qualifiedName, cl);
     }
 
-    // Backstage catalog entries (proofmesh#903). A ref two entries declare is not merged: each entry keeps its own claims.
-    const CATALOG_REF = /^(component|api|system|resource|group):([^/]+)\/(.+)$/;
-    const declaredBy = new Map<string, string[]>();
-    for (const s of pm.symbols) if (CATALOG_REF.test(s.qualifiedName)) declaredBy.set(s.qualifiedName, [...(declaredBy.get(s.qualifiedName) ?? []), s.path]);
-    for (const [ref, paths] of declaredBy) if (paths.length > 1) limitations.push(`Catalog entity ${ref} is declared by ${paths.length} entries (${paths.sort().join(', ')}); review required, not merged`);
-    // A ref `kind:namespace/name` becomes the id the reviewed mapping and ADRs use; a group is a team.
-    const catalogEnt = (ref: string) => {
-      const [, kind, ns, name] = CATALOG_REF.exec(ref)!;
-      const type = kind === 'group' ? 'team' : kind;
-      const id = `${type}:${ns === 'default' ? '' : `${ns}/`}${name}`;
-      return ent(id, type, [...m.components, ...m.apis].find((x) => x.id === id)?.name ?? name);
-    };
     const CATALOG_PREDICATE: Record<string, string> = { owner: 'owned_by', providesApis: 'provides' };
 
     const calls: { cl: Claim; endpoint: string; from: string }[] = [];
@@ -208,14 +235,16 @@ export function ingest(input: IngestInput): IngestResult {
       const intent = f.source.kind === 'workload';
       const kind = intent ? 'declared' : kindOf(f.origin, f.evidence[0].path);
       const lim: string[] = [];
-      if (intent) lim.push('Declared deployment intent from a manifest, not an observed deployment; environment not extracted (QuintinBotes/proofmesh#927)');
+      // The manifest's namespace is the environment it declares (proofmesh#927); none written, none assumed.
+      const env = intent && f.detail.namespace ? String(f.detail.namespace) : 'source-only';
+      if (intent) lim.push(`Declared deployment intent from a manifest, not an observed deployment; ${env === 'source-only' ? 'the manifest declares no namespace, so no environment' : 'environment is the namespace the manifest declares'}`);
       if (kind === 'observed') lim.push('Static source evidence: production behavior unknown');
       if (f.resolution === 'ambiguous') lim.push(`Ambiguous target: ${f.candidates.length} candidates; requires review`);
       if (shared) lim.push('Catalog name declared by more than one entry; review required, not merged');
       const object = relation && f.resolution !== 'ambiguous' ? catalogEnt(f.detail.ref) : f.target ? codeId(f.target) : f.resolution === 'ambiguous'
         ? ent(`ambiguous:${f.candidates.map((x) => x.qualifiedName).join('|')}`, 'ambiguous', 'ambiguous target') : String(f.detail.image ?? f.detail.callee ?? 'external');
       const cl = addClaim({
-        kind, subject: relation && !shared ? catalogEnt(f.source.qualifiedName) : codeId(f.source), predicate: relation ?? f.type, object, state: 'current', env: 'source-only',
+        kind, subject: relation && !shared ? catalogEnt(f.source.qualifiedName) : codeId(f.source), predicate: relation ?? f.type, object, state: 'current', env,
         validFrom: null, validTo: null, evidence: spans.map((s) => s.id).sort(), premises: [], limitations: lim,
         attrs: Object.fromEntries(Object.entries({ ...f.detail, origin: f.origin, resolution: f.resolution, ...(intent ? { intent: 'deployment' } : {}) }).map(([k, v]) => [k, String(v)])),
         createdBy: tool(f.adapter, f.adapterVersion),
@@ -250,7 +279,6 @@ export function ingest(input: IngestInput): IngestResult {
         createdBy: `${RULES_VERSION}/api-consumer`,
       });
     }
-    // Code attribution to components still rests on the reviewed mapping: catalog entities cannot replace it until they carry their titles (proofmesh#940).
   }
 
   // ---- Wiki exports: page versions and declared statements ----

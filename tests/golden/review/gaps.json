@@ -2,20 +2,40 @@
   "abstained": null,
   "asOf": "2026-12-03T00:00:00Z",
   "baseline": {
-    "id": "snap_06a15519d0d0dff5",
+    "id": "snap_f2e5aef9fe38f34c",
     "label": "Source baseline at commit B"
   },
   "claims": [
     {
       "attrs": {
+        "approval": "accepted",
+        "targetDate": "2027-Q1"
+      },
+      "createdBy": "md1",
+      "env": "production",
+      "evidence": [
+        "E4"
+      ],
+      "id": "k_3b1296b354346fc9",
+      "kind": "declared",
+      "limitations": [],
+      "object": "SettlementRequested",
+      "predicate": "consumes",
+      "premises": [],
+      "state": "target",
+      "subject": "settlement",
+      "validFrom": "2027-01-01T00:00:00.000Z"
+    },
+    {
+      "attrs": {
         "mapping": "openapi-file"
       },
-      "createdBy": "proofmesh:build@0.3.3",
+      "createdBy": "proofmesh:build@0.3.7",
       "env": "source-only",
       "evidence": [
-        "E1"
+        "E2"
       ],
-      "id": "k_2f2d6ee0bcf28d00",
+      "id": "k_476bb62da1d2d03d",
       "kind": "declared",
       "limitations": [
         "Declared contract; serving it in any environment is unverified"
@@ -35,10 +55,10 @@
       "createdBy": "rules1/api-consumer",
       "env": "source-only",
       "evidence": [
-        "E1",
-        "E4"
+        "E2",
+        "E3"
       ],
-      "id": "k_30e1ceb2065433ff",
+      "id": "k_6e28d07edf7246cc",
       "kind": "inferred",
       "limitations": [
         "Inferred from static source and a declared contract"
@@ -46,57 +66,11 @@
       "object": "Settlement.v1",
       "predicate": "consumes",
       "premises": [
-        "k_bd83d35748b15f73",
-        "k_2f2d6ee0bcf28d00"
+        "k_fea5598cd9e594d9",
+        "k_476bb62da1d2d03d"
       ],
       "state": "current",
       "subject": "checkout",
-      "validFrom": null
-    },
-    {
-      "attrs": {
-        "approval": "accepted",
-        "targetDate": "2027-Q1"
-      },
-      "createdBy": "md1",
-      "env": "production",
-      "evidence": [
-        "E5"
-      ],
-      "id": "k_3b1296b354346fc9",
-      "kind": "declared",
-      "limitations": [],
-      "object": "SettlementRequested",
-      "predicate": "consumes",
-      "premises": [],
-      "state": "target",
-      "subject": "settlement",
-      "validFrom": "2027-01-01T00:00:00.000Z"
-    },
-    {
-      "attrs": {
-        "confidence": "1",
-        "endpoint": "POST v1/settle",
-        "host": "settlement.internal",
-        "origin": "contract_match",
-        "path": "v1/settle",
-        "resolution": "resolved",
-        "rule": "http_route"
-      },
-      "createdBy": "proofmesh:seams-http@3",
-      "env": "source-only",
-      "evidence": [
-        "E3",
-        "E4"
-      ],
-      "id": "k_46cc4cb7ce5370be",
-      "kind": "inferred",
-      "limitations": [],
-      "object": "settlement/app:settle",
-      "predicate": "dispatches_to",
-      "premises": [],
-      "state": "current",
-      "subject": "checkout/pay:settle",
       "validFrom": null
     },
     {
@@ -109,8 +83,8 @@
       "createdBy": "rules1/event-hop",
       "env": "production",
       "evidence": [
-        "E2",
-        "E5"
+        "E1",
+        "E4"
       ],
       "id": "k_8ba233c674e3a812",
       "kind": "inferred",
@@ -127,6 +101,53 @@
     },
     {
       "attrs": {
+        "confidence": "1",
+        "endpoint": "POST v1/settle",
+        "host": "settlement.internal",
+        "origin": "contract_match",
+        "path": "v1/settle",
+        "resolution": "resolved",
+        "rule": "http_route"
+      },
+      "createdBy": "proofmesh:seams-http@3",
+      "env": "source-only",
+      "evidence": [
+        "E3",
+        "E5"
+      ],
+      "id": "k_ae2fe1263dd25429",
+      "kind": "inferred",
+      "limitations": [],
+      "object": "settlement/app:settle",
+      "predicate": "dispatches_to",
+      "premises": [],
+      "state": "current",
+      "subject": "checkout/pay:settle",
+      "validFrom": null
+    },
+    {
+      "attrs": {
+        "approval": "accepted",
+        "style": "async-event",
+        "targetDate": "2027-Q1"
+      },
+      "createdBy": "md1",
+      "env": "production",
+      "evidence": [
+        "E1"
+      ],
+      "id": "k_c25e0c801f86aa7f",
+      "kind": "declared",
+      "limitations": [],
+      "object": "SettlementRequested",
+      "predicate": "publishes",
+      "premises": [],
+      "state": "target",
+      "subject": "checkout",
+      "validFrom": "2027-01-01T00:00:00.000Z"
+    },
+    {
+      "attrs": {
         "endpoint": "POST v1/settle",
         "rule": "rules1/http-contract",
         "style": "sync-http"
@@ -135,9 +156,9 @@
       "env": "source-only",
       "evidence": [
         "E3",
-        "E4"
+        "E5"
       ],
-      "id": "k_949300497dd477ed",
+      "id": "k_e2e090f2de4e31bf",
       "kind": "inferred",
       "limitations": [
         "Inferred from static source: whether production runs this path is unknown",
@@ -146,8 +167,8 @@
       "object": "settlement",
       "predicate": "interacts",
       "premises": [
-        "k_bd83d35748b15f73",
-        "k_46cc4cb7ce5370be"
+        "k_fea5598cd9e594d9",
+        "k_ae2fe1263dd25429"
       ],
       "state": "current",
       "subject": "checkout",
@@ -164,12 +185,12 @@
         "url_path": "/v1/settle",
         "url_scheme": "http"
       },
-      "createdBy": "proofmesh:python@0.3.6",
+      "createdBy": "proofmesh:python@0.3.7",
       "env": "source-only",
       "evidence": [
-        "E4"
+        "E3"
       ],
-      "id": "k_bd83d35748b15f73",
+      "id": "k_fea5598cd9e594d9",
       "kind": "observed",
       "limitations": [
         "Static source evidence: production behavior unknown"
@@ -180,27 +201,6 @@
       "state": "current",
       "subject": "checkout/pay:settle",
       "validFrom": null
-    },
-    {
-      "attrs": {
-        "approval": "accepted",
-        "style": "async-event",
-        "targetDate": "2027-Q1"
-      },
-      "createdBy": "md1",
-      "env": "production",
-      "evidence": [
-        "E2"
-      ],
-      "id": "k_c25e0c801f86aa7f",
-      "kind": "declared",
-      "limitations": [],
-      "object": "SettlementRequested",
-      "predicate": "publishes",
-      "premises": [],
-      "state": "target",
-      "subject": "checkout",
-      "validFrom": "2027-01-01T00:00:00.000Z"
     }
   ],
   "concern": "Did checkout adopt the asynchronous settlement decision?",
@@ -212,8 +212,8 @@
     "paths": [
       {
         "evidence": [
-          "E1",
-          "E4"
+          "E2",
+          "E3"
         ],
         "nodes": [
           "Settlement.v1",
@@ -230,11 +230,11 @@
     {
       "baseline": {
         "claimIds": [
-          "k_949300497dd477ed"
+          "k_e2e090f2de4e31bf"
         ],
         "evidence": [
           "E3",
-          "E4"
+          "E5"
         ],
         "text": "synchronous HTTP call inferred from source; production use unknown."
       },
@@ -254,8 +254,8 @@
           "k_8ba233c674e3a812"
         ],
         "evidence": [
-          "E2",
-          "E5"
+          "E1",
+          "E4"
         ],
         "text": "asynchronous event via SettlementRequested per approved target."
       },
@@ -267,15 +267,15 @@
     {
       "baseline": {
         "claimIds": [
-          "k_2f2d6ee0bcf28d00"
+          "k_476bb62da1d2d03d"
         ],
         "evidence": [
-          "E1"
+          "E2"
         ],
         "text": "Declared in the Settlement.v1 contract at the baseline revision."
       },
       "classification": "unresolved-omission",
-      "id": "gap_1508bcd34e8aff3e",
+      "id": "gap_06f9f1d7817162e2",
       "nextAction": "Check consumers of this route with an approved runtime sample and the API owner.",
       "subject": "Settlement.v1 route POST v1/settle",
       "target": {

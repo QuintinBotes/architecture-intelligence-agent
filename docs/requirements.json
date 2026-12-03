@@ -50,8 +50,7 @@
         { "file": "tests/artifacts.ingest.test.ts" }
       ],
       "blockers": [
-        { "what": "Environment from a deployment manifest (upstream Proofmesh)", "owner": "Proofmesh maintainer", "link": "https://github.com/QuintinBotes/proofmesh/issues/927" },
-        { "what": "Architecture artifact ingestion open", "owner": "maintainer", "link": "https://github.com/QuintinBotes/architecture-intelligence-agent/issues/9" }
+        { "what": "Literal IaC resources not imported as declared claims (009 T012)", "owner": "maintainer", "link": "https://github.com/QuintinBotes/architecture-intelligence-agent/issues/9" }
       ]
     },
     {
@@ -61,11 +60,10 @@
         { "file": "tests/workflows.test.ts", "name": "^(compareSnapshots|history) " },
         { "file": "tests/analysis.compare.test.ts" },
         { "file": "tests/artifacts.adr.test.ts" },
-        { "file": "tests/artifacts.ingest.test.ts" }
+        { "file": "tests/artifacts.ingest.test.ts" },
+        { "file": "tests/artifacts.catalog.test.ts" }
       ],
       "blockers": [
-        { "what": "Coverage reason for templated $ref (upstream Proofmesh)", "owner": "Proofmesh maintainer", "link": "https://github.com/QuintinBotes/proofmesh/issues/924" },
-        { "what": "Coverage reason for malformed $ref (upstream Proofmesh)", "owner": "Proofmesh maintainer", "link": "https://github.com/QuintinBotes/proofmesh/issues/925" }
       ]
     },
     {
