@@ -7,7 +7,7 @@
 import pg from 'pg';
 import type { Corpus } from '../model.ts';
 import type { AuditEvent } from '../policy/audit.ts';
-import { PublicError } from '../util.ts';
+import { PublicError, sha256 } from '../util.ts';
 import { checkTenant, derivations, HEAD_SQL, headParams, REDACT_SQL, removeSql, upsertSql, validateCorpus, type Ledger, type Lineage, type PageCommit, type Removal, type RunRecord, type WriteStats } from './port.ts';
 import { col, fromRow, SCHEMA_VERSION, TABLES, table, toRow, type Table } from './schema.ts';
 import { LINEAGE_SQL, lineageOf, type LineageRow } from './sqlite.ts';
@@ -47,9 +47,16 @@ export async function migratePg(adminUrl: string): Promise<void> {
     await c.query('CREATE TABLE IF NOT EXISTS archintel_meta (key TEXT PRIMARY KEY, value TEXT)');
     const v = Number((await c.query(`SELECT value FROM archintel_meta WHERE key = 'schema_version'`)).rows[0]?.value ?? 0);
     if (v > SCHEMA_VERSION) throw new PublicError('LEDGER_VERSION', 'Ledger was written by a newer version.');
-    for (const t of TABLES) for (const s of pgDDL(t)) await c.query(s);
-    await c.query(`GRANT SELECT ON archintel_meta TO ${APP_ROLE}`);
-    await c.query(`INSERT INTO archintel_meta VALUES ('schema_version', $1) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, [String(SCHEMA_VERSION)]);
+    // An unchanged schema is a no-op: re-running ALTER/DROP POLICY takes exclusive locks that deadlock live writers.
+    const ddl = [...TABLES.flatMap(pgDDL), `GRANT SELECT ON archintel_meta TO ${APP_ROLE}`];
+    const digest = sha256(ddl.join(';\n'));
+    const applied = (await c.query(`SELECT value FROM archintel_meta WHERE key = 'ddl_digest'`)).rows[0]?.value;
+    if (applied !== digest || v !== SCHEMA_VERSION) {
+      for (const s of ddl) await c.query(s);
+      for (const [k, val] of [['schema_version', String(SCHEMA_VERSION)], ['ddl_digest', digest]]) {
+        await c.query(`INSERT INTO archintel_meta VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, [k, val]);
+      }
+    }
     await c.query('COMMIT');
   } catch (e) { await c.query('ROLLBACK'); throw e; } finally { await c.end(); }
 }

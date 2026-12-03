@@ -247,6 +247,18 @@ describe('postgres ledger', { skip: !PG && 'ARCHINTEL_PG_URL not set' }, () => {
     try { await c.query(sql); } finally { await c.query('ROLLBACK'); }
   }));
 
+  test('re-running an unchanged migration takes no table locks, so it cannot deadlock a live writer', async () => {
+    await asApp(async (c) => {
+      await c.query('BEGIN');
+      await c.query(`SELECT set_config('app.tenant', $1, true)`, [`mig-${uniq()}`]);
+      await c.query('LOCK TABLE item IN ROW EXCLUSIVE MODE'); // what an open ingest transaction holds
+      try {
+        const done = migratePg(PG!).then(() => 'migrated');
+        assert.equal(await Promise.race([done, new Promise((r) => setTimeout(r, 5000, 'blocked'))]), 'migrated');
+      } finally { await c.query('ROLLBACK'); }
+    });
+  });
+
   test('tenants with colliding IDs: each sees exactly its own world (US2, T07)', async () => {
     const L = await PgLedger.connect(appUrl);
     try {
