@@ -29,4 +29,4 @@ jobs:
       - name: Demo packet
         run: ARCHINTEL_PROOFMESH=$PWD/.tools/proofmesh/packages/proofmesh/bin/proofmesh.mjs npm run demo
       - name: Evaluation gates (dev split; exits non-zero when the release is blocked)
-        run: ARCHINTEL_PROOFMESH=$PWD/.tools/proofmesh/packages/proofmesh/bin/proofmesh.mjs node src/cli.ts eval run --corpus eval/corpus/v1 --split dev --out build/eval
+        run: ARCHINTEL_PROOFMESH=$PWD/.tools/proofmesh/packages/proofmesh/bin/proofmesh.mjs node src/cli.ts eval run --corpus eval/corpus/v1 --split dev --out build/eval-report
