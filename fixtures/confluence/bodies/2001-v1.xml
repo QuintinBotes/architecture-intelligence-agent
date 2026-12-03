@@ -1,0 +1,1 @@
+<h1>Context</h1><p>Settlement is requested at checkout.</p><h2>Decision</h2><p>Checkout calls settlement synchronously.</p>

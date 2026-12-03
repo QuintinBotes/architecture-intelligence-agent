@@ -146,8 +146,11 @@ describe('US1: off by default (SC-001, R6, R7)', () => {
     const outbound = /\bfetch\s*\(|node:(?:net|https|http2|tls|dgram|dns)\b|\bWebSocket\b|\bXMLHttpRequest\b|\b(?:request|get)\s*\(\s*['"`]?https?:/;
     const files = readdirSync(SRC, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts'));
     const users = files.filter((f) => net.test(readFileSync(join(SRC, f), 'utf8'))).map((f) => f.split('\\').join('/'));
+    // Source connectors (features 007, 008) read through their GET-only client in connectors/; they are not a model egress path.
+    assert.deepEqual(users.filter((f) => !f.startsWith('connectors/')), ['interfaces/http.ts', 'synthesis/provider.ts']);
+    for (const f of files.filter((x) => x.startsWith('connectors/') && x !== 'connectors/http.ts')) assert.doesNotMatch(readFileSync(join(SRC, f), 'utf8').replace(/^import type .*$/gm, ''), outbound, f);
+    for (const f of files.filter((x) => x.startsWith('synthesis/'))) assert.doesNotMatch(readFileSync(join(SRC, f), 'utf8'), /connectors\//, f);
     // The local API server (feature 015) imports node:http only to listen on 127.0.0.1; it must not make requests.
-    assert.deepEqual(users, ['interfaces/http.ts', 'synthesis/provider.ts']);
     const server = readFileSync(join(SRC, 'interfaces/http.ts'), 'utf8');
     assert.doesNotMatch(server, outbound);
     assert.match(server, /import \{ createServer, type IncomingMessage, type Server \} from 'node:http'/);
