@@ -1,0 +1,32 @@
+{
+  "comment": "Synthetic Confluence Cloud site for the recorded-response server (tests/confluence-server.ts). Reserved .test names, synthetic IDs and tokens; no real tenant. A page is visible to an account in a group the space grants, unless the page or an ancestor restricts it to groups the account is not in.",
+  "site": "acme.x.test",
+  "spaces": [
+    {"id": "1001", "key": "ARCH", "name": "Architecture", "groups": ["arch-readers"]},
+    {"id": "1002", "key": "SRE", "name": "Reliability", "groups": ["arch-readers"]},
+    {"id": "1003", "key": "HR", "name": "People", "groups": ["hr"]}
+  ],
+  "accounts": {
+    "synthetic-crawler-token": {"accountId": "acct-crawler", "groups": ["arch-readers", "sre", "hr"]},
+    "synthetic-user-alice": {"accountId": "acct-alice", "groups": ["arch-readers"]},
+    "synthetic-user-bob": {"accountId": "acct-bob", "groups": ["arch-readers", "sre"]}
+  },
+  "pages": [
+    {"id": "2001", "spaceId": "1001", "parentId": null, "title": "ADR-7 Settlement requests", "status": "current", "restrictedTo": null,
+     "versions": [
+       {"number": 1, "createdAt": "2026-10-01T09:00:00.000Z", "body": "bodies/2001-v1.xml"},
+       {"number": 2, "createdAt": "2026-10-15T09:00:00.000Z", "body": "bodies/2001-v2.xml"}]},
+    {"id": "2002", "spaceId": "1001", "parentId": "2001", "title": "Incident review notes", "status": "current", "restrictedTo": ["sre"],
+     "versions": [
+       {"number": 1, "createdAt": "2026-10-20T09:00:00.000Z", "body": "bodies/2002-v1.xml"}]},
+    {"id": "2003", "spaceId": "1001", "parentId": "2002", "title": "Ledger failover design", "status": "current", "restrictedTo": null,
+     "versions": [
+       {"number": 1, "createdAt": "2026-10-21T09:00:00.000Z", "body": "bodies/2003-v1.xml"}]},
+    {"id": "2101", "spaceId": "1002", "parentId": null, "title": "Checkout current state", "status": "current", "restrictedTo": null,
+     "versions": [
+       {"number": 3, "createdAt": "2026-11-01T09:00:00.000Z", "body": "bodies/2101-v3.xml"}]},
+    {"id": "2301", "spaceId": "1003", "parentId": null, "title": "Not allowlisted", "status": "current", "restrictedTo": null,
+     "versions": [
+       {"number": 1, "createdAt": "2026-11-02T09:00:00.000Z", "body": "bodies/2301-v1.xml"}]}
+  ]
+}

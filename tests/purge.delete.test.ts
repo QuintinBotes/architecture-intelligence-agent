@@ -118,6 +118,22 @@ for (const kind of LEDGERS) {
       assert.equal(sum((await purge(ls.purge, t, { now: NOW, log })).removed), 0);
     });
 
+    test('a Git path removed at a commit is marked deleted but not tombstoned: its history stays in the repository', async () => {
+      const t = `gitdel-${uniq()}`;
+      const log = join(tmp(), 'tombstones.log');
+      const { o, fx } = setup({ scope: 'git-a' });
+      const w = { ...o, ledger: ls.app, tenant: t, tombstoneLog: log };
+      await runWorker(w);
+      const LATER = '2026-12-02T00:00:00Z';
+      fx.add('git-a', { op: 'delete', at: LATER, ref: { instance: 'git-a', nativeId: 'shop:checkout/pay.py', kind: 'file', parent: 'repo:shop', revision: 'c0ffee', authoredAt: LATER } });
+      await runJob(w, 'incremental');
+      const id = hid('item', 'git-a', 'shop:checkout/pay.py');
+      assert.equal((await ls.app.corpus(t)).items.find((i) => i.id === id)!.lifecycle, 'deleted');
+      assert.deepEqual([await ls.app.state(t, 'tombstone'), readTombstones(log, t)], [[], []]);
+      assert.equal(sum((await purge(ls.purge, t, { now: NOW, log })).removed), 0);
+      assert.ok((await ls.app.corpus(t)).revisions.some((r) => r.itemId === id));
+    });
+
     test('shared evidence: only claims whose every premise survives are kept; none is invented', async () => {
       const t = `shared-${uniq()}`;
       const c = run.produced.corpus;

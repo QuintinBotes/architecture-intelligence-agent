@@ -7,6 +7,7 @@ import type { AuditLog } from './policy/audit.ts';
 import { PolicyBroker } from './policy/broker.ts';
 import { PublicError, sha256, stableStringify } from './util.ts';
 import { renderFiles } from './render.ts';
+import { countFallback, timed } from './ops/metrics.ts';
 
 export interface PacketRequest {
   ingest: Ingest;
@@ -37,12 +38,20 @@ export interface Packet {
 
 const PURPOSES: Purpose[] = ['retrieve', 'cite', 'export'];
 
+/** The scenario's pinned baseline and target snapshots in a corpus or authorized view, when present. */
+export function scenarioSnapshots(ingest: Ingest, view: Corpus): { baseline: Snapshot | null; target: Snapshot | null } {
+  const { scenario } = ingest;
+  const findSnap = (pred: (s: Snapshot) => boolean) => view.snapshots.find(pred) ?? null;
+  return {
+    baseline: findSnap((s) => s.scope === `${scenario.baseline.instance}/${scenario.baseline.repo}` && s.revisionIds.length > 0
+      && view.revisions.some((r) => s.revisionIds.includes(r.id) && r.nativeRevision === ingest.baselineCommit)),
+    target: findSnap((s) => s.scope === `${scenario.target.instance}/${scenario.target.page}` && s.label.endsWith(`v${scenario.target.version}`)),
+  };
+}
+
 export function buildPacket(req: PacketRequest, view: Corpus): Packet {
   const { scenario, versions } = req.ingest;
-  const findSnap = (pred: (s: Snapshot) => boolean) => view.snapshots.find(pred) ?? null;
-  const baseline = findSnap((s) => s.scope === `${scenario.baseline.instance}/${scenario.baseline.repo}` && s.revisionIds.length > 0
-    && view.revisions.some((r) => s.revisionIds.includes(r.id) && r.nativeRevision === req.ingest.baselineCommit));
-  const target = findSnap((s) => s.scope === `${scenario.target.instance}/${scenario.target.page}` && s.label.endsWith(`v${scenario.target.version}`));
+  const { baseline, target } = scenarioSnapshots(req.ingest, view);
   // Missing and forbidden look the same: a generic reason, no names.
   const abstained = !baseline || !target ? 'Comparable baseline and target evidence is not available to this requester.' : null;
   const gaps = abstained ? [] : compare(view, baseline!, target!, scenario.asOf);
@@ -74,9 +83,12 @@ export function buildPacket(req: PacketRequest, view: Corpus): Packet {
 }
 
 /** Authorize → build → recheck before render. Recomputes from still-authorized inputs, else fails closed. */
-export function reviewPacket(req: PacketRequest): { packet: Packet; files: Record<string, string> } {
+export const reviewPacket = (req: PacketRequest) => timed('review', () => reviewPacketUntimed(req));
+
+function reviewPacketUntimed(req: PacketRequest): { packet: Packet; files: Record<string, string> } {
   const broker = new PolicyBroker(req.authority, req.audit);
   for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt) countFallback('authz_changed');
     const view = authorizedView(req.ingest.corpus, req.principal, broker, PURPOSES);
     if (!view.revisions.length) throw new PublicError('POLICY_BLOCK', 'No evidence is available to this requester for export.');
     const packet = buildPacket(req, view);

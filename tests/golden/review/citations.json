@@ -1,0 +1,120 @@
+[
+  {
+    "bodyDigest": "sha256:25eb1913f52d4ce04d841bad47ed28f2aaa0450ce9d770460da0a3e684a8c18f",
+    "claimKinds": [
+      "declared",
+      "inferred"
+    ],
+    "handle": "E1",
+    "item": "shop:settlement/openapi.yaml",
+    "locator": "resolver:git-a/shop/fc595af33cf4c8876cb6c5ad7a69d5c4773b29f8/settlement/openapi.yaml#L7-L12",
+    "parser": "git-blob1",
+    "quoteDigest": "sha256:d1dfee46cf853e5972a840e09d087a4934c7d2e2f6a5a083cc6f8c695073adfd",
+    "revision": "fc595af33cf4c8876cb6c5ad7a69d5c4773b29f8",
+    "selector": {
+      "bytes": [
+        80,
+        222
+      ],
+      "lines": [
+        7,
+        12
+      ]
+    },
+    "source": "git-a",
+    "spanId": "span_1aec31b2a4baf480"
+  },
+  {
+    "bodyDigest": "sha256:16bf3b4c0db4bb322f32cf90a1ecc064332e6e9642d8727ee9327969a4531719",
+    "claimKinds": [
+      "declared"
+    ],
+    "handle": "E2",
+    "item": "81",
+    "locator": "resolver:wiki-a/81/7#Decision:1",
+    "parser": "md1",
+    "quoteDigest": "sha256:563f9a7d76836c3244924446bdab39ab1b7fc30cb7187e3ded3bbcaa0585877c",
+    "revision": "7",
+    "selector": {
+      "heading": "Decision",
+      "lines": [
+        15,
+        15
+      ],
+      "occurrence": 1
+    },
+    "source": "wiki-a",
+    "spanId": "span_3d6196b51dfb78d5"
+  },
+  {
+    "bodyDigest": "sha256:ae3cba026740c1d7941635feca9fe275a36920db85a43c0ded12e7d5edb9a016",
+    "claimKinds": [
+      "inferred"
+    ],
+    "handle": "E3",
+    "item": "shop:settlement/app.py",
+    "locator": "resolver:git-a/shop/fc595af33cf4c8876cb6c5ad7a69d5c4773b29f8/settlement/app.py#L8-L10",
+    "parser": "git-blob1",
+    "quoteDigest": "sha256:69961074b6f44b844f8928900dc978d84e1a7d037f69e50763375de959af4b6a",
+    "revision": "fc595af33cf4c8876cb6c5ad7a69d5c4773b29f8",
+    "selector": {
+      "bytes": [
+        142,
+        242
+      ],
+      "lines": [
+        8,
+        10
+      ]
+    },
+    "source": "git-a",
+    "spanId": "span_4063d8aec3ecce54"
+  },
+  {
+    "bodyDigest": "sha256:6643649c0b33b5225d94b4bcecc4bac9e2479732f8ba853669f15296474d35e2",
+    "claimKinds": [
+      "inferred",
+      "observed"
+    ],
+    "handle": "E4",
+    "item": "shop:checkout/pay.py",
+    "locator": "resolver:git-a/shop/fc595af33cf4c8876cb6c5ad7a69d5c4773b29f8/checkout/pay.py#L10-L14",
+    "parser": "git-blob1",
+    "quoteDigest": "sha256:aac641a8fda0c49c76a99b9073b4131e43b89949168b831eefa5a212c185a01b",
+    "revision": "fc595af33cf4c8876cb6c5ad7a69d5c4773b29f8",
+    "selector": {
+      "bytes": [
+        331,
+        454
+      ],
+      "lines": [
+        10,
+        14
+      ]
+    },
+    "source": "git-a",
+    "spanId": "span_87d2de00441af995"
+  },
+  {
+    "bodyDigest": "sha256:16bf3b4c0db4bb322f32cf90a1ecc064332e6e9642d8727ee9327969a4531719",
+    "claimKinds": [
+      "declared"
+    ],
+    "handle": "E5",
+    "item": "81",
+    "locator": "resolver:wiki-a/81/7#Decision:1",
+    "parser": "md1",
+    "quoteDigest": "sha256:d8f0c7ac7799290292f55ed8945280138dcdebac1e562e461494b38f0c5f8fa8",
+    "revision": "7",
+    "selector": {
+      "heading": "Decision",
+      "lines": [
+        16,
+        16
+      ],
+      "occurrence": 1
+    },
+    "source": "wiki-a",
+    "spanId": "span_8ca2344c44d4b1e5"
+  }
+]

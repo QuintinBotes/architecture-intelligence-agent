@@ -32,6 +32,20 @@ Try `--principal sre` (sees a restricted note) or `--principal guest` (no export
 Split worker and query steps: `node src/cli.ts ingest-fixture --ledger l.json`, then `node src/cli.ts review --ledger l.json --authority fixtures/checkout/authority.json --principal reviewer --out out/`, or search authorized evidence with `node src/cli.ts query --ledger l.json --authority fixtures/checkout/authority.json --principal reviewer --concern "settlement interaction"` (query steps spawn nothing; the review step spawns nothing and runs under Node's network-denied permission model in tests).
 The query step also accepts a signed token instead of a fixture principal name: `--token <file> --jwks fixtures/checkout/idp/jwks.json` (synthetic test-only IdP, see `fixtures/checkout/idp/README.md`).
 
+## Interfaces
+
+The CLI, a local HTTP API and a read-only MCP server all call one typed service (`src/service.ts`) with five gated operations: `queryEvidence`, `impactPaths`, `compareSnapshots`, `draftPacket` and `resolveCitation`. Each takes a bearer token, which the service verifies before it reads input or opens the ledger; the principal and tenant come from that token, and a request naming a `principal` or `tenant` is refused. Every answer carries `schemaVersion`, `requestId`, `asOf`, `coverage` and `partial`.
+
+```sh
+TOKEN=$(node fixtures/checkout/idp/idp.ts sub-0001)        # TEST-ONLY synthetic IdP
+node src/cli.ts serve --ledger l --authority fixtures/checkout/authority.json --jwks fixtures/checkout/idp/jwks.json --port 7410
+curl -s -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' -d '{"concern":"settlement"}' http://127.0.0.1:7410/v1/queryEvidence
+echo "$TOKEN" > token.jwt
+node src/cli.ts mcp --ledger l --authority fixtures/checkout/authority.json --jwks fixtures/checkout/idp/jwks.json --token-file token.jwt
+```
+
+HTTP binds 127.0.0.1 only, takes JSON bodies up to 64 KiB, answers within 10 s (else `503` with `Retry-After`), sends no CORS headers, and gives one generic error shape; a hidden and a nonexistent item get the same answer. The MCP server speaks JSON-RPC 2.0 over stdio (`initialize`, `tools/list`, `tools/call`), with one read-only tool per operation; its principal is the token given at start, re-verified on every call. Operator functions (`migrate`, `ingest-fixture`, sync) have no route or tool. The Claude Code plugin in [`integrations/claude-code/`](integrations/claude-code/README.md) only starts `archintel mcp`.
+
 ## Dogfooding
 
 Proofmesh and the memory plugin are used here and their gaps are fixed upstream, not worked around: [Proofmesh feedback](docs/proofmesh-feedback.md), [memory feedback](docs/memory-plugin-feedback.md). Unknot pattern cards are vendored read-only in `vendor/unknot`.
@@ -69,6 +83,24 @@ node src/cli.ts worker run --ledger build/ledger --scope wiki-a --phase reconcil
 - A wiki rename keeps the page's identity. A Git rename becomes a `proposed` link for review. A page that moves to another scope is hidden until a fresh permission decision, because its stored parent is immutable.
 
 Worker state lives in the ledger tables `job`, `quarantine` and `coverage`.
+
+## Deploy
+
+One image serves the worker and query steps (ADR-010). It is distroless (no shell), runs as `nonroot`, and works with a read-only root filesystem: it writes only to `/tmp` and `/data`. Proofmesh is built inside it from the pinned commit.
+
+```sh
+docker build -t archintel .
+docker run --rm --read-only --tmpfs /tmp --network none --cap-drop ALL -v archintel-data:/data archintel   # demo packet → /data/review
+```
+
+Local pilot with PostgreSQL (synthetic fixture only). A one-shot `migrate` service holds the owning role. The `worker` and `review` services log in as `archintel_svc`, a member of the non-owner `archintel_app` role. All services sit on an `internal` network with no egress:
+
+```sh
+export POSTGRES_PASSWORD=… ARCHINTEL_OWNER_PASSWORD=… ARCHINTEL_APP_PASSWORD=…
+docker compose up --build
+```
+
+Operations: [runbooks](docs/runbooks/README.md), backups and the restore drill (`node scripts/backup.ts drill`), the load test (`node scripts/load.ts`, writes `build/load-report.json`), and process metrics for the HTTP server (`metricsText()` in `src/ops/metrics.ts`). CI also runs a secret scan, a dependency audit, a licence allowlist and an SBOM. It diffs the demo packet against `tests/golden/review/`. After an intentional output change, regenerate the golden with `npm run demo && rm -rf tests/golden/review && cp -R build/review tests/golden/review`. No live deployment exists: a named service owner and an escalation rota are prerequisites.
 
 ## Tracking
 

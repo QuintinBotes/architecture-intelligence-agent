@@ -9,12 +9,17 @@
 import { sourceRef } from '../authz.ts';
 import type { Corpus, Coverage, Selector } from '../model.ts';
 import { hid } from '../util.ts';
+import { timed } from '../ops/metrics.ts';
 
 export const MAX_LIMIT = 12;
 const K1 = 1.2, B = 0.75;
 
 export interface Envelope { schemaVersion: '1'; requestId: string; asOf: string; coverage: Coverage; partial: boolean }
-export interface RequestContext { asOf: string; requestId?: string }
+export interface RequestContext {
+  asOf: string; requestId?: string;
+  /** Set when the source authority could not answer (authorityUnavailable): no hits must not read as "no evidence". */
+  authorityUnavailable?: boolean;
+}
 export interface EvidenceRequest { concern: string; query?: string; snapshotId?: string; limit?: number }
 export interface EvidenceHit {
   spanHandle: string; locator: string; selector: Selector; kind: string; scope: string; coverage: Coverage;
@@ -29,7 +34,9 @@ export const tokenize = (text: string): string[] =>
 /** Deterministic request ID unless the caller injects one. */
 export const requestId = (ctx: RequestContext, ...parts: unknown[]) => ctx.requestId ?? hid('req', ctx.asOf, ...parts);
 
-export function queryEvidence(view: Corpus, req: EvidenceRequest, ctx: RequestContext): EvidenceResult {
+export const queryEvidence = (view: Corpus, req: EvidenceRequest, ctx: RequestContext) => timed('query', () => queryEvidenceUntimed(view, req, ctx));
+
+function queryEvidenceUntimed(view: Corpus, req: EvidenceRequest, ctx: RequestContext): EvidenceResult {
   const text = req.query ?? req.concern;
   const limit = Math.min(Math.max(Math.trunc(req.limit ?? MAX_LIMIT), 1), MAX_LIMIT);
   // A denied snapshot and a nonexistent one both leave no documents.
@@ -71,9 +78,10 @@ export function queryEvidence(view: Corpus, req: EvidenceRequest, ctx: RequestCo
     score: Math.round(score * 1e6) / 1e6,
   }));
   const truncated = scored.length > hits.length;
-  const coverage: Coverage = !hits.length ? 'unsupported' : hits.some((h) => h.coverage !== 'supported') ? 'partial' : 'supported';
+  const coverage: Coverage = ctx.authorityUnavailable ? 'unavailable'
+    : !hits.length ? 'unsupported' : hits.some((h) => h.coverage !== 'supported') ? 'partial' : 'supported';
   return {
     schemaVersion: '1', requestId: requestId(ctx, 'queryEvidence', req.concern, text, req.snapshotId ?? null, limit), asOf: ctx.asOf,
-    coverage, partial: truncated || coverage === 'partial', matched: scored.length, truncated, hits,
+    coverage, partial: truncated || coverage === 'partial' || coverage === 'unavailable', matched: scored.length, truncated, hits,
   };
 }

@@ -6,7 +6,7 @@ The catalog is a vocabulary and a set of testable hypotheses, not a menu the age
 
 Describe (D) means explain intent, forces and tradeoffs with references. Detect (E) means report evidence consistent with a pattern, along with scope, counterexamples and uncertainty. Recommend (R) means compare it with a simpler alternative for a particular decision, check prerequisites and disqualifiers, and propose validation. D does not imply E or R. A technology name is never a sufficient detector.
 
-Coverage below is a **design target**, not shipped functionality. `seed` means validate in the small pilot; `reference` means curate descriptions only; `later` needs new data, evaluation or expertise; `off` means no classifier or recommender is proposed. Publish a machine-readable per-record matrix of actual `disabled | experimental | validated | deprecated` statuses, pack version, tested languages/sources, reviewer and fixture IDs. All actual capabilities start disabled. No worldwide completeness or adoption claim.
+Coverage below is a **design target**, not shipped functionality. `seed` means validate in the small pilot; `reference` means curate descriptions only; `later` needs new data, evaluation or expertise; `off` means no classifier or recommender is proposed. Publish a machine-readable per-record matrix of actual `disabled | experimental | enabled` statuses per capability (as implemented in `catalog/gates.json` and reported by `archintel catalog report`; a retired pattern goes back to `disabled` with a reason), pack version, tested languages/sources, reviewer and fixture IDs. All actual capabilities start disabled. No worldwide completeness or adoption claim.
 
 | Problem / family | Examples to cover; evidence and traps | D / E / R plan |
 |---|---|---|

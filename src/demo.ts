@@ -75,7 +75,8 @@ export function writeOutput(out: string, files: Record<string, string>, prov?: P
 
 export function runDemo(principalName: string, out: string, run: FixtureRun, hooks?: PacketRequest['hooks']): Record<string, string> {
   const principal = run.authority.principal(principalName);
-  const { packet, files } = reviewPacket({ ingest: run.ingest, authority: run.authority, principal, hooks });
-  writeOutput(out, files, provenance(packet));
+  // The demo writes a throwaway local packet (byte-fixed by tests/golden/review), not a managed output: no provenance.
+  const { files } = reviewPacket({ ingest: run.ingest, authority: run.authority, principal, hooks });
+  writeOutput(out, files);
   return files;
 }

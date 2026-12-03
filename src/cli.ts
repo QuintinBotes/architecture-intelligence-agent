@@ -5,16 +5,17 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { authorizedView, FixtureAuthority, type AuthorityConfig } from './authz.ts';
+import { authorityUnavailable, authorizedView, FixtureAuthority, type AuthorityConfig } from './authz.ts';
 import { FixtureConnector } from './connectors/fixture.ts';
 import { ingestFixture, provenance, runDemo, writeOutput } from './demo.ts';
-import { fixturePath, loadJson, type Mappings, type Scenario } from './ingest.ts';
+import { baseVersions, fixturePath, loadJson, type Mappings, type Scenario } from './ingest.ts';
 import { loadIngest, openLedger, runRecord } from './ledger/port.ts';
 import { reviewPacket } from './packet.ts';
 import { AuditLog } from './policy/audit.ts';
 import { PolicyBroker } from './policy/broker.ts';
 import { authenticate } from './policy/identity.ts';
 import { queryEvidence } from './retrieval/lexical.ts';
+import { resolveCommit } from './sources/git.ts';
 import { PublicError, stableStringify } from './util.ts';
 import { runJob, runWorker, type Phase, type WorkerOptions } from './worker/worker.ts';
 
@@ -38,6 +39,19 @@ const USAGE = `usage: archintel <command>
       --principal names a fixture principal without a token (demo and tests only)
   query --ledger <dir|postgres-url> --authority <file> --principal <name> --concern <text> [--tombstones <file>]
       query step only: up to 12 authorized evidence spans for a concern, as JSON; spawns no process
+  workflow <ask|compare|impact|options|history|migrate|views|cite> --ledger <dir|postgres-url> --authority <file>
+      (--token <file> --jwks <file> | --principal <name>) [--out <dir>] [--tombstones <file>] plus, per workflow:
+      ask --question <text> | impact --entity <id> | history --as-of <iso> | views --scope <entity>
+      compare|options|migrate --scope <entity> [--baseline <snap> --target <snap> --mapping-version <v>]
+      options [--loss-tolerance zero|bounded] [--latency-budget can-wait-for-dependency|cannot-wait-for-dependency]
+              [--team-capacity can-operate-broker|cannot-operate-broker]
+      cite --handle <span> --purpose <retrieve|cite|export>
+      query step only: template-only review workflows on the authorized view, rechecked before
+      output; JSON on stdout, or files under --out for migrate and views; spawns no process
+  serve --ledger <dir|postgres-url> --authority <file> --jwks <file> [--port <n>] [--tombstones <file>]
+      local HTTP API on 127.0.0.1: POST /v1/<operation> with a bearer token; query operations only
+  mcp --ledger <dir|postgres-url> --authority <file> --jwks <file> (--token-file <file> | env ARCHINTEL_TOKEN) [--tombstones <file>]
+      read-only MCP server on stdio for Claude Code; the token is the principal for every call
   migrate --admin-url <postgres-url>
       release step only: create or upgrade the server ledger schema as its owning role
   catalog report [--format json|md]
@@ -85,6 +99,7 @@ async function main(argv: string[]): Promise<number> {
     const killAt = process.env.ARCHINTEL_KILL_AT;
     const seen = new Map<string, number>();
     try {
+      const scenario = loadJson<Scenario>(join(fixture, 'scenario.json'));
       const o: WorkerOptions = {
         ...fixtureWorker(fixture, ledger, v.scope, work, v.tombstones),
         checkpoint: (name) => {
@@ -93,6 +108,12 @@ async function main(argv: string[]): Promise<number> {
         },
       };
       const job = v.phase ? await runJob(o, v.phase as Phase) : await runWorker(o);
+      // The run context review needs (#25); identical for every scope, so later runs skip it. The fixture's last commit is B.
+      const corpus = { items: [], revisions: [], spans: [], claims: [], entities: [], snapshots: [] };
+      await ledger.write(o.tenant, corpus, runRecord({
+        corpus, scenario, baselineCommit: resolveCommit(join(work, scenario.baseline.repo), 'HEAD'), versions: baseVersions(o.mappings),
+        limitations: ['Synced by the ingestion worker: no Proofmesh code facts were extracted'],
+      }));
       const cov = (await ledger.state(o.tenant, 'coverage')).find((c) => c.scope === v.scope);
       process.stdout.write(`scope ${v.scope}: ${job.phase} ${job.state}, coverage ${cov?.state ?? 'unknown'}${cov?.reason ? ` (${cov.reason})` : ''}\n`);
     } finally { await ledger.close(); rmSync(work, { recursive: true, force: true }); }
@@ -147,6 +168,40 @@ async function main(argv: string[]): Promise<number> {
     }
     return 0;
   }
+  if (cmd === 'workflow') {
+    const [sub, ...r] = rest;
+    const { runWorkflow, WORKFLOW_ARGS } = await import('./workflows/index.ts');
+    const v = opt(r, ['ledger', 'authority', 'principal', 'token', 'jwks', 'out', 'tombstones', ...WORKFLOW_ARGS]);
+    if (!v.ledger || !v.authority || !(v.token ? v.jwks : v.principal)) return usage();
+    const cfg = JSON.parse(readFileSync(v.authority, 'utf8')) as AuthorityConfig;
+    const authority = new FixtureAuthority(cfg);
+    // Authenticate as `review` does: principal, then tenant from the issuer, then the ledger.
+    const principal = v.token
+      ? authenticate(readFileSync(v.token, 'utf8').trim(), [{ issuer: cfg.issuer, tenant: cfg.tenant, audience: cfg.audience, jwks: JSON.parse(readFileSync(v.jwks!, 'utf8')) }], Date.now() / 1000)
+      : authority.principal(v.principal!);
+    const audit = new AuditLog(process.env.ARCHINTEL_AUDIT_KEY ?? randomBytes(32).toString('hex'), principal.tenant, randomUUID());
+    const started = performance.now();
+    let versions: Record<string, string> | undefined;
+    let errorClass: string | undefined;
+    const ledger = await openLedger(v.ledger);
+    try {
+      const ingest = await loadIngest(ledger, principal.tenant, undefined, v.tombstones);
+      versions = ingest.versions;
+      const result = runWorkflow(sub, v, { ingest, authority, principal, audit }) as { files?: Record<string, string> } | null;
+      if (!result) { errorClass = 'USAGE'; return usage(); }
+      if (v.out && result.files) {
+        writeOutput(v.out, result.files);
+        process.stdout.write(`wrote ${Object.keys(result.files).length} files to ${v.out}\n`);
+      } else process.stdout.write(stableStringify(result));
+    } catch (e) {
+      errorClass = e instanceof PublicError ? e.code : 'INTERNAL';
+      throw e;
+    } finally {
+      audit.record({ operation: 'workflow', principal, gate: errorClass ? 'fail' : 'pass', errorClass, ms: Math.round(performance.now() - started), versions });
+      await ledger.appendAudit(principal.tenant, audit.events).finally(() => ledger.close());
+    }
+    return 0;
+  }
   if (cmd === 'catalog') {
     const [sub, ...r] = rest;
     const v = opt(r, ['format']);
@@ -162,8 +217,9 @@ async function main(argv: string[]): Promise<number> {
     const principal = authority.principal(v.principal);
     const ledger = await openLedger(v.ledger);
     const ingest = await loadIngest(ledger, principal.tenant, undefined, v.tombstones).finally(() => ledger.close());
-    const view = authorizedView(ingest.corpus, principal, new PolicyBroker(authority), ['retrieve']);
-    process.stdout.write(stableStringify(queryEvidence(view, { concern: v.concern }, { asOf: ingest.scenario.asOf })));
+    const stats = { decisions: 0, unknown: 0 };
+    const view = authorizedView(ingest.corpus, principal, new PolicyBroker(authority), ['retrieve'], stats);
+    process.stdout.write(stableStringify(queryEvidence(view, { concern: v.concern }, { asOf: ingest.scenario.asOf, authorityUnavailable: authorityUnavailable(stats) })));
     return 0;
   }
   if (cmd === 'migrate') {
@@ -172,6 +228,26 @@ async function main(argv: string[]): Promise<number> {
     const { migratePg } = await import('./ledger/pg.ts');
     await migratePg(v['admin-url']);
     process.stdout.write('ledger schema is current\n');
+    return 0;
+  }
+  if (cmd === 'serve') {
+    const v = opt(rest, ['ledger', 'authority', 'jwks', 'port', 'tombstones']);
+    const port = Number(v.port ?? 7410);
+    if (!v.ledger || !v.authority || !v.jwks || !Number.isInteger(port) || port < 0 || port > 65535) return usage();
+    const { openService } = await import('./service.ts');
+    const { runHttp } = await import('./interfaces/http.ts');
+    const svc = await openService({ ledger: v.ledger, authority: v.authority, jwks: v.jwks, tombstones: v.tombstones });
+    try { await runHttp(svc.service, port, (line) => process.stdout.write(line + '\n')); } finally { await svc.close(); }
+    return 0;
+  }
+  if (cmd === 'mcp') {
+    const v = opt(rest, ['ledger', 'authority', 'jwks', 'token-file', 'tombstones']);
+    const token = (v['token-file'] ? readFileSync(v['token-file'], 'utf8') : process.env.ARCHINTEL_TOKEN)?.trim();
+    if (!v.ledger || !v.authority || !v.jwks || !token) return usage();
+    const { openService } = await import('./service.ts');
+    const { mcpServer } = await import('./interfaces/mcp.ts');
+    const svc = await openService({ ledger: v.ledger, authority: v.authority, jwks: v.jwks, tombstones: v.tombstones }, token);
+    try { await mcpServer(svc.service, token, process.stdin, process.stdout); } finally { await svc.close(); }
     return 0;
   }
   if (cmd === 'eval') return (await import('./eval/harness.ts')).evalCli(rest);
@@ -185,5 +261,6 @@ try {
   if (e instanceof PublicError) {
     process.stderr.write(`archintel: ${e.code}: ${e.message}\n`);
     process.exitCode = 1;
-  } else throw e;
+  } else if (String((e as { code?: unknown }).code).startsWith('ERR_PARSE_ARGS_')) process.exitCode = usage();
+  else throw e;
 }

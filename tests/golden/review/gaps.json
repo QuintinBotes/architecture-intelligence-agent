@@ -1,0 +1,332 @@
+{
+  "abstained": null,
+  "asOf": "2026-12-03T00:00:00Z",
+  "baseline": {
+    "id": "snap_06a15519d0d0dff5",
+    "label": "Source baseline at commit B"
+  },
+  "claims": [
+    {
+      "attrs": {
+        "mapping": "openapi-file"
+      },
+      "createdBy": "proofmesh:build@0.3.0",
+      "env": "source-only",
+      "evidence": [
+        "E1"
+      ],
+      "id": "k_2f2d6ee0bcf28d00",
+      "kind": "declared",
+      "limitations": [
+        "Declared contract; serving it in any environment is unverified"
+      ],
+      "object": "POST v1/settle",
+      "predicate": "exposes",
+      "premises": [],
+      "state": "current",
+      "subject": "Settlement.v1",
+      "validFrom": null
+    },
+    {
+      "attrs": {
+        "endpoint": "POST v1/settle",
+        "rule": "rules1/api-consumer"
+      },
+      "createdBy": "rules1/api-consumer",
+      "env": "source-only",
+      "evidence": [
+        "E1",
+        "E4"
+      ],
+      "id": "k_30e1ceb2065433ff",
+      "kind": "inferred",
+      "limitations": [
+        "Inferred from static source and a declared contract"
+      ],
+      "object": "Settlement.v1",
+      "predicate": "consumes",
+      "premises": [
+        "k_bd83d35748b15f73",
+        "k_2f2d6ee0bcf28d00"
+      ],
+      "state": "current",
+      "subject": "checkout",
+      "validFrom": null
+    },
+    {
+      "attrs": {
+        "approval": "accepted",
+        "targetDate": "2027-Q1"
+      },
+      "createdBy": "md1",
+      "env": "production",
+      "evidence": [
+        "E5"
+      ],
+      "id": "k_3b1296b354346fc9",
+      "kind": "declared",
+      "limitations": [],
+      "object": "SettlementRequested",
+      "predicate": "consumes",
+      "premises": [],
+      "state": "target",
+      "subject": "settlement",
+      "validFrom": "2027-01-01T00:00:00.000Z"
+    },
+    {
+      "attrs": {
+        "confidence": "1",
+        "endpoint": "POST v1/settle",
+        "origin": "contract_match",
+        "path": "v1/settle",
+        "resolution": "resolved",
+        "rule": "http_route"
+      },
+      "createdBy": "proofmesh:seams-http@1",
+      "env": "source-only",
+      "evidence": [
+        "E3",
+        "E4"
+      ],
+      "id": "k_46cc4cb7ce5370be",
+      "kind": "inferred",
+      "limitations": [],
+      "object": "settlement/app:settle",
+      "predicate": "dispatches_to",
+      "premises": [],
+      "state": "current",
+      "subject": "checkout/pay:settle",
+      "validFrom": null
+    },
+    {
+      "attrs": {
+        "approval": "accepted",
+        "rule": "rules1/event-hop",
+        "style": "async-event",
+        "via": "event:SettlementRequested"
+      },
+      "createdBy": "rules1/event-hop",
+      "env": "production",
+      "evidence": [
+        "E2",
+        "E5"
+      ],
+      "id": "k_8ba233c674e3a812",
+      "kind": "inferred",
+      "limitations": [],
+      "object": "settlement",
+      "predicate": "interacts",
+      "premises": [
+        "k_c25e0c801f86aa7f",
+        "k_3b1296b354346fc9"
+      ],
+      "state": "target",
+      "subject": "checkout",
+      "validFrom": "2027-01-01T00:00:00.000Z"
+    },
+    {
+      "attrs": {
+        "endpoint": "POST v1/settle",
+        "rule": "rules1/http-contract",
+        "style": "sync-http"
+      },
+      "createdBy": "rules1/http-contract",
+      "env": "source-only",
+      "evidence": [
+        "E3",
+        "E4"
+      ],
+      "id": "k_949300497dd477ed",
+      "kind": "inferred",
+      "limitations": [
+        "Inferred from static source: whether production runs this path is unknown",
+        "Extractor does not record the URL host (QuintinBotes/proofmesh#902); target identified by route contract match"
+      ],
+      "object": "settlement",
+      "predicate": "interacts",
+      "premises": [
+        "k_bd83d35748b15f73",
+        "k_46cc4cb7ce5370be"
+      ],
+      "state": "current",
+      "subject": "checkout",
+      "validFrom": null
+    },
+    {
+      "attrs": {
+        "direction": "outbound",
+        "origin": "framework_adapter",
+        "resolution": "resolved",
+        "rule": "http_client"
+      },
+      "createdBy": "proofmesh:python@0.3.3",
+      "env": "source-only",
+      "evidence": [
+        "E4"
+      ],
+      "id": "k_bd83d35748b15f73",
+      "kind": "observed",
+      "limitations": [
+        "Static source evidence: production behavior unknown"
+      ],
+      "object": "POST v1/settle",
+      "predicate": "dispatches_to",
+      "premises": [],
+      "state": "current",
+      "subject": "checkout/pay:settle",
+      "validFrom": null
+    },
+    {
+      "attrs": {
+        "approval": "accepted",
+        "style": "async-event",
+        "targetDate": "2027-Q1"
+      },
+      "createdBy": "md1",
+      "env": "production",
+      "evidence": [
+        "E2"
+      ],
+      "id": "k_c25e0c801f86aa7f",
+      "kind": "declared",
+      "limitations": [],
+      "object": "SettlementRequested",
+      "predicate": "publishes",
+      "premises": [],
+      "state": "target",
+      "subject": "checkout",
+      "validFrom": "2027-01-01T00:00:00.000Z"
+    }
+  ],
+  "concern": "Did checkout adopt the asynchronous settlement decision?",
+  "impact": {
+    "limitations": [
+      "Coverage is limited to evidence visible to the requester, within 2 hops.",
+      "Static and declared evidence; runtime consumers are not observed."
+    ],
+    "paths": [
+      {
+        "evidence": [
+          "E1",
+          "E4"
+        ],
+        "nodes": [
+          "Settlement.v1",
+          "checkout"
+        ],
+        "owners": {
+          "checkout": "unknown in visible evidence"
+        }
+      }
+    ],
+    "subject": "api:settlement-v1"
+  },
+  "rows": [
+    {
+      "baseline": {
+        "claimIds": [
+          "k_949300497dd477ed"
+        ],
+        "evidence": [
+          "E3",
+          "E4"
+        ],
+        "text": "synchronous HTTP call inferred from source; production use unknown."
+      },
+      "classification": "changed",
+      "id": "gap_d35070954bf17ce8",
+      "interaction": {
+        "baselineStyle": "sync-http",
+        "from": "checkout",
+        "targetStyle": "async-event",
+        "to": "settlement",
+        "via": "SettlementRequested"
+      },
+      "nextAction": "Ask the release owner to map the deployed artifact to a commit and supply an approved runtime sample for this path.",
+      "subject": "checkout → settlement",
+      "target": {
+        "claimIds": [
+          "k_8ba233c674e3a812"
+        ],
+        "evidence": [
+          "E2",
+          "E5"
+        ],
+        "text": "asynchronous event via SettlementRequested per approved target."
+      },
+      "unknowns": [
+        "Production behavior: no approved runtime observation in visible evidence"
+      ],
+      "verdict": "Candidate change in interaction, not proven noncompliance: source shows a synchronous HTTP call, the approved target specifies asynchronous event. Target date 2027-Q1 not yet due."
+    },
+    {
+      "baseline": {
+        "claimIds": [
+          "k_2f2d6ee0bcf28d00"
+        ],
+        "evidence": [
+          "E1"
+        ],
+        "text": "Declared in the Settlement.v1 contract at the baseline revision."
+      },
+      "classification": "unresolved-omission",
+      "id": "gap_1508bcd34e8aff3e",
+      "nextAction": "Check consumers of this route with an approved runtime sample and the API owner.",
+      "subject": "Settlement.v1 route POST v1/settle",
+      "target": {
+        "claimIds": [],
+        "evidence": [],
+        "text": "Not mentioned; no retirement decision."
+      },
+      "unknowns": [
+        "Other consumers outside visible evidence"
+      ],
+      "verdict": "Unresolved omission. Do not recommend removal until compatibility and observed consumers are checked."
+    },
+    {
+      "baseline": {
+        "claimIds": [],
+        "evidence": [],
+        "text": "Unknown in visible evidence."
+      },
+      "classification": "open-question",
+      "id": "gap_be17bbe39282bd46",
+      "nextAction": "Ask the platform reviewer to name the owner; no team is invented.",
+      "subject": "checkout ownership",
+      "target": {
+        "claimIds": [],
+        "evidence": [],
+        "text": "No owner specified in the target."
+      },
+      "unknowns": [
+        "Owner"
+      ],
+      "verdict": "Open question: no owner in visible evidence does not mean the component is unowned."
+    },
+    {
+      "baseline": {
+        "claimIds": [],
+        "evidence": [],
+        "text": "Unknown in visible evidence."
+      },
+      "classification": "open-question",
+      "id": "gap_f0e2dff017e74250",
+      "nextAction": "Ask the platform reviewer to name the owner; no team is invented.",
+      "subject": "settlement ownership",
+      "target": {
+        "claimIds": [],
+        "evidence": [],
+        "text": "No owner specified in the target."
+      },
+      "unknowns": [
+        "Owner"
+      ],
+      "verdict": "Open question: no owner in visible evidence does not mean the component is unowned."
+    }
+  ],
+  "schemaVersion": "1",
+  "target": {
+    "id": "snap_90ae99c9f3d87753",
+    "label": "Approved ADR-7 target"
+  }
+}

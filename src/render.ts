@@ -8,7 +8,7 @@ const LEGEND = 'observed = seen in a source revision; declared = stated in a doc
 
 /** Strip anything Mermaid or Markdown could treat as active content. */
 // Labels are always quoted; without quotes, brackets, braces or pipes they cannot become directives.
-const safe = (s: string) => s.replace(/[`"<>{}[\]|\\%]/g, ' ').replace(/\s+/g, ' ').trim();
+export const safe = (s: string) => s.replace(/[`"<>{}[\]|\\%]/g, ' ').replace(/\s+/g, ' ').trim();
 const md = (s: string) => safe(s).replace(/\*/g, '');
 
 interface Ctx { p: Packet; v: Corpus; handle: Map<string, string>; claim: Map<string, Claim> }

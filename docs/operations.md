@@ -25,6 +25,8 @@ Structured audit fields: pseudonymous principal and item handles, tenant, reques
 
 ## Runbooks
 
+Step-by-step procedures with the commands that exist today: [`docs/runbooks/`](runbooks/README.md).
+
 - **Source outage / revoked credential:** Pause scope and imports, deny unverifiable reads, keep other authorized sources usable. Re-enable only after delegated allow/deny checks and reconciliation complete.
 - **Backfill stalled / webhook gap:** Inspect checkpoint and quota without source text, replay from overlap watermark, reconcile completeness, compare checksums and tombstones; never mark omissions retired.
 - **Deletion / access incident:** Follow `security-and-privacy.md`; quarantine first, trace derivative IDs, verify active-store purge and restore fencing. Security/data owner signs reopening. Commands (feature 004):
