@@ -30,7 +30,7 @@ Blocked tasks stay unchecked and name the upstream issue (constitution VII).
 - [x] T009 [US3] Tests then implementation `tests/artifacts.ingest.test.ts`: `PmSnapshot.coverage` from Proofmesh file dispositions and unresolved configuration assertions; ingest limitations with reason classes (oversize, vendored, unsupported, external-module) and `partial` revisions (AS2, edge cases)
 - [x] T010 [US3] Templated manifests reported partial with reason `templated` (Proofmesh detail `templated:helm` on an indexed file); unblocked by proofmesh#924
 - [x] T011 [US3] Malformed manifests quarantined as `malformed`, no claims (`invalid_yaml`); unblocked by proofmesh#925
-- [ ] T012 [US3] Literal IaC resources as declared claims anchored to their block (Proofmesh already emits Terraform `resource` symbols with ranges; importing them is not in this PR)
+- [x] T012 [US3] Literal Terraform resources as declared `resource_type` claims anchored to their block, from Proofmesh `resource` symbols; never planned or applied; a module call stays `external-module` partial coverage (`tests/artifacts.ingest.test.ts`)
 
 ## Phase 4: User Story 1 - Declared ownership and APIs from catalogs (P1)
 

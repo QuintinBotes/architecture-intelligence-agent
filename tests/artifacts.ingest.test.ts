@@ -52,6 +52,22 @@ test('files Proofmesh did not read are partial coverage with a reason class', ()
   assert.equal(rev('k8s/ledger.yaml')?.coverage, 'supported');
 });
 
+test('a literal Terraform resource is a declared claim anchored to its block; nothing is planned (T012, US3 AS1)', () => {
+  const tf = readFileSync(join(fixturePath('artifacts'), 'repo', 'A', 'infra', 'main.tf'), 'utf8');
+  const res = run.corpus.claims.filter((k) => k.predicate === 'resource_type').sort((a, b) => a.object.localeCompare(b.object));
+  assert.deepEqual(res.map((k) => [k.subject, k.object]), [
+    ['code:infra/main.tf#infra:aws_s3_bucket.ledger', 'aws_s3_bucket'],
+    ['code:infra/main.tf#infra:aws_sqs_queue.settlement_requested', 'aws_sqs_queue'],
+  ]);
+  const queue = res[1];
+  assert.equal(queue.kind, 'declared');
+  assert.equal(queue.env, 'source-only');
+  const block = tf.slice(0, tf.indexOf('}') + 1);
+  assert.deepEqual(spanText(queue.evidence[0]), { path: 'infra/main.tf', lines: [1, 3], bytes: [0, Buffer.byteLength(block)] });
+  assert.ok(queue.limitations.some((l) => /not planned or applied/.test(l)));
+  assert.ok(!run.corpus.claims.some((k) => k.subject.includes('module.network')), 'a module call is reported partial, not declared');
+});
+
 test('a remote module is partial coverage; nothing is fetched or planned', () => {
   assert.match(run.limitations.filter((l) => l.startsWith('infra/main.tf@')).join('\n'),
     /partial coverage \(external-module: git::https:\/\/git\.x\.test\/modules\/network\.git\?ref=v1\.2\.0\)/);

@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-03
 
-**Status**: Draft · No upstream blocker since the Proofmesh `6e62c51c` pin (proofmesh#924, #925, #927, #940 fixed). Open: literal IaC resources as claims (T012).
+**Status**: Implemented at the Proofmesh `6e62c51c` pin (proofmesh#924, #925, #927, #940 fixed); every task in tasks.md is done.
 
 **Milestone**: M3 · **Requirements**: R1, R2, R3, R4 · **Eval cases**: T02, T03
 

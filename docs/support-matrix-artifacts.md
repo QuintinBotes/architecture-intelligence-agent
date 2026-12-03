@@ -23,7 +23,7 @@ Checked against Proofmesh `0.1.0+6e62c51`, store format 0.21 (`scripts/install-p
 | Templated manifests (Helm `{{ }}`) | Partial | Proofmesh detail `templated:helm` (`templated` for other `{{`) → `templated` coverage; nothing rendered, no workload | — | `tests/artifacts.ingest.test.ts` |
 | Malformed manifests | Quarantined | Proofmesh `failed` with `invalid_yaml:...` → `malformed` coverage, no claims; one bad document of several is `malformed` partial and the rest keep their facts | — | `tests/artifacts.ingest.test.ts` |
 | Manifests nested past the reader's limit | Partial | Proofmesh `nesting_limit:...` → `nesting-limit` coverage (valid YAML, not malformed) | — | — |
-| Terraform literal resources | Extracted, not imported | Proofmesh `resource` symbols with block ranges; claims not in this PR | HCL block range | — |
+| Terraform literal resources | Supported | Proofmesh `resource` symbols → declared `resource_type` claim (subject the resource address, object its type), never planned or applied; attribute values are not read | HCL block range | `tests/artifacts.ingest.test.ts` |
 | Terraform remote module | Partial | unresolved `depends_on` → `external-module` coverage; never fetched | — | `tests/artifacts.ingest.test.ts` |
 | Terraform variable references | Partial | unresolved reference → `unresolved-reference` coverage | — | — |
 | Oversize files (>1 MiB) | Partial | Proofmesh `max_file_bytes` → `oversize`; Git reader skips the blob | — | `tests/artifacts.ingest.test.ts` |
