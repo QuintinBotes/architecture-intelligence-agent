@@ -18,7 +18,7 @@ import { queryEvidence } from './retrieval/lexical.ts';
 import { appendRejection } from './service.ts';
 import { resolveCommit } from './sources/git.ts';
 import { PublicError, stableStringify } from './util.ts';
-import { reconcileScopes, scopeWorker, type ConnectorConfig } from './worker/scopes.ts';
+import { liveRunContext, reconcileScopes, scopeWorker, type ConnectorConfig } from './worker/scopes.ts';
 import { runJob, runWorker, type Phase, type WorkerOptions } from './worker/worker.ts';
 
 const USAGE = `usage: archintel <command>
@@ -26,9 +26,12 @@ const USAGE = `usage: archintel <command>
       build the synthetic fixture, ingest it and write a review packet
   ingest-fixture --ledger <dir|postgres-url> [--fixture <dir>]
       worker step only: build and ingest the fixture into a ledger (runs git and Proofmesh)
-  worker run --ledger <dir|postgres-url> --scope <git-a|wiki-a|configured> [--fixture <dir>] [--phase backfill|incremental|reconcile] [--tombstones <file>] [--connectors <file>]
+  worker run --ledger <dir|postgres-url> --scope <git-a|wiki-a|configured> [--fixture <dir>] [--phase backfill|incremental|reconcile] [--tombstones <file>]
+      [--connectors <file>] [--tenant <id>] [--mappings <file>] [--scenario <file>]
       worker step only: sync one scope through the connector port; resumes after a crash. A scope named in the
-      --connectors file uses its GitHub or Confluence connector, any other a fixture scope.
+      --connectors file uses its GitHub or Confluence connector, any other a fixture scope. Tenant, reviewed mappings
+      and scenario come from --fixture unless given; a configured scope's run context is built from the scenario's
+      GitHub baseline (Proofmesh on the synced blobs) and Confluence target.
       An authoritative delete hides at once and appends a tombstone to the --tombstones log
   purge --ledger <dir|purge-role-url> --tenant <id> [--tombstones <file>] [--staging <dir>]
       purge step only: replay logged tombstones, remove everything derived from deleted items,
@@ -127,7 +130,7 @@ async function main(argv: string[]): Promise<number> {
     return 0;
   }
   if (cmd === 'worker') {
-    const v = opt(rest.slice(1), ['ledger', 'scope', 'fixture', 'phase', 'tombstones', 'connectors']);
+    const v = opt(rest.slice(1), ['ledger', 'scope', 'fixture', 'phase', 'tombstones', 'connectors', 'tenant', 'mappings', 'scenario']);
     if (rest[0] !== 'run' || !v.ledger || !v.scope || (v.phase && !['backfill', 'incremental', 'reconcile'].includes(v.phase))) return usage();
     const fixture = v.fixture ?? fixturePath('checkout');
     const connectors = v.connectors ? loadJson<ConnectorConfig>(v.connectors) : {};
@@ -137,17 +140,18 @@ async function main(argv: string[]): Promise<number> {
     const killAt = process.env.ARCHINTEL_KILL_AT;
     const seen = new Map<string, number>();
     try {
-      const scenario = loadJson<Scenario>(join(fixture, 'scenario.json'));
+      const scenario = loadJson<Scenario>(v.scenario ?? join(fixture, 'scenario.json'));
       const o: WorkerOptions = {
-        ...scopeWorker(fixture, ledger, v.scope, work, { tombstoneLog: v.tombstones, connectors }),
+        ...scopeWorker(fixture, ledger, v.scope, work, { tombstoneLog: v.tombstones, connectors, tenant: v.tenant, mappings: v.mappings, scenario: v.scenario }),
         checkpoint: (name) => {
           seen.set(name, (seen.get(name) ?? 0) + 1);
           if (killAt === `${name}#${seen.get(name)}`) process.exit(137);
         },
       };
       const job = v.phase ? await runJob(o, v.phase as Phase) : await runWorker(o);
-      // shortcut: a configured (live) scope writes no run context, which is built from the fixture; give it one when review serves live scopes.
-      if (!connectors[v.scope]) {
+      if (connectors[v.scope]) {
+        if (job.state === 'done') await liveRunContext(o, connectors, v.connectors!, scenario, work);
+      } else {
         // The run context review needs (#25). The fixture's last commit is B.
         const { instance, repo } = scenario.baseline;
         const baselineCommit = resolveCommit(join(work, repo), 'HEAD');
