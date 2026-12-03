@@ -5,7 +5,7 @@ import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
-import { authorizedView } from '../src/authz.ts';
+import { authorityUnavailable, authorizedView } from '../src/authz.ts';
 import { ingestFixture, type FixtureRun } from '../src/demo.ts';
 import { fixturePath, loadJson } from '../src/ingest.ts';
 import { impactPaths } from '../src/retrieval/edges.ts';
@@ -79,12 +79,25 @@ describe('queryEvidence results (T005)', () => {
     assert.deepEqual(a.hits, []);
   });
 
-  test('authority unavailable: no content', async () => {
+  test('authority unavailable: no content, and coverage says unavailable rather than no evidence (#29, T09)', async () => {
     const r = await ingestFixture();
     try {
       r.authority.offline = true;
-      assert.deepEqual(ask(r, 'sre', { query: 'settlement' }).hits, []);
+      const stats = { decisions: 0, unknown: 0 };
+      const v = authorizedView(r.ingest.corpus, r.authority.principal('sre'), new PolicyBroker(r.authority), ['retrieve'], stats);
+      const res = queryEvidence(v, { concern: 'test', query: 'settlement' }, { ...ctx, authorityUnavailable: authorityUnavailable(stats) });
+      assert.deepEqual(res.hits, []);
+      assert.equal(res.coverage, 'unavailable');
+      assert.equal(res.partial, true);
     } finally { await r.cleanup(); }
+  });
+
+  test('denied items alone never set the outage signal, so it cannot hint at hidden evidence', () => {
+    const stats = { decisions: 0, unknown: 0 };
+    authorizedView(run.ingest.corpus, run.authority.principal('reviewer'), new PolicyBroker(run.authority), ['retrieve'], stats);
+    assert.ok(stats.decisions > 0);
+    assert.equal(stats.unknown, 0);
+    assert.equal(authorityUnavailable(stats), false);
   });
 });
 

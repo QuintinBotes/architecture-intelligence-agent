@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "archintel": {
+      "command": "archintel",
+      "args": ["mcp", "--ledger", "${ARCHINTEL_LEDGER}", "--authority", "${ARCHINTEL_AUTHORITY}", "--jwks", "${ARCHINTEL_JWKS}", "--token-file", "${ARCHINTEL_TOKEN_FILE}"]
+    }
+  }
+}
