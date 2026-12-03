@@ -22,7 +22,7 @@ No P0 delivery claim may be closed solely by a mock if real source behavior is p
 
 ## Delivery status (updated 2026-12-03)
 
-Build: working tree of this repository, Proofmesh `75319ada` (store 0.19 stale dist and 0.20 pinned build), no model, policy `FixtureAuthority`, fixture `fixtures/checkout`. Evidence: `npm test` 22/22 passing on both Proofmesh builds; `npm run demo` output in `build/review/`.
+Build: working tree of this repository, Proofmesh `513dd697` (`0.1.0+513dd69`, store 0.21, the `scripts/install-proofmesh.sh` pin), no model, policy `FixtureAuthority`, fixture `fixtures/checkout`. Evidence: `npm test` 316/316 passing on the pinned build (PostgreSQL ledger tests included); `npm run demo` output in `build/review/`.
 
 | Requirement | Status | Evidence or blocker |
 |---|---|---|
