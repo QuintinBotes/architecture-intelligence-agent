@@ -2,11 +2,12 @@
 // archintel: read-only Architecture Intelligence Agent. Errors shown here never name hidden items.
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { FixtureAuthority, type AuthorityConfig } from './authz.ts';
+import { authorizedView, FixtureAuthority, type AuthorityConfig } from './authz.ts';
 import { ingestFixture, runDemo, writeOutput } from './demo.ts';
 import { loadIngest, openLedger, runRecord } from './ledger/port.ts';
 import { reviewPacket } from './packet.ts';
-import { PublicError } from './util.ts';
+import { queryEvidence } from './retrieval/lexical.ts';
+import { PublicError, stableStringify } from './util.ts';
 
 const USAGE = `usage: archintel <command>
   demo --principal <name> --out <dir> [--fixture <dir>]
@@ -15,6 +16,8 @@ const USAGE = `usage: archintel <command>
       worker step only: build and ingest the fixture into a ledger (runs git and Proofmesh)
   review --ledger <dir|postgres-url> --authority <file> --principal <name> --out <dir>
       query step only: authorize, compare and render from a ledger; spawns no process
+  query --ledger <dir|postgres-url> --authority <file> --principal <name> --concern <text>
+      query step only: up to 12 authorized evidence spans for a concern, as JSON; spawns no process
   migrate --admin-url <postgres-url>
       release step only: create or upgrade the server ledger schema as its owning role
   catalog report [--format json|md]
@@ -62,6 +65,17 @@ async function main(argv: string[]): Promise<number> {
     if (sub !== 'report' || !['json', 'md', undefined].includes(v.format)) return usage();
     const { catalogReport } = await import('./catalog.ts');
     process.stdout.write(catalogReport(v.format === 'md' ? 'md' : 'json'));
+    return 0;
+  }
+  if (cmd === 'query') {
+    const v = opt(rest, ['ledger', 'authority', 'principal', 'concern']);
+    if (!v.ledger || !v.authority || !v.principal || !v.concern) return usage();
+    const authority = new FixtureAuthority(JSON.parse(readFileSync(v.authority, 'utf8')) as AuthorityConfig);
+    const principal = authority.principal(v.principal);
+    const ledger = await openLedger(v.ledger);
+    const ingest = await loadIngest(ledger, principal.tenant).finally(() => ledger.close());
+    const view = authorizedView(ingest.corpus, principal, authority, ['retrieve']);
+    process.stdout.write(stableStringify(queryEvidence(view, { concern: v.concern }, { asOf: ingest.scenario.asOf })));
     return 0;
   }
   if (cmd === 'migrate') {

@@ -1,0 +1,79 @@
+// queryEvidence (feature 006): lexical search over an authorized view (output of authorizedView).
+// The index is built in memory from that view per request, and BM25 term statistics (N, document
+// frequency, average length) come from the authorized documents only, so hidden documents cannot
+// shift ranking, counts or truncation. A database full-text rank would read all rows' statistics.
+//
+// The ledger stores digests, not bodies, so a span's searchable text is what the view already
+// holds about it: its revision title, selector heading, item path, and the visible claims it
+// supports, rendered as "subject predicate object" with entity names.
+import { sourceRef } from '../authz.ts';
+import type { Corpus, Coverage, Selector } from '../model.ts';
+import { hid } from '../util.ts';
+
+export const MAX_LIMIT = 12;
+const K1 = 1.2, B = 0.75;
+
+export interface Envelope { schemaVersion: '1'; requestId: string; asOf: string; coverage: Coverage; partial: boolean }
+export interface RequestContext { asOf: string; requestId?: string }
+export interface EvidenceRequest { concern: string; query?: string; snapshotId?: string; limit?: number }
+export interface EvidenceHit {
+  spanHandle: string; locator: string; selector: Selector; kind: string; scope: string; coverage: Coverage;
+  title: string | null; snippet: string; score: number;
+}
+export interface EvidenceResult extends Envelope { matched: number; truncated: boolean; hits: EvidenceHit[] }
+
+/** Lowercase words; camelCase and any non-alphanumeric character split. Shared by index and query. */
+export const tokenize = (text: string): string[] =>
+  text.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+
+/** Deterministic request ID unless the caller injects one. */
+export const requestId = (ctx: RequestContext, ...parts: unknown[]) => ctx.requestId ?? hid('req', ctx.asOf, ...parts);
+
+export function queryEvidence(view: Corpus, req: EvidenceRequest, ctx: RequestContext): EvidenceResult {
+  const text = req.query ?? req.concern;
+  const limit = Math.min(Math.max(Math.trunc(req.limit ?? MAX_LIMIT), 1), MAX_LIMIT);
+  // A denied snapshot and a nonexistent one both leave no documents.
+  const inScope = req.snapshotId === undefined ? null : new Set(view.snapshots.find((s) => s.id === req.snapshotId)?.revisionIds ?? []);
+  const revs = new Map(view.revisions.map((r) => [r.id, r]));
+  const items = new Map(view.items.map((i) => [i.id, i]));
+  const names = new Map(view.entities.map((e) => [e.id, e.name]));
+  const statements = new Map<string, string[]>();
+  for (const k of view.claims) for (const e of k.evidence) {
+    const s = `${names.get(k.subject) ?? k.subject} ${k.predicate.replace(/_/g, ' ')} ${names.get(k.object) ?? k.object}`;
+    statements.set(e, [...(statements.get(e) ?? []), s]);
+  }
+
+  const docs = view.spans.filter((s) => !inScope || inScope.has(s.revisionId)).map((span) => {
+    const rev = revs.get(span.revisionId)!, item = items.get(rev.itemId)!;
+    const said = [...new Set(statements.get(span.id) ?? [])].sort();
+    const tokens = tokenize([rev.title ?? '', span.selector.heading ?? '', item.nativeId, ...said].join(' '));
+    const tf = new Map<string, number>();
+    for (const t of tokens) tf.set(t, (tf.get(t) ?? 0) + 1);
+    return { span, rev, item, snippet: said.join('; ') || (rev.title ?? ''), len: tokens.length, tf };
+  });
+
+  const terms = [...new Set(tokenize(text))];
+  const N = docs.length, avg = docs.reduce((s, d) => s + d.len, 0) / (N || 1);
+  const df = new Map(terms.map((t) => [t, docs.filter((d) => d.tf.has(t)).length]));
+  const scored = docs.filter((d) => terms.some((t) => d.tf.has(t))).map((d) => {
+    let score = 0;
+    for (const t of terms) {
+      const f = d.tf.get(t) ?? 0, n = df.get(t)!;
+      if (f) score += Math.log(1 + (N - n + 0.5) / (n + 0.5)) * (f * (K1 + 1)) / (f + K1 * (1 - B + B * d.len / avg));
+    }
+    return { d, score };
+  }).sort((a, b) => b.score - a.score || (a.d.span.id < b.d.span.id ? -1 : 1));
+
+  // The cap applies after authorization; counts and truncation describe authorized matches only.
+  const hits = scored.slice(0, limit).map(({ d, score }) => ({
+    spanHandle: d.span.id, locator: d.span.sourceLocator, selector: d.span.selector, kind: d.item.kind,
+    scope: `${d.item.instance}/${sourceRef(view, d.rev).scope}`, coverage: d.rev.coverage, title: d.rev.title, snippet: d.snippet,
+    score: Math.round(score * 1e6) / 1e6,
+  }));
+  const truncated = scored.length > hits.length;
+  const coverage: Coverage = !hits.length ? 'unsupported' : hits.some((h) => h.coverage !== 'supported') ? 'partial' : 'supported';
+  return {
+    schemaVersion: '1', requestId: requestId(ctx, 'queryEvidence', req.concern, text, req.snapshotId ?? null, limit), asOf: ctx.asOf,
+    coverage, partial: truncated || coverage === 'partial', matched: scored.length, truncated, hits,
+  };
+}
