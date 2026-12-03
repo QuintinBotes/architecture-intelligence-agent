@@ -1,0 +1,10 @@
+<h1>Context</h1>
+<p>Settlement is requested at checkout &amp; reconciled later.</p>
+<ac:structured-macro ac:name="info" ac:schema-version="1" ac:macro-id="m-1"><ac:rich-text-body><p>Checkout calls ledger-reconciler.</p></ac:rich-text-body></ac:structured-macro>
+<h2>Decision</h2>
+<p>Checkout publishes SettlementRequested asynchronously. Settlement consumes SettlementRequested.</p>
+<p>Target date: 2027-Q1</p>
+<h2>Consequences</h2>
+<ul><li>Retries move to the consumer.</li><li>See <ac:link><ri:page ri:content-title="Checkout current state" /><ac:plain-text-link-body><![CDATA[current state]]></ac:plain-text-link-body></ac:link>.</li></ul>
+<table><tbody><tr><th>Option</th><th>Chosen</th></tr><tr><td>Event</td><td>yes</td></tr></tbody></table>
+<ac:structured-macro ac:name="jira" ac:schema-version="1"><ac:parameter ac:name="key">X-1</ac:parameter></ac:structured-macro>
