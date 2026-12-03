@@ -31,6 +31,10 @@ const USAGE = `usage: archintel <command>
       --principal names a fixture principal without a token (demo and tests only)
   query --ledger <dir|postgres-url> --authority <file> --principal <name> --concern <text>
       query step only: up to 12 authorized evidence spans for a concern, as JSON; spawns no process
+  serve --ledger <dir|postgres-url> --authority <file> --jwks <file> [--port <n>]
+      local HTTP API on 127.0.0.1: POST /v1/<operation> with a bearer token; query operations only
+  mcp --ledger <dir|postgres-url> --authority <file> --jwks <file> (--token-file <file> | env ARCHINTEL_TOKEN)
+      read-only MCP server on stdio for Claude Code; the token is the principal for every call
   migrate --admin-url <postgres-url>
       release step only: create or upgrade the server ledger schema as its owning role
   catalog report [--format json|md]
@@ -142,6 +146,26 @@ async function main(argv: string[]): Promise<number> {
     const { migratePg } = await import('./ledger/pg.ts');
     await migratePg(v['admin-url']);
     process.stdout.write('ledger schema is current\n');
+    return 0;
+  }
+  if (cmd === 'serve') {
+    const v = opt(rest, ['ledger', 'authority', 'jwks', 'port']);
+    const port = Number(v.port ?? 7410);
+    if (!v.ledger || !v.authority || !v.jwks || !Number.isInteger(port) || port < 0 || port > 65535) return usage();
+    const { openService } = await import('./service.ts');
+    const { runHttp } = await import('./interfaces/http.ts');
+    const svc = await openService({ ledger: v.ledger, authority: v.authority, jwks: v.jwks });
+    try { await runHttp(svc.service, port, (line) => process.stdout.write(line + '\n')); } finally { await svc.close(); }
+    return 0;
+  }
+  if (cmd === 'mcp') {
+    const v = opt(rest, ['ledger', 'authority', 'jwks', 'token-file']);
+    const token = (v['token-file'] ? readFileSync(v['token-file'], 'utf8') : process.env.ARCHINTEL_TOKEN)?.trim();
+    if (!v.ledger || !v.authority || !v.jwks || !token) return usage();
+    const { openService } = await import('./service.ts');
+    const { mcpServer } = await import('./interfaces/mcp.ts');
+    const svc = await openService({ ledger: v.ledger, authority: v.authority, jwks: v.jwks }, token);
+    try { await mcpServer(svc.service, token, process.stdin, process.stdout); } finally { await svc.close(); }
     return 0;
   }
   if (cmd === 'eval') return (await import('./eval/harness.ts')).evalCli(rest);
