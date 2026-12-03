@@ -12,6 +12,7 @@ export interface Statement {
 }
 export interface MarkdownFacts {
   frontmatter: Record<string, string>;
+  frontmatterLines: Record<string, number>; // 1-based line of each top-level frontmatter key
   title: string | null;
   headings: Heading[];
   statements: Statement[];
@@ -39,12 +40,17 @@ export function extractMarkdown(text: string): MarkdownFacts {
   const lines = text.split('\n');
   let body = 0;
   let frontmatter: Record<string, string> = {};
+  const frontmatterLines: Record<string, number> = {};
   if (lines[0] === '---') {
     const end = lines.indexOf('---', 1);
     if (end > 0) {
       const parsed = parseYAML(lines.slice(1, end).join('\n'));
       if (parsed && typeof parsed === 'object') {
         frontmatter = Object.fromEntries(Object.entries(parsed as object).map(([k, v]) => [k, String(v)]));
+      }
+      for (let i = 1; i < end; i++) {
+        const k = /^([\w-]+)\s*:/.exec(lines[i])?.[1];
+        if (k && k in frontmatter && !(k in frontmatterLines)) frontmatterLines[k] = i + 1;
       }
       body = end + 1;
     }
@@ -108,7 +114,7 @@ export function extractMarkdown(text: string): MarkdownFacts {
     }
   }
   const title = frontmatter.title ?? headings.find((h) => h.level === 1)?.text ?? null;
-  return { frontmatter, title, headings, statements, targetDate, uninterpreted };
+  return { frontmatter, frontmatterLines, title, headings, statements, targetDate, uninterpreted };
 }
 
 /** Start of a quarter or date as an ISO instant; null when unparseable. */
