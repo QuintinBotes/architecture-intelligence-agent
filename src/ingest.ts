@@ -6,6 +6,7 @@ import { dateStart, extractMarkdown, MD_PARSER } from './extract/adr.ts';
 import { extractCommit, type PmEvidence, type PmSnapshot } from './extract/proofmesh.ts';
 import type { Claim, ClaimKind, Corpus, Entity, Revision, Snapshot, SourceItem, Span } from './model.ts';
 import { commitInfo, listTree, readBlob, resolveCommit } from './sources/git.ts';
+import { AUDIENCE_PARENT } from './authz.ts';
 import { readWikiExport, type WikiVersion } from './sources/wiki-export.ts';
 import { canonicalText, hid, sha256 } from './util.ts';
 
@@ -61,11 +62,14 @@ export function builder(m: Mappings) {
   };
 
   // ---- Reviewed mappings: aliases, scoped to this tenant (R3) ----
-  const alias = new Map<string, string>();
-  for (const x of [...m.components, ...m.apis, ...m.events]) for (const a of [x.name, ...x.aliases]) alias.set(a.toLowerCase(), x.id);
+  const alias = new Map<string, Set<string>>();
+  for (const x of [...m.components, ...m.apis, ...m.events]) for (const a of [x.name, ...x.aliases]) alias.set(a.toLowerCase(), (alias.get(a.toLowerCase()) ?? new Set()).add(x.id));
   const typeOf = (id: string) => id.split(':')[0];
   const resolveName = (name: string): string => {
-    const id = alias.get(name.toLowerCase());
+    const ids = [...(alias.get(name.toLowerCase()) ?? [])].sort();
+    // A name two reviewed mappings claim is given to neither; it names its candidates and needs review.
+    if (ids.length > 1) return ent(`ambiguous:${ids.join('|')}`, 'ambiguous', name);
+    const id = ids[0];
     if (id) return ent(id, typeOf(id), [...m.components, ...m.apis, ...m.events].find((x) => x.id === id)!.name);
     // Unknown names stay unresolved rather than merged with a similar entity.
     return ent(`unresolved:${name}`, 'unresolved', name);
@@ -231,6 +235,9 @@ export function ingest(input: IngestInput): IngestResult {
   for (const dir of input.wikiExports) {
     const w = readWikiExport(dir);
     if (!w.complete) limitations.push(`Wiki export ${w.instance} is partial; absence of a page is not evidence of deletion`);
+    const oversize = w.versions.filter((v) => !v.bytes).length;
+    if (oversize) limitations.push(`Wiki export ${w.instance}: ${oversize} page version(s) exceed 1 MiB and were not read`);
+    if (w.versions.some((v) => v.audience?.length === 0)) limitations.push(`Wiki export ${w.instance} has pages without a governed audience; they are unavailable to shared search`);
     for (const v of w.versions) addWikiVersion(b, w.instance, v, input.capturedAt);
   }
   deriveTargetRules(b);
@@ -246,9 +253,13 @@ export function addWikiVersion(b: Builder, instance: string, v: WikiVersion, cap
   const nativeId = v.pageId;
   let item = c.items.find((i) => i.instance === instance && i.nativeId === nativeId);
   if (!item) {
-    item = { id: hid('item', instance, nativeId), instance: instance, nativeId, kind: 'page', parents: [v.parent], lifecycle: 'active', currentRevision: null };
+    // A format-2 audience rides as a second parent so it persists with the item (read in sourceRef).
+    const parents = v.audience ? [v.parent, `${AUDIENCE_PARENT}${JSON.stringify(v.audience)}`] : [v.parent];
+    item = { id: hid('item', instance, nativeId), instance: instance, nativeId, kind: 'page', parents, lifecycle: 'active', currentRevision: null };
     c.items.push(item);
   }
+  // Oversize: no revision; an oversize current version leaves the page without a current revision.
+  if (!v.bytes) return;
   const text = canonicalText(v.bytes);
   const md = extractMarkdown(text);
   const rev: Revision = {
@@ -272,6 +283,7 @@ export function addWikiVersion(b: Builder, instance: string, v: WikiVersion, cap
     const object = st.predicate === 'owned_by' ? ent(`team:${st.object}`, 'team', st.object) : resolveName(st.object);
     const lim: string[] = [];
     if (object.startsWith('unresolved:') || resolveName(st.subject).startsWith('unresolved:')) lim.push('Names an entity with no reviewed mapping');
+    if (object.startsWith('ambiguous:') || resolveName(st.subject).startsWith('ambiguous:')) lim.push('Names an entity more than one reviewed mapping claims; requires review');
     addClaim({
       kind: 'declared', subject: resolveName(st.subject), predicate: st.predicate, object,
       state: isDecision ? 'target' : 'current', env: st.env ?? 'unspecified',
