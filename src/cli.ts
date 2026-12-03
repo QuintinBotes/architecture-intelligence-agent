@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { authorizedView, FixtureAuthority, type AuthorityConfig } from './authz.ts';
+import { authorityUnavailable, authorizedView, FixtureAuthority, type AuthorityConfig } from './authz.ts';
 import { FixtureConnector } from './connectors/fixture.ts';
 import { ingestFixture, runDemo, writeOutput } from './demo.ts';
 import { fixturePath, loadJson, type Mappings, type Scenario } from './ingest.ts';
@@ -131,8 +131,9 @@ async function main(argv: string[]): Promise<number> {
     const principal = authority.principal(v.principal);
     const ledger = await openLedger(v.ledger);
     const ingest = await loadIngest(ledger, principal.tenant).finally(() => ledger.close());
-    const view = authorizedView(ingest.corpus, principal, new PolicyBroker(authority), ['retrieve']);
-    process.stdout.write(stableStringify(queryEvidence(view, { concern: v.concern }, { asOf: ingest.scenario.asOf })));
+    const stats = { decisions: 0, unknown: 0 };
+    const view = authorizedView(ingest.corpus, principal, new PolicyBroker(authority), ['retrieve'], stats);
+    process.stdout.write(stableStringify(queryEvidence(view, { concern: v.concern }, { asOf: ingest.scenario.asOf, authorityUnavailable: authorityUnavailable(stats) })));
     return 0;
   }
   if (cmd === 'migrate') {

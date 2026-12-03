@@ -69,15 +69,27 @@ export function sourceRef(corpus: Corpus, rev: Revision): SourceRef {
   return { instance: item.instance, scope, nativeId: item.nativeId, revision: rev.nativeRevision, isCurrent: item.currentRevision === rev.id };
 }
 
+/** Decision counts from one authorizedView call. */
+export interface AuthorityStats { decisions: number; unknown: number }
+/**
+ * True only when every decision was unknown: the authority itself is down. A partial count is never
+ * exposed, because which items came back unknown could hint at items the principal cannot see.
+ */
+export const authorityUnavailable = (s: AuthorityStats) => s.decisions > 0 && s.unknown === s.decisions;
+
 /**
  * The corpus as the principal may see it for every given purpose. Unknown decisions exclude
  * (fail closed). A claim survives only if all its evidence and all its premises survive.
  */
-export function authorizedView(corpus: Corpus, principal: Principal, broker: PolicyBroker, purposes: Purpose[]): Corpus {
+export function authorizedView(corpus: Corpus, principal: Principal, broker: PolicyBroker, purposes: Purpose[], stats?: AuthorityStats): Corpus {
   const allowedRev = new Set(
     corpus.revisions
       .filter((r) => r.coverage !== 'unavailable' && corpus.items.find((i) => i.id === r.itemId)?.lifecycle === 'active')
-      .filter((r) => purposes.every((p) => broker.allows(principal, sourceRef(corpus, r), p)))
+      .filter((r) => purposes.every((p) => {
+        const { result } = broker.decide(principal, sourceRef(corpus, r), p);
+        if (stats) { stats.decisions++; if (result === 'unknown') stats.unknown++; }
+        return result === 'allow';
+      }))
       .map((r) => r.id),
   );
   const spans = corpus.spans.filter((s) => allowedRev.has(s.revisionId));
