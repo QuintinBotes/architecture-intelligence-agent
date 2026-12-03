@@ -222,5 +222,6 @@ try {
   if (e instanceof PublicError) {
     process.stderr.write(`archintel: ${e.code}: ${e.message}\n`);
     process.exitCode = 1;
-  } else throw e;
+  } else if (String((e as { code?: unknown }).code).startsWith('ERR_PARSE_ARGS_')) process.exitCode = usage();
+  else throw e;
 }
