@@ -28,7 +28,8 @@ export interface Connector {
   reconcile(scope: string, cursor?: string): Promise<Page<Access>>;
 }
 
-export type ErrorClass = 'rate-limited' | 'timeout' | 'forbidden' | 'not-found' | 'expired' | 'malformed' | 'oversize';
+export type ErrorClass = 'rate-limited' | 'timeout' | 'forbidden' | 'not-found' | 'expired' | 'malformed' | 'oversize'
+  | 'unsupported'; // excluded by the support matrix (binary, LFS, submodule, symlink): listed, not a coverage gap
 /** A source failure as a class; never carries source text. */
 export class SourceError extends Error {
   readonly errorClass: ErrorClass;
