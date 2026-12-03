@@ -194,7 +194,7 @@ test('CF-24 GET-only: a full sync and delegated checks send only GETs; comments 
   assert.deepEqual([...new Set(srv.log.map((e) => e.method))], ['GET']);
   assert.equal(srv.log.filter((e) => /comment|attachment|children|descendants/.test(e.url)).length, 0);
   const sends = readFileSync(join(import.meta.dirname, '../src/connectors/http.ts'), 'utf8').match(/method:\s*'[A-Z]+'/g);
-  assert.deepEqual(sends, ["method: 'GET'"], 'the client has no other verb');
+  assert.deepEqual([...new Set(sends)], ["method: 'GET'"], 'the client has no other verb');
 });
 
 test('CF-29 a redirect is never followed, a hung call times out, an http site off .test is refused', async (t) => {

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -21,6 +21,8 @@ import { LocalLedger } from '../src/ledger/sqlite.ts';
 import { SYSTEM_PARTITION } from '../src/policy/audit.ts';
 import { createService, OPERATIONS, type Service, type ServiceDeps } from '../src/service.ts';
 import { stableStringify } from '../src/util.ts';
+import { compareSnapshots, type CompareRequest } from '../src/workflows/compare.ts';
+import { resolveCitation, type WorkflowContext } from '../src/workflows/run.ts';
 
 const CLI = join(import.meta.dirname, '..', 'src', 'cli.ts');
 const JWKS_FILE = fixturePath('checkout', 'idp', 'jwks.json');
@@ -104,7 +106,7 @@ async function requests(c: Client): Promise<Record<string, unknown>> {
   return {
     queryEvidence: { concern: 'settlement checkout' },
     impactPaths: { entityId: 'api:settlement-v1', direction: 'in' },
-    compareSnapshots: { baselineId: draft.body.baseline.id, targetId: draft.body.target.id },
+    compareSnapshots: { baselineId: draft.body.baseline.id, targetId: draft.body.target.id, scope: 'component:checkout' },
     draftPacket: {},
     resolveCitation: { opaqueHandle: hit.spanHandle, purpose: 'cite' },
   };
@@ -276,7 +278,7 @@ describe('T13 through each client: hidden present vs absent', () => {
     try {
       const answers = new Set<string>();
       for (const c of [...present, ...without]) for (const h of [hidden, 'span_0000000000000000']) answers.add(JSON.stringify(strip(await c.call('resolveCitation', { opaqueHandle: h, purpose: 'cite' }))));
-      assert.deepEqual([...answers], [JSON.stringify({ ok: false, body: { code: 'NOT_FOUND', message: 'The requested item is not available to this requester.' } })]);
+      assert.deepEqual([...answers], [JSON.stringify({ ok: false, body: { code: 'NOT_FOUND', message: 'The requested citation is not available to this requester.' } })]);
     } finally { await Promise.all([...present, ...without].map((c) => c.close())); }
     const gates = async (h: string) => {
       const n = (await run.ledger.audit('t1')).length;
@@ -334,6 +336,83 @@ describe('T07 through each client: revocation and outage', () => {
         assert.equal(strip(await c.call('resolveCitation', { opaqueHandle: run.ingest.corpus.spans[0].id, purpose: 'cite' })).body.code, 'NOT_FOUND');
       }
     } finally { await Promise.all(clients.map((c) => c.close())); }
+  });
+});
+
+describe('#40 compareSnapshots and resolveCitation run the feature 012 workflows', () => {
+  const snaps = (r: FixtureRun) => {
+    const s = r.ingest.corpus.snapshots;
+    return { baselineId: s.find((x) => x.scope === 'git-a/shop')!.id, targetId: s.find((x) => x.label.endsWith('page 81 v7'))!.id, p99: s.find((x) => x.scope === 'wiki-a/99')!.id };
+  };
+  const wctx = (r: FixtureRun, who = 'reviewer', authority = new FixtureAuthority(cfg())): WorkflowContext => ({ ingest: r.ingest, authority, principal: r.authority.principal(who) });
+  const req = (r: FixtureRun, over: Partial<CompareRequest> = {}) => ({ baselineId: snaps(r).baselineId, targetId: snaps(r).targetId, scope: 'component:checkout', ...over });
+  const workflowError = (f: () => unknown) => { try { f(); } catch (e: any) { return { code: e.code, message: e.message }; } assert.fail('no error'); };
+
+  test('every client answers exactly as the workflow does; mappingVersion defaults to the ingest\'s', async () => {
+    const clients = await allClients(svcOf(run), REVIEWER);
+    try {
+      const want = json(compareSnapshots(wctx(run), { ...req(run), mappingVersion: run.ingest.versions.mappings }));
+      const cite = json(resolveCitation(wctx(run), { opaqueHandle: want.cited[0], purpose: 'cite' }));
+      for (const c of clients) {
+        assert.deepEqual((await c.call('compareSnapshots', req(run))).body, want, c.name);
+        assert.deepEqual((await c.call('compareSnapshots', { ...req(run), mappingVersion: run.ingest.versions.mappings })).body, want, c.name);
+        const a = await c.call('resolveCitation', { opaqueHandle: want.cited[0], purpose: 'cite' });
+        assert.ok(a.ok, c.name);
+        assert.deepEqual({ ...a.body, ...cite }, a.body, `${c.name}: the workflow's citation plus the envelope`);
+        assert.equal(a.body.schemaVersion, '1');
+      }
+    } finally { await Promise.all(clients.map((c) => c.close())); }
+  });
+
+  test('SCOPE_MISMATCH, AMBIGUOUS_MAPPING and NOT_FOUND (hidden ≡ absent snapshot) through every client', async () => {
+    const cases: Partial<CompareRequest>[] = [
+      { scope: 'api:settlement-v1' }, { scope: 'component:nope' }, { mappingVersion: 'someone@2020-01-01' },
+      { targetId: snaps(run).p99 }, { targetId: 'snap_0000000000000000' },
+    ];
+    const clients = await allClients(svcOf(run), REVIEWER);
+    try {
+      for (const over of cases) {
+        const want = workflowError(() => compareSnapshots(wctx(run), { mappingVersion: run.ingest.versions.mappings, ...req(run, over) }));
+        assert.notEqual(want.code, 'INTERNAL');
+        for (const c of clients) {
+          const a = await c.call('compareSnapshots', req(run, over));
+          assert.deepEqual(strip(a), { ok: false, body: want }, `${c.name} ${JSON.stringify(over)}`);
+          if (c.name === 'http') assert.equal(a.body.status, want.code === 'NOT_FOUND' ? 404 : 409);
+        }
+      }
+    } finally { await Promise.all(clients.map((c) => c.close())); }
+  });
+
+  test('PARTIAL through every client: partial coverage is never compared as absent', async () => {
+    const dir = join(tmp(), 'fx');
+    cpSync(fixturePath('checkout'), dir, { recursive: true });
+    const page = join(dir, 'wiki/pages/81/7.md');
+    writeFileSync(page, readFileSync(page, 'utf8').replace('Target date: 2027-Q1.', 'Checkout should perhaps retry on failure.\nTarget date: 2027-Q1.'));
+    const r = await ingestFixture(dir);
+    const clients = await allClients(svcOf(r), REVIEWER);
+    try {
+      for (const c of clients) assert.equal(strip(await c.call('compareSnapshots', req(r))).body.code, 'PARTIAL', c.name);
+    } finally { await Promise.all(clients.map((c) => c.close())); await r.cleanup(); }
+  });
+
+  test('compareSnapshots rechecks every view revision before output: a grant revoked mid-request is not used', async () => {
+    let checks = 0;
+    const a = new FixtureAuthority(cfg());
+    const late = await viaService(svcOf(run, a, { beforeFinalCheck: () => { checks++; a.revokeGroup('sre', 'sre-private'); } }), SRE).call('compareSnapshots', req(run));
+    const revoked = new FixtureAuthority(cfg());
+    revoked.revokeGroup('sre', 'sre-private');
+    assert.ok(checks > 1, 'rebuilt after the recheck failed');
+    assert.deepEqual(late, await viaService(svcOf(run, revoked), SRE).call('compareSnapshots', req(run)));
+  });
+
+  test('the MCP tool schema matches the service input: scope required, mappingVersion optional', async () => {
+    const m = viaMcp(svcOf(run), REVIEWER);
+    try {
+      const tool = (await m.rpc('tools/list')).result.tools.find((t: any) => t.name === 'compareSnapshots');
+      assert.deepEqual(tool.inputSchema.required, ['baselineId', 'targetId', 'scope']);
+      assert.deepEqual(Object.keys(tool.inputSchema.properties).sort(), ['baselineId', 'mappingVersion', 'scope', 'targetId']);
+      assert.equal(strip(await m.call('compareSnapshots', { baselineId: snaps(run).baselineId, targetId: snaps(run).targetId })).body.code, 'BAD_REQUEST');
+    } finally { await m.close(); }
   });
 });
 

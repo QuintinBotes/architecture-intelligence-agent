@@ -1,0 +1,1245 @@
+{
+ "commits": {
+  "A": "5501a396ac1ffb8a01ce07598b7731ed86c243a4",
+  "B": "61f40c1bfc958b32f659d33c23b9b703ebdc240b"
+ },
+ "responses": {
+  "GET /repos/x-test/shop": {
+   "status": 200,
+   "body": {
+    "id": 1001,
+    "node_id": "R_synthetic1001",
+    "name": "shop",
+    "full_name": "x-test/shop",
+    "private": true,
+    "fork": false,
+    "default_branch": "main",
+    "owner": {
+     "login": "x-test"
+    }
+   }
+  },
+  "GET /repos/x-test/shop/collaborators/outsider-x/permission": {
+   "status": 200,
+   "body": {
+    "permission": "none",
+    "role_name": "none",
+    "user": {
+     "login": "outsider-x",
+     "id": 502
+    }
+   }
+  },
+  "GET /repos/x-test/shop/collaborators/reader-x/permission": {
+   "status": 200,
+   "body": {
+    "permission": "read",
+    "role_name": "read",
+    "user": {
+     "login": "reader-x",
+     "id": 501
+    }
+   }
+  },
+  "GET /repos/x-test/shop/commits/5501a396ac1ffb8a01ce07598b7731ed86c243a4": {
+   "status": 200,
+   "body": {
+    "sha": "5501a396ac1ffb8a01ce07598b7731ed86c243a4",
+    "commit": {
+     "message": "A: shop",
+     "committer": {
+      "date": "2026-11-02T10:00:00Z"
+     },
+     "author": {
+      "date": "2026-11-02T10:00:00Z"
+     }
+    },
+    "parents": [],
+    "files": [
+     {
+      "filename": "README.md",
+      "status": "added",
+      "sha": "7532d90a8db92868c062927576b961ab063c6b9f"
+     },
+     {
+      "filename": "assets/logo.png",
+      "status": "added",
+      "sha": "6f95fc433a628385d497c0135688afca62b6b7a0"
+     },
+     {
+      "filename": "big/data.txt",
+      "status": "added",
+      "sha": "2cbbea0a2701ec1725ae740a1e113d9661d453ed"
+     },
+     {
+      "filename": "bin/run.sh",
+      "status": "added",
+      "sha": "16544a06285280e8bc7580a8cd1a4148d40aab03"
+     },
+     {
+      "filename": "docs/adr/0001-x.md",
+      "status": "added",
+      "sha": "4148771297133b5c4ecfecec40f18cf20fdc51cd"
+     },
+     {
+      "filename": "link",
+      "status": "added",
+      "sha": "42061c01a1c70097d1e4579f29a5adf40abdec95"
+     },
+     {
+      "filename": "media/video.bin",
+      "status": "added",
+      "sha": "8061a7114182b984c5278f180a0c59015654fa62"
+     },
+     {
+      "filename": "src/deep/a/b/c.py",
+      "status": "added",
+      "sha": "0f417e93780016c5ff48eed024cfd546448a0dfc"
+     },
+     {
+      "filename": "src/pay.py",
+      "status": "added",
+      "sha": "a96c82c9059226b29cfcdee4ded3e0e52771d0b4"
+     },
+     {
+      "filename": "src/shop_pb.py",
+      "status": "added",
+      "sha": "1c20898e0a07d087cf891af741a0adabf21f4858"
+     },
+     {
+      "filename": "vendor/lib",
+      "status": "added",
+      "sha": "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00"
+     }
+    ]
+   }
+  },
+  "GET /repos/x-test/shop/commits/61f40c1bfc958b32f659d33c23b9b703ebdc240b": {
+   "status": 200,
+   "body": {
+    "sha": "61f40c1bfc958b32f659d33c23b9b703ebdc240b",
+    "commit": {
+     "message": "B: publish settlement",
+     "committer": {
+      "date": "2026-11-20T10:00:00Z"
+     },
+     "author": {
+      "date": "2026-11-20T10:00:00Z"
+     }
+    },
+    "parents": [
+     {
+      "sha": "5501a396ac1ffb8a01ce07598b7731ed86c243a4"
+     }
+    ],
+    "files": [
+     {
+      "filename": "README.md",
+      "status": "removed",
+      "sha": "0000000000000000000000000000000000000000"
+     },
+     {
+      "filename": "docs/adr/0001-checkout.md",
+      "previous_filename": "docs/adr/0001-x.md",
+      "status": "renamed",
+      "sha": "4148771297133b5c4ecfecec40f18cf20fdc51cd"
+     },
+     {
+      "filename": "src/new.py",
+      "status": "added",
+      "sha": "0425be897f185883611a769aacee3228001e654f"
+     },
+     {
+      "filename": "src/pay.py",
+      "status": "modified",
+      "sha": "a75ef55e70ab25a53a8d1e2c853478e919d1415c"
+     }
+    ]
+   }
+  },
+  "GET /repos/x-test/shop/commits/main": {
+   "status": 200,
+   "body": {
+    "sha": "61f40c1bfc958b32f659d33c23b9b703ebdc240b",
+    "commit": {
+     "message": "B: publish settlement",
+     "committer": {
+      "date": "2026-11-20T10:00:00Z"
+     },
+     "author": {
+      "date": "2026-11-20T10:00:00Z"
+     }
+    },
+    "parents": [
+     {
+      "sha": "5501a396ac1ffb8a01ce07598b7731ed86c243a4"
+     }
+    ]
+   }
+  },
+  "GET /repos/x-test/shop/commits?sha=61f40c1bfc958b32f659d33c23b9b703ebdc240b&since=2026-11-02T09%3A58%3A00.000Z&per_page=100&page=1": {
+   "status": 200,
+   "body": [
+    {
+     "sha": "61f40c1bfc958b32f659d33c23b9b703ebdc240b",
+     "commit": {
+      "message": "B: publish settlement",
+      "committer": {
+       "date": "2026-11-20T10:00:00Z"
+      },
+      "author": {
+       "date": "2026-11-20T10:00:00Z"
+      }
+     },
+     "parents": [
+      {
+       "sha": "5501a396ac1ffb8a01ce07598b7731ed86c243a4"
+      }
+     ]
+    },
+    {
+     "sha": "5501a396ac1ffb8a01ce07598b7731ed86c243a4",
+     "commit": {
+      "message": "A: shop",
+      "committer": {
+       "date": "2026-11-02T10:00:00Z"
+      },
+      "author": {
+       "date": "2026-11-02T10:00:00Z"
+      }
+     },
+     "parents": []
+    }
+   ]
+  },
+  "GET /repos/x-test/shop/commits?sha=61f40c1bfc958b32f659d33c23b9b703ebdc240b&since=2026-11-20T09%3A58%3A00.000Z&per_page=100&page=1": {
+   "status": 200,
+   "body": [
+    {
+     "sha": "61f40c1bfc958b32f659d33c23b9b703ebdc240b",
+     "commit": {
+      "message": "B: publish settlement",
+      "committer": {
+       "date": "2026-11-20T10:00:00Z"
+      },
+      "author": {
+       "date": "2026-11-20T10:00:00Z"
+      }
+     },
+     "parents": [
+      {
+       "sha": "5501a396ac1ffb8a01ce07598b7731ed86c243a4"
+      }
+     ]
+    }
+   ]
+  },
+  "GET /repos/x-test/shop/git/blobs/0425be897f185883611a769aacee3228001e654f": {
+   "status": 200,
+   "body": {
+    "sha": "0425be897f185883611a769aacee3228001e654f",
+    "size": 11,
+    "encoding": "base64",
+    "content": "TkVXID0gVHJ1ZQo="
+   }
+  },
+  "GET /repos/x-test/shop/git/blobs/0f417e93780016c5ff48eed024cfd546448a0dfc": {
+   "status": 200,
+   "body": {
+    "sha": "0f417e93780016c5ff48eed024cfd546448a0dfc",
+    "size": 10,
+    "encoding": "base64",
+    "content": "REVQVEggPSA0Cg=="
+   }
+  },
+  "GET /repos/x-test/shop/git/blobs/16544a06285280e8bc7580a8cd1a4148d40aab03": {
+   "status": 200,
+   "body": {
+    "sha": "16544a06285280e8bc7580a8cd1a4148d40aab03",
+    "size": 25,
+    "encoding": "base64",
+    "content": "IyEvYmluL3NoCmVjaG8gc3ludGhldGljCg=="
+   }
+  },
+  "GET /repos/x-test/shop/git/blobs/1c20898e0a07d087cf891af741a0adabf21f4858": {
+   "status": 200,
+   "body": {
+    "sha": "1c20898e0a07d087cf891af741a0adabf21f4858",
+    "size": 53,
+    "encoding": "base64",
+    "content": "IyBDb2RlIGdlbmVyYXRlZCBieSBwcm90b2MtZ2VuLXguIERPIE5PVCBFRElULgpYID0gMQo="
+   }
+  },
+  "GET /repos/x-test/shop/git/blobs/4148771297133b5c4ecfecec40f18cf20fdc51cd": {
+   "status": 200,
+   "body": {
+    "sha": "4148771297133b5c4ecfecec40f18cf20fdc51cd",
+    "size": 132,
+    "encoding": "base64",
+    "content": "LS0tCnRpdGxlOiBBRFItMSBDaGVja291dCBzZXR0bGVzIHN5bmNocm9ub3VzbHkKc3RhdHVzOiBhY2NlcHRlZAotLS0KIyBBRFItMQoKIyMgRGVjaXNpb24KCkNoZWNrb3V0IGNhbGxzIHNldHRsZW1lbnQgc3luY2hyb25vdXNseS4K"
+   }
+  },
+  "GET /repos/x-test/shop/git/blobs/6f95fc433a628385d497c0135688afca62b6b7a0": {
+   "status": 200,
+   "body": {
+    "sha": "6f95fc433a628385d497c0135688afca62b6b7a0",
+    "size": 12,
+    "encoding": "base64",
+    "content": "iVBORw0KGgoAAAAN"
+   }
+  },
+  "GET /repos/x-test/shop/git/blobs/7532d90a8db92868c062927576b961ab063c6b9f": {
+   "status": 200,
+   "body": {
+    "sha": "7532d90a8db92868c062927576b961ab063c6b9f",
+    "size": 38,
+    "encoding": "base64",
+    "content": "IyBTaG9wCgpTeW50aGV0aWMgZml4dHVyZSBmb3IgeC50ZXN0Lgo="
+   }
+  },
+  "GET /repos/x-test/shop/git/blobs/8061a7114182b984c5278f180a0c59015654fa62": {
+   "status": 200,
+   "body": {
+    "sha": "8061a7114182b984c5278f180a0c59015654fa62",
+    "size": 129,
+    "encoding": "base64",
+    "content": "dmVyc2lvbiBodHRwczovL2dpdC1sZnMuZ2l0aHViLmNvbS9zcGVjL3YxCm9pZCBzaGEyNTY6MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMApzaXplIDQwOTYK"
+   }
+  },
+  "GET /repos/x-test/shop/git/blobs/a75ef55e70ab25a53a8d1e2c853478e919d1415c": {
+   "status": 200,
+   "body": {
+    "sha": "a75ef55e70ab25a53a8d1e2c853478e919d1415c",
+    "size": 45,
+    "encoding": "base64",
+    "content": "ZGVmIHNldHRsZShvcmRlcik6CiAgICByZXR1cm4gcHVibGlzaChvcmRlcikK"
+   }
+  },
+  "GET /repos/x-test/shop/git/blobs/a96c82c9059226b29cfcdee4ded3e0e52771d0b4": {
+   "status": 200,
+   "body": {
+    "sha": "a96c82c9059226b29cfcdee4ded3e0e52771d0b4",
+    "size": 36,
+    "encoding": "base64",
+    "content": "ZGVmIHNldHRsZShvcmRlcik6CiAgICByZXR1cm4gb3JkZXIK"
+   }
+  },
+  "GET /repos/x-test/shop/git/commits/5501a396ac1ffb8a01ce07598b7731ed86c243a4": {
+   "status": 200,
+   "body": {
+    "sha": "5501a396ac1ffb8a01ce07598b7731ed86c243a4",
+    "tree": {
+     "sha": "44bee2ab04eac4a02137358db9b68cece615d1e9"
+    },
+    "parents": [],
+    "committer": {
+     "date": "2026-11-02T10:00:00Z"
+    },
+    "author": {
+     "date": "2026-11-02T10:00:00Z"
+    },
+    "message": "synthetic"
+   }
+  },
+  "GET /repos/x-test/shop/git/commits/61f40c1bfc958b32f659d33c23b9b703ebdc240b": {
+   "status": 200,
+   "body": {
+    "sha": "61f40c1bfc958b32f659d33c23b9b703ebdc240b",
+    "tree": {
+     "sha": "03cbad63c2c0a410a5f29a149a32406bebac1acb"
+    },
+    "parents": [
+     {
+      "sha": "5501a396ac1ffb8a01ce07598b7731ed86c243a4"
+     }
+    ],
+    "committer": {
+     "date": "2026-11-20T10:00:00Z"
+    },
+    "author": {
+     "date": "2026-11-20T10:00:00Z"
+    },
+    "message": "synthetic"
+   }
+  },
+  "GET /repos/x-test/shop/git/trees/03cbad63c2c0a410a5f29a149a32406bebac1acb": {
+   "status": 200,
+   "body": {
+    "sha": "03cbad63c2c0a410a5f29a149a32406bebac1acb",
+    "tree": [
+     {
+      "path": "assets",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "9d9e3fd38985884b7bb57051d7d6f243340d7d78"
+     },
+     {
+      "path": "big",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "a6c66d554e1b171fce12109bfbaf3fa8bd732a43"
+     },
+     {
+      "path": "bin",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "056f791c3fceb6bd1a92dd8067f0e704fbaf4740"
+     },
+     {
+      "path": "docs",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "470edee16cccce85becc8e06d42f7172c92ae927"
+     },
+     {
+      "path": "link",
+      "mode": "120000",
+      "type": "blob",
+      "sha": "42061c01a1c70097d1e4579f29a5adf40abdec95",
+      "size": 9
+     },
+     {
+      "path": "media",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "571a83dbe1f0c053ba6934524ab47d160d2ddcf4"
+     },
+     {
+      "path": "src",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "9b74224fdfdd2f07ef84854850064e3a9970fae9"
+     },
+     {
+      "path": "vendor",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "25e2cd188bca04e5bce49a92c7a96631329f5788"
+     }
+    ],
+    "truncated": false
+   }
+  },
+  "GET /repos/x-test/shop/git/trees/03cbad63c2c0a410a5f29a149a32406bebac1acb?recursive=1": {
+   "status": 200,
+   "body": {
+    "sha": "03cbad63c2c0a410a5f29a149a32406bebac1acb",
+    "tree": [
+     {
+      "path": "assets",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "9d9e3fd38985884b7bb57051d7d6f243340d7d78"
+     },
+     {
+      "path": "assets/logo.png",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "6f95fc433a628385d497c0135688afca62b6b7a0",
+      "size": 12
+     },
+     {
+      "path": "big",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "a6c66d554e1b171fce12109bfbaf3fa8bd732a43"
+     },
+     {
+      "path": "big/data.txt",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "2cbbea0a2701ec1725ae740a1e113d9661d453ed",
+      "size": 1048577
+     },
+     {
+      "path": "bin",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "056f791c3fceb6bd1a92dd8067f0e704fbaf4740"
+     },
+     {
+      "path": "bin/run.sh",
+      "mode": "100755",
+      "type": "blob",
+      "sha": "16544a06285280e8bc7580a8cd1a4148d40aab03",
+      "size": 25
+     },
+     {
+      "path": "docs",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "470edee16cccce85becc8e06d42f7172c92ae927"
+     },
+     {
+      "path": "docs/adr",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "8a120d5fbf47786678a59551b8e9b168769da6b6"
+     },
+     {
+      "path": "docs/adr/0001-checkout.md",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "4148771297133b5c4ecfecec40f18cf20fdc51cd",
+      "size": 132
+     },
+     {
+      "path": "link",
+      "mode": "120000",
+      "type": "blob",
+      "sha": "42061c01a1c70097d1e4579f29a5adf40abdec95",
+      "size": 9
+     },
+     {
+      "path": "media",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "571a83dbe1f0c053ba6934524ab47d160d2ddcf4"
+     },
+     {
+      "path": "media/video.bin",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "8061a7114182b984c5278f180a0c59015654fa62",
+      "size": 129
+     },
+     {
+      "path": "src",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "9b74224fdfdd2f07ef84854850064e3a9970fae9"
+     },
+     {
+      "path": "src/deep",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "da37f492f52f9eac50208d9b8b12a7c510e45c72"
+     },
+     {
+      "path": "src/deep/a",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "7ac3cdcb65fa731360f6690fcf530328681fb2c0"
+     },
+     {
+      "path": "src/deep/a/b",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "35d1892bd4e09e8f25a0023c57a2536a819aea32"
+     },
+     {
+      "path": "src/deep/a/b/c.py",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "0f417e93780016c5ff48eed024cfd546448a0dfc",
+      "size": 10
+     },
+     {
+      "path": "src/new.py",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "0425be897f185883611a769aacee3228001e654f",
+      "size": 11
+     },
+     {
+      "path": "src/pay.py",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "a75ef55e70ab25a53a8d1e2c853478e919d1415c",
+      "size": 45
+     },
+     {
+      "path": "src/shop_pb.py",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "1c20898e0a07d087cf891af741a0adabf21f4858",
+      "size": 53
+     },
+     {
+      "path": "vendor",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "25e2cd188bca04e5bce49a92c7a96631329f5788"
+     },
+     {
+      "path": "vendor/lib",
+      "mode": "160000",
+      "type": "commit",
+      "sha": "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00"
+     }
+    ],
+    "truncated": false
+   }
+  },
+  "GET /repos/x-test/shop/git/trees/056f791c3fceb6bd1a92dd8067f0e704fbaf4740": {
+   "status": 200,
+   "body": {
+    "sha": "056f791c3fceb6bd1a92dd8067f0e704fbaf4740",
+    "tree": [
+     {
+      "path": "run.sh",
+      "mode": "100755",
+      "type": "blob",
+      "sha": "16544a06285280e8bc7580a8cd1a4148d40aab03",
+      "size": 25
+     }
+    ],
+    "truncated": false
+   }
+  },
+  "GET /repos/x-test/shop/git/trees/056f791c3fceb6bd1a92dd8067f0e704fbaf4740?recursive=1": {
+   "status": 200,
+   "body": {
+    "sha": "056f791c3fceb6bd1a92dd8067f0e704fbaf4740",
+    "tree": [
+     {
+      "path": "run.sh",
+      "mode": "100755",
+      "type": "blob",
+      "sha": "16544a06285280e8bc7580a8cd1a4148d40aab03",
+      "size": 25
+     }
+    ],
+    "truncated": false
+   }
+  },
+  "GET /repos/x-test/shop/git/trees/25e2cd188bca04e5bce49a92c7a96631329f5788": {
+   "status": 200,
+   "body": {
+    "sha": "25e2cd188bca04e5bce49a92c7a96631329f5788",
+    "tree": [
+     {
+      "path": "lib",
+      "mode": "160000",
+      "type": "commit",
+      "sha": "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00"
+     }
+    ],
+    "truncated": false
+   }
+  },
+  "GET /repos/x-test/shop/git/trees/25e2cd188bca04e5bce49a92c7a96631329f5788?recursive=1": {
+   "status": 200,
+   "body": {
+    "sha": "25e2cd188bca04e5bce49a92c7a96631329f5788",
+    "tree": [
+     {
+      "path": "lib",
+      "mode": "160000",
+      "type": "commit",
+      "sha": "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00"
+     }
+    ],
+    "truncated": false
+   }
+  },
+  "GET /repos/x-test/shop/git/trees/35d1892bd4e09e8f25a0023c57a2536a819aea32": {
+   "status": 200,
+   "body": {
+    "sha": "35d1892bd4e09e8f25a0023c57a2536a819aea32",
+    "tree": [
+     {
+      "path": "c.py",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "0f417e93780016c5ff48eed024cfd546448a0dfc",
+      "size": 10
+     }
+    ],
+    "truncated": false
+   }
+  },
+  "GET /repos/x-test/shop/git/trees/35d1892bd4e09e8f25a0023c57a2536a819aea32?recursive=1": {
+   "status": 200,
+   "body": {
+    "sha": "35d1892bd4e09e8f25a0023c57a2536a819aea32",
+    "tree": [
+     {
+      "path": "c.py",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "0f417e93780016c5ff48eed024cfd546448a0dfc",
+      "size": 10
+     }
+    ],
+    "truncated": false
+   }
+  },
+  "GET /repos/x-test/shop/git/trees/44bee2ab04eac4a02137358db9b68cece615d1e9": {
+   "status": 200,
+   "body": {
+    "sha": "44bee2ab04eac4a02137358db9b68cece615d1e9",
+    "tree": [
+     {
+      "path": "README.md",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "7532d90a8db92868c062927576b961ab063c6b9f",
+      "size": 38
+     },
+     {
+      "path": "assets",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "9d9e3fd38985884b7bb57051d7d6f243340d7d78"
+     },
+     {
+      "path": "big",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "a6c66d554e1b171fce12109bfbaf3fa8bd732a43"
+     },
+     {
+      "path": "bin",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "056f791c3fceb6bd1a92dd8067f0e704fbaf4740"
+     },
+     {
+      "path": "docs",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "4bd7ac5bb69062e5255c288c39bb44feaa399bd9"
+     },
+     {
+      "path": "link",
+      "mode": "120000",
+      "type": "blob",
+      "sha": "42061c01a1c70097d1e4579f29a5adf40abdec95",
+      "size": 9
+     },
+     {
+      "path": "media",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "571a83dbe1f0c053ba6934524ab47d160d2ddcf4"
+     },
+     {
+      "path": "src",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "e965d97d9ca0ce22484719aa8205b818b040e9ad"
+     },
+     {
+      "path": "vendor",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "25e2cd188bca04e5bce49a92c7a96631329f5788"
+     }
+    ],
+    "truncated": false
+   }
+  },
+  "GET /repos/x-test/shop/git/trees/44bee2ab04eac4a02137358db9b68cece615d1e9?recursive=1": {
+   "status": 200,
+   "body": {
+    "sha": "44bee2ab04eac4a02137358db9b68cece615d1e9",
+    "tree": [
+     {
+      "path": "README.md",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "7532d90a8db92868c062927576b961ab063c6b9f",
+      "size": 38
+     },
+     {
+      "path": "assets",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "9d9e3fd38985884b7bb57051d7d6f243340d7d78"
+     },
+     {
+      "path": "assets/logo.png",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "6f95fc433a628385d497c0135688afca62b6b7a0",
+      "size": 12
+     }
+    ],
+    "truncated": true
+   }
+  },
+  "GET /repos/x-test/shop/git/trees/470edee16cccce85becc8e06d42f7172c92ae927": {
+   "status": 200,
+   "body": {
+    "sha": "470edee16cccce85becc8e06d42f7172c92ae927",
+    "tree": [
+     {
+      "path": "adr",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "8a120d5fbf47786678a59551b8e9b168769da6b6"
+     }
+    ],
+    "truncated": false
+   }
+  },
+  "GET /repos/x-test/shop/git/trees/470edee16cccce85becc8e06d42f7172c92ae927?recursive=1": {
+   "status": 200,
+   "body": {
+    "sha": "470edee16cccce85becc8e06d42f7172c92ae927",
+    "tree": [
+     {
+      "path": "adr",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "8a120d5fbf47786678a59551b8e9b168769da6b6"
+     },
+     {
+      "path": "adr/0001-checkout.md",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "4148771297133b5c4ecfecec40f18cf20fdc51cd",
+      "size": 132
+     }
+    ],
+    "truncated": false
+   }
+  },
+  "GET /repos/x-test/shop/git/trees/4bd7ac5bb69062e5255c288c39bb44feaa399bd9": {
+   "status": 200,
+   "body": {
+    "sha": "4bd7ac5bb69062e5255c288c39bb44feaa399bd9",
+    "tree": [
+     {
+      "path": "adr",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "9fcbaee3c1534c5333b5354991ce86bea534c0d9"
+     }
+    ],
+    "truncated": false
+   }
+  },
+  "GET /repos/x-test/shop/git/trees/4bd7ac5bb69062e5255c288c39bb44feaa399bd9?recursive=1": {
+   "status": 200,
+   "body": {
+    "sha": "4bd7ac5bb69062e5255c288c39bb44feaa399bd9",
+    "tree": [
+     {
+      "path": "adr",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "9fcbaee3c1534c5333b5354991ce86bea534c0d9"
+     },
+     {
+      "path": "adr/0001-x.md",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "4148771297133b5c4ecfecec40f18cf20fdc51cd",
+      "size": 132
+     }
+    ],
+    "truncated": false
+   }
+  },
+  "GET /repos/x-test/shop/git/trees/571a83dbe1f0c053ba6934524ab47d160d2ddcf4": {
+   "status": 200,
+   "body": {
+    "sha": "571a83dbe1f0c053ba6934524ab47d160d2ddcf4",
+    "tree": [
+     {
+      "path": "video.bin",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "8061a7114182b984c5278f180a0c59015654fa62",
+      "size": 129
+     }
+    ],
+    "truncated": false
+   }
+  },
+  "GET /repos/x-test/shop/git/trees/571a83dbe1f0c053ba6934524ab47d160d2ddcf4?recursive=1": {
+   "status": 200,
+   "body": {
+    "sha": "571a83dbe1f0c053ba6934524ab47d160d2ddcf4",
+    "tree": [
+     {
+      "path": "video.bin",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "8061a7114182b984c5278f180a0c59015654fa62",
+      "size": 129
+     }
+    ],
+    "truncated": false
+   }
+  },
+  "GET /repos/x-test/shop/git/trees/7ac3cdcb65fa731360f6690fcf530328681fb2c0": {
+   "status": 200,
+   "body": {
+    "sha": "7ac3cdcb65fa731360f6690fcf530328681fb2c0",
+    "tree": [
+     {
+      "path": "b",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "35d1892bd4e09e8f25a0023c57a2536a819aea32"
+     }
+    ],
+    "truncated": false
+   }
+  },
+  "GET /repos/x-test/shop/git/trees/7ac3cdcb65fa731360f6690fcf530328681fb2c0?recursive=1": {
+   "status": 200,
+   "body": {
+    "sha": "7ac3cdcb65fa731360f6690fcf530328681fb2c0",
+    "tree": [
+     {
+      "path": "b",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "35d1892bd4e09e8f25a0023c57a2536a819aea32"
+     },
+     {
+      "path": "b/c.py",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "0f417e93780016c5ff48eed024cfd546448a0dfc",
+      "size": 10
+     }
+    ],
+    "truncated": false
+   }
+  },
+  "GET /repos/x-test/shop/git/trees/8a120d5fbf47786678a59551b8e9b168769da6b6": {
+   "status": 200,
+   "body": {
+    "sha": "8a120d5fbf47786678a59551b8e9b168769da6b6",
+    "tree": [
+     {
+      "path": "0001-checkout.md",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "4148771297133b5c4ecfecec40f18cf20fdc51cd",
+      "size": 132
+     }
+    ],
+    "truncated": false
+   }
+  },
+  "GET /repos/x-test/shop/git/trees/8a120d5fbf47786678a59551b8e9b168769da6b6?recursive=1": {
+   "status": 200,
+   "body": {
+    "sha": "8a120d5fbf47786678a59551b8e9b168769da6b6",
+    "tree": [
+     {
+      "path": "0001-checkout.md",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "4148771297133b5c4ecfecec40f18cf20fdc51cd",
+      "size": 132
+     }
+    ],
+    "truncated": false
+   }
+  },
+  "GET /repos/x-test/shop/git/trees/9b74224fdfdd2f07ef84854850064e3a9970fae9": {
+   "status": 200,
+   "body": {
+    "sha": "9b74224fdfdd2f07ef84854850064e3a9970fae9",
+    "tree": [
+     {
+      "path": "deep",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "da37f492f52f9eac50208d9b8b12a7c510e45c72"
+     },
+     {
+      "path": "new.py",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "0425be897f185883611a769aacee3228001e654f",
+      "size": 11
+     },
+     {
+      "path": "pay.py",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "a75ef55e70ab25a53a8d1e2c853478e919d1415c",
+      "size": 45
+     },
+     {
+      "path": "shop_pb.py",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "1c20898e0a07d087cf891af741a0adabf21f4858",
+      "size": 53
+     }
+    ],
+    "truncated": false
+   }
+  },
+  "GET /repos/x-test/shop/git/trees/9b74224fdfdd2f07ef84854850064e3a9970fae9?recursive=1": {
+   "status": 200,
+   "body": {
+    "sha": "9b74224fdfdd2f07ef84854850064e3a9970fae9",
+    "tree": [
+     {
+      "path": "deep",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "da37f492f52f9eac50208d9b8b12a7c510e45c72"
+     },
+     {
+      "path": "deep/a",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "7ac3cdcb65fa731360f6690fcf530328681fb2c0"
+     },
+     {
+      "path": "deep/a/b",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "35d1892bd4e09e8f25a0023c57a2536a819aea32"
+     },
+     {
+      "path": "deep/a/b/c.py",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "0f417e93780016c5ff48eed024cfd546448a0dfc",
+      "size": 10
+     },
+     {
+      "path": "new.py",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "0425be897f185883611a769aacee3228001e654f",
+      "size": 11
+     },
+     {
+      "path": "pay.py",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "a75ef55e70ab25a53a8d1e2c853478e919d1415c",
+      "size": 45
+     },
+     {
+      "path": "shop_pb.py",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "1c20898e0a07d087cf891af741a0adabf21f4858",
+      "size": 53
+     }
+    ],
+    "truncated": false
+   }
+  },
+  "GET /repos/x-test/shop/git/trees/9d9e3fd38985884b7bb57051d7d6f243340d7d78": {
+   "status": 200,
+   "body": {
+    "sha": "9d9e3fd38985884b7bb57051d7d6f243340d7d78",
+    "tree": [
+     {
+      "path": "logo.png",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "6f95fc433a628385d497c0135688afca62b6b7a0",
+      "size": 12
+     }
+    ],
+    "truncated": false
+   }
+  },
+  "GET /repos/x-test/shop/git/trees/9d9e3fd38985884b7bb57051d7d6f243340d7d78?recursive=1": {
+   "status": 200,
+   "body": {
+    "sha": "9d9e3fd38985884b7bb57051d7d6f243340d7d78",
+    "tree": [
+     {
+      "path": "logo.png",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "6f95fc433a628385d497c0135688afca62b6b7a0",
+      "size": 12
+     }
+    ],
+    "truncated": false
+   }
+  },
+  "GET /repos/x-test/shop/git/trees/9fcbaee3c1534c5333b5354991ce86bea534c0d9": {
+   "status": 200,
+   "body": {
+    "sha": "9fcbaee3c1534c5333b5354991ce86bea534c0d9",
+    "tree": [
+     {
+      "path": "0001-x.md",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "4148771297133b5c4ecfecec40f18cf20fdc51cd",
+      "size": 132
+     }
+    ],
+    "truncated": false
+   }
+  },
+  "GET /repos/x-test/shop/git/trees/9fcbaee3c1534c5333b5354991ce86bea534c0d9?recursive=1": {
+   "status": 200,
+   "body": {
+    "sha": "9fcbaee3c1534c5333b5354991ce86bea534c0d9",
+    "tree": [
+     {
+      "path": "0001-x.md",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "4148771297133b5c4ecfecec40f18cf20fdc51cd",
+      "size": 132
+     }
+    ],
+    "truncated": false
+   }
+  },
+  "GET /repos/x-test/shop/git/trees/a6c66d554e1b171fce12109bfbaf3fa8bd732a43": {
+   "status": 200,
+   "body": {
+    "sha": "a6c66d554e1b171fce12109bfbaf3fa8bd732a43",
+    "tree": [
+     {
+      "path": "data.txt",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "2cbbea0a2701ec1725ae740a1e113d9661d453ed",
+      "size": 1048577
+     }
+    ],
+    "truncated": false
+   }
+  },
+  "GET /repos/x-test/shop/git/trees/a6c66d554e1b171fce12109bfbaf3fa8bd732a43?recursive=1": {
+   "status": 200,
+   "body": {
+    "sha": "a6c66d554e1b171fce12109bfbaf3fa8bd732a43",
+    "tree": [
+     {
+      "path": "data.txt",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "2cbbea0a2701ec1725ae740a1e113d9661d453ed",
+      "size": 1048577
+     }
+    ],
+    "truncated": false
+   }
+  },
+  "GET /repos/x-test/shop/git/trees/da37f492f52f9eac50208d9b8b12a7c510e45c72": {
+   "status": 200,
+   "body": {
+    "sha": "da37f492f52f9eac50208d9b8b12a7c510e45c72",
+    "tree": [
+     {
+      "path": "a",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "7ac3cdcb65fa731360f6690fcf530328681fb2c0"
+     }
+    ],
+    "truncated": false
+   }
+  },
+  "GET /repos/x-test/shop/git/trees/da37f492f52f9eac50208d9b8b12a7c510e45c72?recursive=1": {
+   "status": 200,
+   "body": {
+    "sha": "da37f492f52f9eac50208d9b8b12a7c510e45c72",
+    "tree": [
+     {
+      "path": "a",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "7ac3cdcb65fa731360f6690fcf530328681fb2c0"
+     },
+     {
+      "path": "a/b",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "35d1892bd4e09e8f25a0023c57a2536a819aea32"
+     },
+     {
+      "path": "a/b/c.py",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "0f417e93780016c5ff48eed024cfd546448a0dfc",
+      "size": 10
+     }
+    ],
+    "truncated": false
+   }
+  },
+  "GET /repos/x-test/shop/git/trees/e965d97d9ca0ce22484719aa8205b818b040e9ad": {
+   "status": 200,
+   "body": {
+    "sha": "e965d97d9ca0ce22484719aa8205b818b040e9ad",
+    "tree": [
+     {
+      "path": "deep",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "da37f492f52f9eac50208d9b8b12a7c510e45c72"
+     },
+     {
+      "path": "pay.py",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "a96c82c9059226b29cfcdee4ded3e0e52771d0b4",
+      "size": 36
+     },
+     {
+      "path": "shop_pb.py",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "1c20898e0a07d087cf891af741a0adabf21f4858",
+      "size": 53
+     }
+    ],
+    "truncated": false
+   }
+  },
+  "GET /repos/x-test/shop/git/trees/e965d97d9ca0ce22484719aa8205b818b040e9ad?recursive=1": {
+   "status": 200,
+   "body": {
+    "sha": "e965d97d9ca0ce22484719aa8205b818b040e9ad",
+    "tree": [
+     {
+      "path": "deep",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "da37f492f52f9eac50208d9b8b12a7c510e45c72"
+     },
+     {
+      "path": "deep/a",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "7ac3cdcb65fa731360f6690fcf530328681fb2c0"
+     },
+     {
+      "path": "deep/a/b",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "35d1892bd4e09e8f25a0023c57a2536a819aea32"
+     },
+     {
+      "path": "deep/a/b/c.py",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "0f417e93780016c5ff48eed024cfd546448a0dfc",
+      "size": 10
+     },
+     {
+      "path": "pay.py",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "a96c82c9059226b29cfcdee4ded3e0e52771d0b4",
+      "size": 36
+     },
+     {
+      "path": "shop_pb.py",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "1c20898e0a07d087cf891af741a0adabf21f4858",
+      "size": 53
+     }
+    ],
+    "truncated": false
+   }
+  }
+ }
+}

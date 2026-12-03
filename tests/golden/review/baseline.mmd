@@ -1,0 +1,10 @@
+%% view: baseline | concern: Did checkout adopt the asynchronous settlement decision?
+%% snapshot: Source baseline at commit B (snap_06a15519d0d0dff5) | as of: 2026-12-03T00:00:00Z | requester: none
+%% legend: observed = seen in a source revision; declared = stated in a document or configuration; inferred = derived from cited premises; proposed = possible future choice
+flowchart LR
+  n8d90fd05["Settlement.v1"]
+  n7834b70e["checkout"]
+  n43ec9cdc["settlement"]
+  nd2a0e81d["POST v1/settle"]
+  n8d90fd05 -->|"exposes · declared · E1"| nd2a0e81d
+  n7834b70e -->|"sync-http · inferred, source-only · E3 E4"| n43ec9cdc

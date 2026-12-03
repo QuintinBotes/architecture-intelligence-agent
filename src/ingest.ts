@@ -44,6 +44,9 @@ const DECLARATIVE = new Set(['.yaml', '.yml', '.json', '.tf', '.toml']);
 const mediaType = (p: string) =>
   ({ '.py': 'text/x-python', '.md': 'text/markdown', '.yaml': 'application/yaml', '.yml': 'application/yaml', '.json': 'application/json' } as Record<string, string>)[extname(p)] ?? 'text/plain';
 
+/** Rule, parser and mapping versions every run records; Proofmesh adds its own when it runs. */
+export const baseVersions = (m: Mappings): Record<string, string> => ({ rules: RULES_VERSION, markdown: MD_PARSER, mappings: `${m.approvedBy}@${m.approvedAt}` });
+
 /** Corpus under construction, with entity and claim dedupe and reviewed alias resolution (R3). */
 export type Builder = ReturnType<typeof builder>;
 export function builder(m: Mappings) {
@@ -94,7 +97,7 @@ export function ingest(input: IngestInput): IngestResult {
   const b = builder(input.mappings);
   const { c, ent, addClaim } = b;
   const limitations: string[] = [];
-  const versions: Record<string, string> = { rules: RULES_VERSION, markdown: MD_PARSER, mappings: `${input.mappings.approvedBy}@${input.mappings.approvedAt}` };
+  const versions = baseVersions(input.mappings);
   const m = input.mappings;
   const componentOfPath = (p: string) => m.components.find((x) => x.paths.some((pre) => p.startsWith(pre)));
 
@@ -352,11 +355,18 @@ export function deriveTargetRules(b: Builder) {
       createdBy: `${RULES_VERSION}/call`,
     });
   }
-  // md1/supersession: an accepted record's supersedes link removes the target snapshots of the record
-  // (or page version) it supersedes. A proposed record's link is kept as a claim and changes nothing.
-  // shortcut: only records in this builder are seen, so the worker applies it per batch; upgrade with ledger-wide rules.
+  supersede(c);
+}
+
+/**
+ * md1/supersession: an accepted record's supersedes link removes the target snapshots of the record
+ * (or page version) it supersedes. A proposed record's link is kept as a claim and changes nothing.
+ * Runs per batch here and over the whole ledger corpus in loadIngest, so a later worker batch applies too.
+ */
+export function supersede(c: Corpus) {
+  const revOfSpan = new Map(c.spans.map((s) => [s.id, s.revisionId]));
   const rev = new Map(c.revisions.map((r) => [r.id, r]));
-  const statusRevs = (subject: string) => c.claims.filter((k) => k.predicate === 'status' && k.subject === subject).flatMap((k) => rev.get(revOf(k)!) ?? []);
+  const statusRevs = (subject: string) => c.claims.filter((k) => k.predicate === 'status' && k.subject === subject).flatMap((k) => rev.get(revOfSpan.get(k.evidence[0])!) ?? []);
   const gone = new Set<string>();
   for (const k of c.claims.filter((x) => x.createdBy === MD_PARSER && x.attrs.approval === 'accepted')) {
     if (k.predicate === 'supersedes') for (const r of statusRevs(k.object)) gone.add(r.id);

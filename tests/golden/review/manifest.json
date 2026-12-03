@@ -1,0 +1,26 @@
+{
+  "asOf": "2026-12-03T00:00:00Z",
+  "exportClass": "internal",
+  "externalWrites": "none",
+  "files": {
+    "adr-proposed.md": "sha256:930530d8b1e822187ed9dfde6270d4e6c1cfedc708e9db08b9197e4aaaba8a77",
+    "baseline.mmd": "sha256:259c73f643b0d226b99631f24bf970056fb58e14df5912f80c40334bacca8211",
+    "citations.json": "sha256:846fa712a6056e7856ec68403c938cab839028987567a4defe87fbbe52e7e1ab",
+    "gaps.json": "sha256:eb92f3353732e69ed1ba6e908edbeb267ca26e61758f9ca6ca89ed7c573b26a5",
+    "proposal.md": "sha256:34aeadd307478105f56db6dc20d17ebbd049ff1f352ecc07ea0cabc9edee7de7",
+    "target.mmd": "sha256:7aea15a63e1bdbe5816e6ceff4d3ec82a29632ad4ad501ac071e7bf6c905587e"
+  },
+  "inputDigest": "sha256:3d848e4f60b615df733c2916591740d6b1298f44dd427c1044c3f306acd96d1c",
+  "model": "none",
+  "notice": "Local draft. Uncontrolled after download: revocation cannot recall copies.",
+  "policyEpoch": 1,
+  "requester": null,
+  "schemaVersion": "1",
+  "tool": "archintel 0.1.0",
+  "versions": {
+    "mappings": "architect-1@2026-11-25",
+    "markdown": "md1",
+    "proofmesh": "store 0.20, export 0.2, adapters build@0.3.0 python@0.3.3",
+    "rules": "rules1"
+  }
+}

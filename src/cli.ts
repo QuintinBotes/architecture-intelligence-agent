@@ -8,7 +8,7 @@ import { parseArgs } from 'node:util';
 import { authorityUnavailable, authorizedView, FixtureAuthority, type AuthorityConfig } from './authz.ts';
 import { FixtureConnector } from './connectors/fixture.ts';
 import { ingestFixture, runDemo, writeOutput } from './demo.ts';
-import { fixturePath, loadJson, type Ingest, type Mappings, type Scenario } from './ingest.ts';
+import { baseVersions, fixturePath, loadJson, type Ingest, type Mappings, type Scenario } from './ingest.ts';
 import { loadIngest, openLedger, runRecord } from './ledger/port.ts';
 import type { Principal } from './model.ts';
 import { reviewPacket } from './packet.ts';
@@ -17,6 +17,7 @@ import { PolicyBroker } from './policy/broker.ts';
 import { authenticateAudited } from './policy/identity.ts';
 import { queryEvidence } from './retrieval/lexical.ts';
 import { appendRejection } from './service.ts';
+import { resolveCommit } from './sources/git.ts';
 import { PublicError, stableStringify } from './util.ts';
 import { runJob, runWorker, type Phase, type WorkerOptions } from './worker/worker.ts';
 
@@ -126,16 +127,23 @@ async function main(argv: string[]): Promise<number> {
     const killAt = process.env.ARCHINTEL_KILL_AT;
     const seen = new Map<string, number>();
     try {
+      const scenario = loadJson<Scenario>(join(fixture, 'scenario.json'));
       const o: WorkerOptions = {
         ledger, scope: v.scope, connector: FixtureConnector.fromFixture(fixture, work),
         tenant: loadJson<AuthorityConfig>(join(fixture, 'authority.json')).tenant,
-        mappings: loadJson<Mappings>(join(fixture, 'mappings.json')), capturedAt: loadJson<Scenario>(join(fixture, 'scenario.json')).asOf,
+        mappings: loadJson<Mappings>(join(fixture, 'mappings.json')), capturedAt: scenario.asOf,
         checkpoint: (name) => {
           seen.set(name, (seen.get(name) ?? 0) + 1);
           if (killAt === `${name}#${seen.get(name)}`) process.exit(137);
         },
       };
       const job = v.phase ? await runJob(o, v.phase as Phase) : await runWorker(o);
+      // The run context review needs (#25); identical for every scope, so later runs skip it. The fixture's last commit is B.
+      const corpus = { items: [], revisions: [], spans: [], claims: [], entities: [], snapshots: [] };
+      await ledger.write(o.tenant, corpus, runRecord({
+        corpus, scenario, baselineCommit: resolveCommit(join(work, scenario.baseline.repo), 'HEAD'), versions: baseVersions(o.mappings),
+        limitations: ['Synced by the ingestion worker: no Proofmesh code facts were extracted'],
+      }));
       const cov = (await ledger.state(o.tenant, 'coverage')).find((c) => c.scope === v.scope);
       process.stdout.write(`scope ${v.scope}: ${job.phase} ${job.state}, coverage ${cov?.state ?? 'unknown'}${cov?.reason ? ` (${cov.reason})` : ''}\n`);
     } finally { await ledger.close(); rmSync(work, { recursive: true, force: true }); }
@@ -220,5 +228,6 @@ try {
   if (e instanceof PublicError) {
     process.stderr.write(`archintel: ${e.code}: ${e.message}\n`);
     process.exitCode = 1;
-  } else throw e;
+  } else if (String((e as { code?: unknown }).code).startsWith('ERR_PARSE_ARGS_')) process.exitCode = usage();
+  else throw e;
 }
