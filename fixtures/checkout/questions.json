@@ -1,0 +1,21 @@
+{
+  "comment": "Retrieval questions for the checkout fixture (feature 006, T10 baseline). Relevant spans are keyed instance/nativeId#Lline. answerable: visible evidence answers it. unanswerable: nothing in the fixture does. hidden-duplicate: tests/retrieval.noninterference.test.ts copies page 81 v7 into the restricted space, and the reviewer must get the same answer with that duplicate present or absent. hidden-only: only restricted evidence answers it, so the reviewer gets no hits and the sre the restricted span.",
+  "questions": [
+    {"id": "q01", "type": "answerable", "principal": "reviewer", "query": "settlement interaction",
+     "relevant": ["wiki-a/81#L14", "wiki-a/81#L15", "wiki-a/81#L16", "git-a/shop:checkout/pay.py#L10"]},
+    {"id": "q02", "type": "answerable", "principal": "reviewer", "query": "checkout publishes SettlementRequested",
+     "relevant": ["wiki-a/81#L15"]},
+    {"id": "q03", "type": "answerable", "principal": "reviewer", "query": "Settlement.v1 API contract",
+     "relevant": ["git-a/shop:settlement/openapi.yaml#L7"]},
+    {"id": "q04", "type": "answerable", "principal": "reviewer", "query": "checkout deployment image",
+     "relevant": ["git-a/shop:deploy/checkout-deployment.yaml#L18"]},
+    {"id": "q05", "type": "answerable", "principal": "reviewer", "query": "settle endpoint handler",
+     "relevant": ["git-a/shop:settlement/app.py#L7", "git-a/shop:settlement/app.py#L8"]},
+    {"id": "q06", "type": "unanswerable", "principal": "reviewer", "query": "database migration rollback plan", "relevant": []},
+    {"id": "q07", "type": "hidden-duplicate", "principal": "reviewer", "query": "settlement requested asynchronously",
+     "relevant": ["wiki-a/81#L15", "wiki-a/81#L16"]},
+    {"id": "q08", "type": "hidden-only", "principal": "reviewer", "query": "ledger-reconciler owned by team-finance", "relevant": []},
+    {"id": "q09", "type": "hidden-only", "principal": "sre", "query": "ledger-reconciler owned by team-finance",
+     "relevant": ["wiki-a/99#L11"]}
+  ]
+}

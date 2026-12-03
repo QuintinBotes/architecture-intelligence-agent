@@ -28,7 +28,7 @@ npm test                                  # M1 acceptance + Proofmesh contract t
 
 Try `--principal sre` (sees a restricted note) or `--principal guest` (no export right: nothing is written).
 
-Split worker and query steps: `node src/cli.ts ingest-fixture --ledger l.json`, then `node src/cli.ts review --ledger l.json --authority fixtures/checkout/authority.json --principal reviewer --out out/` (the query step spawns nothing and runs under Node's network-denied permission model in tests).
+Split worker and query steps: `node src/cli.ts ingest-fixture --ledger l.json`, then `node src/cli.ts review --ledger l.json --authority fixtures/checkout/authority.json --principal reviewer --out out/`, or search authorized evidence with `node src/cli.ts query --ledger l.json --authority fixtures/checkout/authority.json --principal reviewer --concern "settlement interaction"` (query steps spawn nothing; the review step spawns nothing and runs under Node's network-denied permission model in tests).
 
 ## Dogfooding
 

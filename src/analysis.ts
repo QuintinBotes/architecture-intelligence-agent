@@ -2,6 +2,7 @@
 // callers pass the output of authorizedView, so counts and paths cannot depend on it.
 import { pattern } from './catalog.ts';
 import type { Claim, Corpus, Snapshot } from './model.ts';
+import { walkPaths } from './retrieval/edges.ts';
 import { byKey, hid } from './util.ts';
 
 export type GapClass = 'retained' | 'changed' | 'added-to-target' | 'explicitly-retired' | 'unresolved-omission' | 'disputed' | 'not-comparable' | 'open-question';
@@ -117,27 +118,17 @@ export function compare(view: Corpus, baseline: Snapshot, target: Snapshot, asOf
 const order = (c: GapClass) => ['changed', 'disputed', 'unresolved-omission', 'added-to-target', 'explicitly-retired', 'retained', 'not-comparable', 'open-question'].indexOf(c);
 
 export interface ImpactPath { nodes: string[]; claimIds: string[]; owners: Record<string, string> }
-const IMPACT_PREDICATES = ['consumes', 'interacts', 'dispatches_to', 'calls'];
 
 /** Directed consumers of an entity on the visible subgraph, at most maxHops (≤2). */
 export function impact(view: Corpus, entity: string, maxHops = 2): { subject: string; paths: ImpactPath[]; limitations: string[] } {
   const hops = Math.min(Math.max(maxHops, 1), 2);
-  const incoming = (e: string) => view.claims.filter((k) => IMPACT_PREDICATES.includes(k.predicate) && k.object === e && k.state === 'current');
   const ownerOf = (e: string) => {
     const o = view.claims.find((k) => k.predicate === 'owned_by' && k.subject === e);
     return o ? name(view, o.object) : 'unknown in visible evidence';
   };
-  const paths: ImpactPath[] = [];
-  const walk = (node: string, nodes: string[], claimIds: string[]) => {
-    if (nodes.length - 1 >= hops) return;
-    for (const k of incoming(node).sort(byKey((x) => x.subject + x.id))) {
-      if (nodes.includes(k.subject)) continue; // cycle
-      const next = [...nodes, k.subject], ids = [...claimIds, k.id];
-      paths.push({ nodes: next, claimIds: ids, owners: Object.fromEntries(next.slice(1).map((n) => [n, ownerOf(n)])) });
-      walk(k.subject, next, ids);
-    }
-  };
-  walk(entity, [entity], []);
+  const paths = walkPaths(view, { entityId: entity, direction: 'in', maxHops: hops }).map((p) => ({
+    nodes: p.nodes, claimIds: p.edges.map((e) => e.claimId), owners: Object.fromEntries(p.nodes.slice(1).map((n) => [n, ownerOf(n)])),
+  }));
   return {
     subject: entity,
     paths: paths.filter((p) => p.nodes.every((n) => n.startsWith('component:') || n === entity)),
