@@ -12,6 +12,8 @@ On each PR: lint/types, schema and migration compatibility, unit/parser golden t
 
 Initial test envelope: 50,000 eligible revisions per initial backfill, 5,000 wiki pages included, 20 repositories, 1,000 changes/day, ten concurrent queries. Synthetic sizing inputs: 20 KiB mean redacted source × 50,000 ≈ 0.95 GiB raw before versions, indexes, backups and replication. At a hypothetical four spans/revision expect 200,000 spans. Sample p95 item size, language skew, changed-revision rate, authorization fan-out and storage amplification; size disk from actual measurements with 30% spare, not this arithmetic alone. Start load test on two 2-vCPU/4-GiB application processes and a 4-vCPU/16-GiB database, record results and resize. Fail gracefully for >1 MiB text in pilot; flag rather than truncate silently.
 
+Each Proofmesh command is bounded at 10 minutes (`ARCHINTEL_PROOFMESH_TIMEOUT_MS` overrides it). Indexing a large repository can take longer: a run past the limit fails as `EXTRACTOR_TIMEOUT`, naming the limit; raise it for that repository rather than retrying (#62).
+
 | Indicator and provisional alert | Action / owner |
 |---|---|
 | Oldest scheduled change, p50/p95 event-to-index lag; p95 >30 min for two intervals | Connector on-call separates backfill from live queue, lowers concurrency on 429 and prioritizes revocations |

@@ -127,6 +127,7 @@
       "id": "R9", "title": "Bounded failure, operations and recoverability",
       "evidence": [
         { "file": "tests/purge.restore.test.ts" },
+        { "file": "tests/extract.errors.test.ts" },
         { "file": "tests/purge.restore-connectors.test.ts" },
         { "file": "tests/worker.faults.test.ts" },
         { "file": "tests/worker.retry.test.ts" },
