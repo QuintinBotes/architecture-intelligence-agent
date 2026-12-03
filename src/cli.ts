@@ -1,10 +1,14 @@
 #!/usr/bin/env node
 // archintel: read-only Architecture Intelligence Agent. Errors shown here never name hidden items.
 import { randomBytes, randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { authorizedView, FixtureAuthority, type AuthorityConfig } from './authz.ts';
+import { FixtureConnector } from './connectors/fixture.ts';
 import { ingestFixture, runDemo, writeOutput } from './demo.ts';
+import { fixturePath, loadJson, type Mappings, type Scenario } from './ingest.ts';
 import { loadIngest, openLedger, runRecord } from './ledger/port.ts';
 import { reviewPacket } from './packet.ts';
 import { AuditLog } from './policy/audit.ts';
@@ -12,12 +16,15 @@ import { PolicyBroker } from './policy/broker.ts';
 import { authenticate } from './policy/identity.ts';
 import { queryEvidence } from './retrieval/lexical.ts';
 import { PublicError, stableStringify } from './util.ts';
+import { runJob, runWorker, type Phase, type WorkerOptions } from './worker/worker.ts';
 
 const USAGE = `usage: archintel <command>
   demo --principal <name> --out <dir> [--fixture <dir>]
       build the synthetic fixture, ingest it and write a review packet
   ingest-fixture --ledger <dir|postgres-url> [--fixture <dir>]
       worker step only: build and ingest the fixture into a ledger (runs git and Proofmesh)
+  worker run --ledger <dir|postgres-url> --scope <git-a|wiki-a> [--fixture <dir>] [--phase backfill|incremental|reconcile]
+      worker step only: sync one fixture scope through the connector port; resumes after a crash
   review --ledger <dir|postgres-url> --authority <file> (--token <file> --jwks <file> | --principal <name>) --out <dir>
       query step only: authenticate, authorize, compare and render from a ledger; spawns no
       process; appends a private-text-free audit trail (ARCHINTEL_AUDIT_KEY keys its handles).
@@ -52,6 +59,31 @@ async function main(argv: string[]): Promise<number> {
     const ledger = await openLedger(v.ledger);
     const run = await ingestFixture(v.fixture, { ledger });
     try { process.stdout.write(`wrote run ${runRecord(run.ingest).id} to the ledger for tenant ${run.tenant}\n`); } finally { await run.cleanup(); await ledger.close(); }
+    return 0;
+  }
+  if (cmd === 'worker') {
+    const v = opt(rest.slice(1), ['ledger', 'scope', 'fixture', 'phase']);
+    if (rest[0] !== 'run' || !v.ledger || !v.scope || (v.phase && !['backfill', 'incremental', 'reconcile'].includes(v.phase))) return usage();
+    const fixture = v.fixture ?? fixturePath('checkout');
+    const work = mkdtempSync(join(tmpdir(), 'archintel-worker-'));
+    const ledger = await openLedger(v.ledger);
+    // Test-only fault injection: exit at the n-th occurrence of a named checkpoint (`staged#2`).
+    const killAt = process.env.ARCHINTEL_KILL_AT;
+    const seen = new Map<string, number>();
+    try {
+      const o: WorkerOptions = {
+        ledger, scope: v.scope, connector: FixtureConnector.fromFixture(fixture, work),
+        tenant: loadJson<AuthorityConfig>(join(fixture, 'authority.json')).tenant,
+        mappings: loadJson<Mappings>(join(fixture, 'mappings.json')), capturedAt: loadJson<Scenario>(join(fixture, 'scenario.json')).asOf,
+        checkpoint: (name) => {
+          seen.set(name, (seen.get(name) ?? 0) + 1);
+          if (killAt === `${name}#${seen.get(name)}`) process.exit(137);
+        },
+      };
+      const job = v.phase ? await runJob(o, v.phase as Phase) : await runWorker(o);
+      const cov = (await ledger.state(o.tenant, 'coverage')).find((c) => c.scope === v.scope);
+      process.stdout.write(`scope ${v.scope}: ${job.phase} ${job.state}, coverage ${cov?.state ?? 'unknown'}${cov?.reason ? ` (${cov.reason})` : ''}\n`);
+    } finally { await ledger.close(); rmSync(work, { recursive: true, force: true }); }
     return 0;
   }
   if (cmd === 'review') {
