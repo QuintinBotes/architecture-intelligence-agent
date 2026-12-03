@@ -1,0 +1,40 @@
+# Requirements to decisions, milestones and acceptance tests
+
+Use this matrix as the review checklist, not evidence that any tests have already passed. Product IDs live in `product-spec.md`; scenario IDs live in `evaluation.md`. An exit requires attached test results identifying the exact build, model/prompt tuple, policy, fixture and adapter version.
+
+| Requirement | Design decision | Delivery milestone | Acceptance or release evidence |
+|---|---|---|---|
+| R1 Multi-source, pinned, resumable import | ADR-003, 005 | M1 simulation; M2 worker; M3 live | T01, T03, T09, T12; separately certify Cloud and Git; Data Center outside release |
+| R2 Explain what runs and distinguish observation from declaration | ADR-003, 008 | M1, M4 | T02, T06; absent runtime evidence explicitly unknown |
+| R3 Baseline/target comparison and conflicting sources | ADR-003 | M1, M2, M4 | T02, T03; scoped snapshots, both supported sides, no implicit retirement |
+| R4 Dependencies and teams | ADR-003, 004, 006 | M2, M4 | T04, T07, T13 with hidden edges and cycles |
+| R5 Options and quality tradeoffs | ADR-002, 009 | M4 | T05, T08; include no-change option, constraints and disqualifiers |
+| R6 Local proposal, ADR and editable views only | ADR-002, 007, 008 | M1, M4 | T06, T11; network/action log shows no source mutations; all ADRs Proposed |
+| R7 Least privilege across all products | ADR-005, 006, 007, 010 | M1 simulation; M2, M3, M5 | T07, T11, T12, T13; inspect outgoing payloads and derived stores |
+| R8 Open-world catalog, hybrid/custom/unknown | ADR-009 | M4 | T08; independent D/E/R release reports and reviewed pack fixtures |
+| R9 Bounded failure, operations and recoverability | ADR-002, 005, 007, 010 | M2, M5 | T01, T09, T12, restore drill, capacity/cost report |
+| R10 Evaluated retrieval upgrades | ADR-001, 004 | M4 comparison, M6 conditional | T10, paired recall and latency report, no security regression |
+| R11 Claude Code integration parity | ADR-002, 006, 008 | M5 optional | T14 plus T07/T13 through client |
+| Investment and procurement | ADR-001, 010 | M0, M5 | Manual and incumbent trial, three-year cost and sign-off |
+| Privacy, retention and residency approval | ADR-006, 007, 010 | Before M3 or any private egress | Signed data-flow review, T07/T11/T12 and backup purge evidence |
+
+No P0 delivery claim may be closed solely by a mock if real source behavior is part of the requirement. Mark rows not applicable, blocked, failed or passed with explanation; permission failures are never waived by good search scores.
+
+## Delivery status (updated 2026-12-03)
+
+Build: working tree of this repository, Proofmesh `75319ada` (store 0.19 stale dist and 0.20 pinned build), no model, policy `FixtureAuthority`, fixture `fixtures/checkout`. Evidence: `npm test` 22/22 passing on both Proofmesh builds; `npm run demo` output in `build/review/`.
+
+| Requirement | Status | Evidence or blocker |
+|---|---|---|
+| R1 import | **M1 simulation passed** (pinned commit, versioned wiki export, extractor integrity). Worker, resumability and live sync: not started (M2/M3). | `tests/m1.test.ts` citations, determinism; `tests/proofmesh-contract.test.ts`. Live: blocked on credentials and source-owner approval. |
+| R2 observed vs declared, runtime unknown | **M1 passed** | "absent runtime evidence" test; verdict text "not proven noncompliance". |
+| R3 baseline/target, conflicts, aliases | **M1 passed** for one scenario; reviewed alias mapping only | "candidate interaction change", "results follow the inputs" tests. Source-backed catalog IDs blocked on [proofmesh#903](https://github.com/QuintinBotes/proofmesh/issues/903). |
+| R4 dependencies and teams | **Partial**: ≤2-hop visible consumer paths pass; owners shown only when declared | "two principals" test. Catalog ownership blocked on proofmesh#903. |
+| R5 options | **Partial**: no-change + alternatives, missing constraints requested, catalog descriptions cited | Options derived from visible gap rows only. Constraint input and T05 cases: M4. |
+| R6 local packet, no external writes | **M1 passed** | Seven files; command allowlist; query step under network-denied permission. |
+| R7 least privilege | **M1 simulation passed**: revocation before render, noninterference with hidden page present/absent, outage fail-closed, inert injections | Simulation only; real delegated checks blocked on IAM approval (M3). |
+| R8 open-world catalog | Not started beyond describe-only import of 266 Unknot cards | M4. |
+| R9 bounded failure, ops | Not started beyond fail-closed and PublicError messages | M2/M5. |
+| R10, R11 | Not started | M4/M5. |
+
+Discrepancy recorded: the build brief calls the specification "approved"; `docs/README.md` and every ADR say Proposed. Treated as Proposed (safer reading). No live source, model or external write has been used.

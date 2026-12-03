@@ -1,0 +1,20 @@
+{
+  "name": "archintel",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Read-only, permission-aware Architecture Intelligence Agent",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": { "node": ">=22.18" },
+  "bin": { "archintel": "src/cli.ts" },
+  "scripts": {
+    "archintel": "node src/cli.ts",
+    "demo": "node src/cli.ts demo --principal reviewer --out build/review",
+    "test": "node --test --test-concurrency=4 tests/",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "typescript": "7.0.2"
+  }
+}

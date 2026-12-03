@@ -1,0 +1,64 @@
+// Synthetic demo: builds the fixture sources, ingests them and writes one review packet.
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { FixtureAuthority, type AuthorityConfig } from './authz.ts';
+import { fixturePath, ingest, loadJson, type Ingest, type Mappings, type Scenario } from './ingest.ts';
+import { reviewPacket, type PacketRequest } from './packet.ts';
+import { buildFixtureRepo } from './sources/git.ts';
+import { PublicError } from './util.ts';
+
+export const MARKER = '.archintel-output';
+
+export interface FixtureRun { ingest: Ingest; authority: FixtureAuthority; cleanup: () => void }
+
+/** Build and ingest a fixture directory (default: fixtures/checkout). Pinned clock; no network. */
+export function ingestFixture(fixtureDir = fixturePath('checkout'), opts: { proofmeshDataDir?: string; omitPages?: string[] } = {}): FixtureRun {
+  const work = mkdtempSync(join(tmpdir(), 'archintel-'));
+  const repo = join(work, 'shop');
+  const { B } = buildFixtureRepo(fixtureDir, repo);
+  const scenario = loadJson<Scenario>(join(fixtureDir, 'scenario.json'));
+  let wiki = join(fixtureDir, 'wiki');
+  if (opts.omitPages?.length) {
+    // A copy of the export without some pages: used to compare hidden-present with hidden-absent.
+    wiki = join(work, 'wiki');
+    const m = loadJson<{ pages: { id: string }[] }>(join(fixtureDir, 'wiki', 'manifest.json'));
+    m.pages = m.pages.filter((p) => !opts.omitPages!.includes(p.id));
+    mkdirSync(wiki, { recursive: true });
+    writeFileSync(join(wiki, 'manifest.json'), JSON.stringify(m));
+    cpSync(join(fixtureDir, 'wiki', 'pages'), join(wiki, 'pages'), { recursive: true });
+  }
+  const result = ingest({
+    git: [{ instance: scenario.baseline.instance, repo: scenario.baseline.repo, path: repo, commits: [B] }],
+    wikiExports: [wiki],
+    mappings: loadJson<Mappings>(join(fixtureDir, 'mappings.json')),
+    proofmeshDataDir: opts.proofmeshDataDir ?? join(work, 'proofmesh'),
+    capturedAt: scenario.asOf,
+  });
+  const authority = new FixtureAuthority(loadJson<AuthorityConfig>(join(fixtureDir, 'authority.json')));
+  return {
+    ingest: { ...result, scenario, baselineCommit: B }, authority,
+    cleanup: () => rmSync(work, { recursive: true, force: true }),
+  };
+}
+
+/** Write files atomically into a directory this tool owns; refuse unrelated directories. */
+export function writeOutput(out: string, files: Record<string, string>) {
+  const dir = resolve(out);
+  if (existsSync(dir) && readdirSync(dir).length && !existsSync(join(dir, MARKER))) {
+    throw new PublicError('OUTPUT_REFUSED', `Refusing to write into ${out}: it exists and was not created by archintel`);
+  }
+  mkdirSync(dirname(dir), { recursive: true });
+  const staging = mkdtempSync(join(dirname(dir), '.archintel-staging-'));
+  for (const [name, content] of Object.entries(files)) writeFileSync(join(staging, name), content, { mode: 0o600 });
+  writeFileSync(join(staging, MARKER), 'archintel review packet\n', { mode: 0o600 });
+  rmSync(dir, { recursive: true, force: true });
+  renameSync(staging, dir);
+}
+
+export function runDemo(principalName: string, out: string, run: FixtureRun, hooks?: PacketRequest['hooks']): Record<string, string> {
+  const principal = run.authority.principal(principalName);
+  const { files } = reviewPacket({ ingest: run.ingest, authority: run.authority, principal, hooks });
+  writeOutput(out, files);
+  return files;
+}

@@ -1,0 +1,10 @@
+flowchart LR
+  User["Engineer or architect"] -->|question and scope| A["Architecture Intelligence Agent"]
+  A -->|review packet| User
+  Admin["Source owner"] -->|allowlist and policy| A
+  A -->|read and verify caller| Git["Git host"]
+  A -->|read and verify caller| Wiki["Confluence or wiki"]
+  File["Approved manifests and observations"] -->|inert input| A
+  A -->|verify identity| IdP["Identity provider"]
+  A -->|optional approved spans only| Model["Approved model endpoint"]
+  User -->|human review outside agent| Council["Decision owner"]

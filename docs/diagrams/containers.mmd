@@ -1,0 +1,13 @@
+flowchart TB
+  CLI["CLI or optional Claude client"] --> API["Query process: typed workflows"]
+  API --> Auth["Identity and policy broker"]
+  API --> Retrieve["Authorized retrieval and diff"]
+  Retrieve --> Auth
+  Retrieve --> SQL[("Evidence ledger and text index")]
+  API --> Draft["Template or bounded synthesis"]
+  Draft --> Check["Validator and final authorization"]
+  Check --> Render["Local draft renderer"]
+  Worker["Worker: connector and checkpoint"] --> Parse["Networkless parser"]
+  Parse --> SQL
+  Worker --> Blob[("Encrypted revision bodies")]
+  Auth --> Source["Delegated source checks"]

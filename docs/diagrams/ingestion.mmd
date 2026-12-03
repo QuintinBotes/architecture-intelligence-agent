@@ -1,0 +1,17 @@
+sequenceDiagram
+  participant W as Worker
+  participant S as Read-only source
+  participant P as Inert parser
+  participant DB as Ledger and job queue
+  W->>DB: Lease scope and load durable cursor
+  W->>S: Discover page at cursor
+  alt quota or temporary failure
+    W->>DB: Schedule bounded retry, retain cursor
+  else source page available
+    W->>S: Read pinned revisions
+    W->>P: Redact and parse bounded bytes
+    P-->>W: Spans, facts or explicit unsupported result
+    W->>DB: Atomically commit rows, completeness and next cursor
+  end
+  W->>S: Periodic scoped reconciliation
+  W->>DB: Invalidate affected lineage on edit, revoke or delete

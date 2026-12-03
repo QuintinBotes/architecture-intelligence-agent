@@ -1,0 +1,76 @@
+// Contract tests for the Proofmesh seam (ADR-011): run the real extractor on fixture bytes and
+// prove the importer reads what it needs and refuses what it was not tested against.
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { exportCommit, readSnapshotExport, SUPPORTED_STORE_FORMATS } from '../src/extract/proofmesh.ts';
+import { fixturePath } from '../src/ingest.ts';
+import { buildFixtureRepo } from '../src/sources/git.ts';
+import { PublicError } from '../src/util.ts';
+
+let work: string, raw: Buffer, commit: string;
+before(() => {
+  work = mkdtempSync(join(tmpdir(), 'archintel-pm-'));
+  commit = buildFixtureRepo(fixturePath('checkout'), join(work, 'shop')).B;
+  raw = exportCommit(join(work, 'shop'), commit, join(work, 'pm'), 'shop');
+});
+after(() => rmSync(work, { recursive: true, force: true }));
+
+const parts = (b: Buffer) => {
+  const n1 = b.indexOf(10), n2 = b.indexOf(10, n1 + 1);
+  return { header: b.subarray(0, n1).toString(), manifest: JSON.parse(b.subarray(n1 + 1, n2).toString()), rest: b.subarray(n2 + 1) };
+};
+const rebuild = (header: string, manifest: object, rest: Buffer) => Buffer.concat([Buffer.from(`${header}\n${JSON.stringify(manifest)}\n`), rest]);
+const refuses = (b: Buffer, code: string) => assert.throws(() => readSnapshotExport(b), (e: unknown) => e instanceof PublicError && e.code === code);
+
+test('reads the pinned commit, no-execution facts, and evidence with ranges and blob hashes', () => {
+  const s = readSnapshotExport(raw);
+  assert.equal(s.commit, commit);
+  assert.ok(SUPPORTED_STORE_FORMATS.includes(s.storeFormat));
+  const call = s.facts.find((f) => f.type === 'dispatches_to' && f.detail.rule === 'http_client');
+  assert.ok(call, 'literal HTTP client call extracted');
+  assert.equal(call.source.qualifiedName, 'checkout/pay:settle');
+  const ev = call.evidence[0];
+  assert.equal(ev.path, 'checkout/pay.py');
+  assert.ok(ev.endLine >= ev.startLine && ev.endByte > ev.startByte);
+  assert.match(ev.objectHash, /^[0-9a-f]{64}$/);
+  const match = s.facts.find((f) => f.origin === 'contract_match' && f.type === 'dispatches_to');
+  assert.equal(match?.target?.path, 'settlement/app.py', 'route contract match resolves to the handler');
+});
+
+test('the blob hash Proofmesh records equals sha256 of the bytes git stores', () => {
+  const s = readSnapshotExport(raw);
+  for (const [path, hash] of Object.entries(s.files)) {
+    const fixtureFile = join(fixturePath('checkout'), 'repo', path.startsWith('deploy/') ? 'B' : 'A', path);
+    const bytes = readFileSync(fixtureFile);
+    assert.equal(createHash('sha256').update(bytes).digest('hex'), hash, path);
+  }
+});
+
+test('known gaps, tracked upstream: host not captured (#902), catalog facts absent (#903)', () => {
+  const s = readSnapshotExport(raw);
+  const all = JSON.stringify(s);
+  // These assertions flip when Proofmesh fixes the issues; update the importer then.
+  assert.ok(!all.includes('settlement.internal'), 'proofmesh#902 still open: host absent');
+  assert.ok(!s.facts.some((f) => f.type === 'owned_by'), 'proofmesh#903 still open: no owned_by from catalog-info');
+});
+
+test('refuses an unknown export header', () => {
+  const p = parts(raw);
+  refuses(rebuild('proofmesh-snapshot 9.9', p.manifest, p.rest), 'EXTRACTOR_FORMAT');
+});
+
+test('refuses a store whose digest does not match the manifest', () => {
+  const p = parts(raw);
+  const rest = Buffer.from(p.rest);
+  rest[200] ^= 0xff;
+  refuses(rebuild(p.header, p.manifest, rest), 'EXTRACTOR_INTEGRITY');
+});
+
+test('refuses a snapshot built with trusted build evaluation', () => {
+  const p = parts(raw);
+  refuses(rebuild(p.header, { ...p.manifest, snapshot: { ...p.manifest.snapshot, analysis_mode: 'trusted_build' } }, p.rest), 'EXTRACTOR_TRUST');
+});

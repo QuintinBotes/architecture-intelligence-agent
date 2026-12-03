@@ -1,0 +1,193 @@
+// Comparison, impact and options over an authorized view. Nothing here sees hidden material:
+// callers pass the output of authorizedView, so counts and paths cannot depend on it.
+import { pattern } from './catalog.ts';
+import type { Claim, Corpus, Snapshot } from './model.ts';
+import { byKey, hid } from './util.ts';
+
+export type GapClass = 'retained' | 'changed' | 'added-to-target' | 'explicitly-retired' | 'unresolved-omission' | 'disputed' | 'not-comparable' | 'open-question';
+export interface GapRow {
+  id: string; subject: string; classification: GapClass;
+  interaction?: { from: string; to: string; baselineStyle?: string; targetStyle?: string; via?: string };
+  baseline: { text: string; claimIds: string[] };
+  target: { text: string; claimIds: string[] };
+  verdict: string; nextAction: string; unknowns: string[];
+}
+
+/** Claims whose every evidence revision is in the snapshot, premises included recursively. */
+export function claimsIn(view: Corpus, snap: Snapshot): Claim[] {
+  const revs = new Set(snap.revisionIds);
+  const spanRev = new Map(view.spans.map((s) => [s.id, s.revisionId]));
+  const byId = new Map(view.claims.map((k) => [k.id, k]));
+  const memo = new Map<string, boolean>();
+  const inSnap = (k: Claim): boolean => {
+    if (memo.has(k.id)) return memo.get(k.id)!;
+    memo.set(k.id, false);
+    const ok = k.evidence.every((e) => revs.has(spanRev.get(e) ?? '')) && k.premises.every((p) => byId.has(p) && inSnap(byId.get(p)!));
+    memo.set(k.id, ok);
+    return ok;
+  };
+  return view.claims.filter(inSnap);
+}
+
+const name = (view: Corpus, id: string) => view.entities.find((e) => e.id === id)?.name ?? id;
+const styleText = (s: string | undefined) =>
+  ({ 'sync-http': 'synchronous HTTP call', sync: 'synchronous call', 'async-event': 'asynchronous event' } as Record<string, string>)[s ?? ''] ?? 'interaction (style unspecified)';
+
+export function compare(view: Corpus, baseline: Snapshot, target: Snapshot, asOf: string): GapRow[] {
+  const B = claimsIn(view, baseline), T = claimsIn(view, target);
+  const rows: GapRow[] = [];
+  const tDecl = T.filter((k) => k.kind === 'declared');
+  const approval = tDecl[0]?.attrs.approval ?? 'unknown';
+  const approved = approval === 'accepted' || approval === 'approved';
+  const due = tDecl.find((k) => k.validFrom)?.validFrom ?? null;
+  const dueText = !due ? 'No target date in visible evidence.' : due > asOf ? `Target date ${tDecl.find((k) => k.attrs.targetDate)?.attrs.targetDate} not yet due.` : 'Target date has passed.';
+  const targetText = approved ? 'approved target' : `target with approval status "${approval}" (not an approved decision)`;
+  const scope = new Set(T.filter((k) => k.predicate === 'interacts').flatMap((k) => [k.subject, k.object]));
+
+  const pairKey = (k: Claim) => `${k.subject}->${k.object}`;
+  const bI = B.filter((k) => k.predicate === 'interacts'), tI = T.filter((k) => k.predicate === 'interacts');
+  const retired = new Set(tDecl.filter((k) => k.predicate === 'retires-call').map(pairKey));
+  const pairs = [...new Set([...bI, ...tI].map(pairKey))].sort();
+  for (const p of pairs) {
+    const b = bI.filter((k) => pairKey(k) === p), t = tI.filter((k) => pairKey(k) === p);
+    const [from, to] = p.split('->');
+    const subject = `${name(view, from)} → ${name(view, to)}`;
+    const bText = b.length ? `${b.map((k) => styleText(k.attrs.style)).join('; ')} inferred from source; production use unknown.` : 'Not present in visible baseline evidence.';
+    const tText = t.length ? `${t.map((k) => styleText(k.attrs.style) + (k.attrs.via ? ` via ${name(view, k.attrs.via)}` : '')).join('; ')} per ${targetText}.` : 'Not mentioned in target.';
+    const unknowns = ['Production behavior: no approved runtime observation in visible evidence'];
+    if (b.length && t.length) {
+      // Compare style families (sync-http is a sync call); raw styles stay in the row text.
+      const fam = (st: string | undefined) => (st ?? '').split('-')[0];
+      const same = b.some((x) => t.some((y) => fam(x.attrs.style) === fam(y.attrs.style) && fam(x.attrs.style) !== 'unspecified'));
+      rows.push({
+        id: hid('gap', p, 'interaction'), subject, classification: same ? 'retained' : 'changed',
+        interaction: { from: name(view, from), to: name(view, to), baselineStyle: b[0].attrs.style, targetStyle: t[0].attrs.style, via: t[0].attrs.via && name(view, t[0].attrs.via) },
+        baseline: { text: bText, claimIds: b.map((k) => k.id) }, target: { text: tText, claimIds: t.map((k) => k.id) },
+        verdict: same ? 'Baseline source matches the target interaction style.'
+          : `Candidate change in interaction, not proven noncompliance: source shows a ${styleText(b[0].attrs.style)}, the ${targetText} specifies ${styleText(t[0].attrs.style)}. ${dueText}`,
+        nextAction: 'Ask the release owner to map the deployed artifact to a commit and supply an approved runtime sample for this path.',
+        unknowns,
+      });
+    } else if (b.length) {
+      if (!scope.has(from) && !scope.has(to)) continue;
+      const isRetired = retired.has(p);
+      rows.push({
+        id: hid('gap', p, 'interaction'), subject, classification: isRetired ? 'explicitly-retired' : 'unresolved-omission',
+        baseline: { text: bText, claimIds: b.map((k) => k.id) }, target: { text: isRetired ? 'Target states this interaction is retired.' : tText, claimIds: [] },
+        verdict: isRetired ? 'Retirement is declared intent; deployed retirement needs dated runtime evidence.' : 'Present in source, omitted from the target without a retirement decision.',
+        nextAction: isRetired ? 'Collect runtime evidence after the retirement date.' : 'Ask the target owner whether the omission is deliberate before recommending removal.',
+        unknowns,
+      });
+    } else {
+      rows.push({
+        id: hid('gap', p, 'interaction'), subject, classification: 'added-to-target',
+        baseline: { text: bText, claimIds: [] }, target: { text: tText, claimIds: t.map((k) => k.id) },
+        verdict: 'Desired in the target; absence from visible source does not prove it is absent today.', nextAction: 'Confirm no existing implementation outside the visible scope.', unknowns,
+      });
+    }
+  }
+
+  // Routes the changed interaction depends on: kept in source, never addressed by the target.
+  for (const row of rows.filter((r) => r.classification === 'changed')) {
+    const endpoints = new Set(bI.filter((k) => row.baseline.claimIds.includes(k.id)).map((k) => k.attrs.endpoint).filter(Boolean));
+    for (const ex of B.filter((k) => k.predicate === 'exposes' && endpoints.has(name(view, k.object)))) {
+      rows.push({
+        id: hid('gap', ex.id, 'route'), subject: `${name(view, ex.subject)} route ${name(view, ex.object)}`, classification: 'unresolved-omission',
+        baseline: { text: `Declared in the ${name(view, ex.subject)} contract at the baseline revision.`, claimIds: [ex.id] },
+        target: { text: 'Not mentioned; no retirement decision.', claimIds: [] },
+        verdict: 'Unresolved omission. Do not recommend removal until compatibility and observed consumers are checked.',
+        nextAction: 'Check consumers of this route with an approved runtime sample and the API owner.', unknowns: ['Other consumers outside visible evidence'],
+      });
+    }
+  }
+
+  // Ownership of everything the comparison touches.
+  for (const e of [...scope].sort()) {
+    if (!e.startsWith('component:')) continue;
+    const owners = view.claims.filter((k) => k.predicate === 'owned_by' && k.subject === e);
+    if (owners.length) continue;
+    rows.push({
+      id: hid('gap', e, 'owner'), subject: `${name(view, e)} ownership`, classification: 'open-question',
+      baseline: { text: 'Unknown in visible evidence.', claimIds: [] }, target: { text: 'No owner specified in the target.', claimIds: [] },
+      verdict: 'Open question: no owner in visible evidence does not mean the component is unowned.', nextAction: 'Ask the platform reviewer to name the owner; no team is invented.', unknowns: ['Owner'],
+    });
+  }
+  return rows.sort(byKey((r) => `${order(r.classification)}|${r.subject}`));
+}
+const order = (c: GapClass) => ['changed', 'disputed', 'unresolved-omission', 'added-to-target', 'explicitly-retired', 'retained', 'not-comparable', 'open-question'].indexOf(c);
+
+export interface ImpactPath { nodes: string[]; claimIds: string[]; owners: Record<string, string> }
+const IMPACT_PREDICATES = ['consumes', 'interacts', 'dispatches_to', 'calls'];
+
+/** Directed consumers of an entity on the visible subgraph, at most maxHops (≤2). */
+export function impact(view: Corpus, entity: string, maxHops = 2): { subject: string; paths: ImpactPath[]; limitations: string[] } {
+  const hops = Math.min(Math.max(maxHops, 1), 2);
+  const incoming = (e: string) => view.claims.filter((k) => IMPACT_PREDICATES.includes(k.predicate) && k.object === e && k.state === 'current');
+  const ownerOf = (e: string) => {
+    const o = view.claims.find((k) => k.predicate === 'owned_by' && k.subject === e);
+    return o ? name(view, o.object) : 'unknown in visible evidence';
+  };
+  const paths: ImpactPath[] = [];
+  const walk = (node: string, nodes: string[], claimIds: string[]) => {
+    if (nodes.length - 1 >= hops) return;
+    for (const k of incoming(node).sort(byKey((x) => x.subject + x.id))) {
+      if (nodes.includes(k.subject)) continue; // cycle
+      const next = [...nodes, k.subject], ids = [...claimIds, k.id];
+      paths.push({ nodes: next, claimIds: ids, owners: Object.fromEntries(next.slice(1).map((n) => [n, ownerOf(n)])) });
+      walk(k.subject, next, ids);
+    }
+  };
+  walk(entity, [entity], []);
+  return {
+    subject: entity,
+    paths: paths.filter((p) => p.nodes.every((n) => n.startsWith('component:') || n === entity)),
+    limitations: [`Coverage is limited to evidence visible to the requester, within ${hops} hops.`, 'Static and declared evidence; runtime consumers are not observed.'],
+  };
+}
+
+export interface Option {
+  id: string; name: string; summary: string; benefits: string[]; costs: string[];
+  prerequisites: string[]; validation: string[]; catalogRefs: string[];
+}
+export interface OptionSet { constraintsProvided: Record<string, string>; missingConstraints: string[]; recommendation: string; options: Option[] }
+
+/**
+ * Options for a changed interaction, named only from visible gap rows; no invented numbers.
+ * With no changed interaction there is nothing to decide and no options are produced.
+ */
+export function interactionOptions(gaps: GapRow[], constraints: Record<string, string>): OptionSet {
+  const g = gaps.find((r) => r.classification === 'changed' && r.interaction);
+  if (!g) return { constraintsProvided: constraints, missingConstraints: [], recommendation: 'No changed interaction in visible evidence; no options to compare.', options: [] };
+  const { from, to, via } = g.interaction!;
+  const toAsync = (g.interaction!.targetStyle ?? '').startsWith('async');
+  const ref = (id: string) => {
+    const p = pattern(`unknot/${id}`);
+    return p ? { benefits: p.benefits.slice(0, 3), costs: p.liabilities.slice(0, 3), ref: `${p.id}@${p.version}` } : { benefits: [], costs: [], ref: `unknot/${id} (not in catalog)` };
+  };
+  const needed = toAsync
+    ? [`loss and duplication tolerance for ${from} to ${to} messages`, `${from} latency budget`, 'on-call capacity to operate a broker']
+    : [`${from} latency budget`, `availability objective for ${from} when ${to} is degraded`];
+  const missing = needed.filter((n) => !constraints[n]);
+  const fb = ref('resilience.circuit-breaker'), to2 = ref('resilience.timeout-deadline-propagation');
+  const options: Option[] = [
+    { id: 'opt-no-change', name: `No change: keep the current ${from} to ${to} interaction and revise the target`, summary: 'Keep the current interaction; amend the target if its risk is acceptable.',
+      benefits: ['No migration work or new infrastructure'], costs: [`Whatever the target was meant to fix about ${from} and ${to} remains`],
+      prerequisites: ['Decision owners accept the current risk'], validation: [`Measure ${from} failures attributable to ${to}`], catalogRefs: [] },
+    { id: 'opt-bounded-sync', name: `Bounded synchronous call from ${from} to ${to} with fallback`, summary: 'Keep a synchronous call; add deadlines and a circuit breaker with a defined degraded path.',
+      benefits: [...to2.benefits, ...fb.benefits].slice(0, 3), costs: [...to2.costs, ...fb.costs].slice(0, 3),
+      prerequisites: [`A degraded ${from} behavior the business accepts`], validation: [`Fault-inject ${to} latency and outage in the team's own test environment`], catalogRefs: [to2.ref, fb.ref] },
+  ];
+  if (toAsync) {
+    const pub = ref('messaging.publish-subscribe'), outbox = ref('distributed.transactional-outbox'), idem = ref('distributed.idempotent-consumer');
+    options.push({ id: 'opt-queue-outbox', name: `Publish ${via ?? 'the event'} from ${from} through a transactional outbox`, summary: `${from} records the event with its state change and publishes it; ${to} consumes idempotently.`,
+      benefits: [...pub.benefits, ...outbox.benefits].slice(0, 3), costs: [...pub.costs, ...outbox.costs, ...idem.costs].slice(0, 3),
+      prerequisites: ['An owned broker and on-call for it', `Idempotent consumption in ${to}`, 'Approved loss and duplication budget'],
+      validation: ["Test redelivery and duplicate handling in the team's release process", `Measure backlog recovery after a ${to} outage`], catalogRefs: [pub.ref, outbox.ref, idem.ref] });
+  }
+  return {
+    constraintsProvided: constraints, missingConstraints: missing,
+    recommendation: missing.length ? 'Conditional: no option is preferred until the missing constraints are supplied.'
+      : 'Compare options against the supplied constraints with the reviewers; this tool does not choose.',
+    options,
+  };
+}

@@ -1,0 +1,287 @@
+// Builds the tenant's evidence corpus from sources. Ingestion stores everything the crawler may
+// read; authorization happens per principal at query time (src/authz.ts).
+import { readFileSync } from 'node:fs';
+import { extname, join } from 'node:path';
+import { dateStart, extractMarkdown, MD_PARSER } from './extract/adr.ts';
+import { extractCommit, type PmEvidence, type PmSnapshot } from './extract/proofmesh.ts';
+import type { Claim, ClaimKind, Corpus, Entity, Revision, Snapshot, SourceItem, Span } from './model.ts';
+import { commitInfo, listTree, readBlob, resolveCommit } from './sources/git.ts';
+import { readWikiExport } from './sources/wiki-export.ts';
+import { canonicalText, hid, sha256 } from './util.ts';
+
+export const RULES_VERSION = 'rules1';
+
+export interface Mappings {
+  approvedBy: string; approvedAt: string;
+  components: { id: string; name: string; aliases: string[]; paths: string[] }[];
+  apis: { id: string; name: string; aliases: string[]; openapi: string; provider: string }[];
+  events: { id: string; name: string; aliases: string[] }[];
+}
+export interface Scenario {
+  asOf: string; concern: string;
+  baseline: { label: string; instance: string; repo: string; ref: string; env: string };
+  target: { label: string; instance: string; page: string; version: number };
+  impactSubject: string;
+}
+export interface GitSource { instance: string; repo: string; path: string; commits: string[] }
+export interface IngestInput {
+  git: GitSource[];
+  wikiExports: string[];
+  mappings: Mappings;
+  proofmeshDataDir: string;
+  capturedAt: string; // pinned clock for reproducible runs
+}
+export interface IngestResult {
+  corpus: Corpus;
+  versions: Record<string, string>;
+  limitations: string[];
+}
+/** An ingest bound to the scenario a packet answers. */
+export interface Ingest extends IngestResult { scenario: Scenario; baselineCommit: string }
+
+const DECLARATIVE = new Set(['.yaml', '.yml', '.json', '.tf', '.toml']);
+const mediaType = (p: string) =>
+  ({ '.py': 'text/x-python', '.md': 'text/markdown', '.yaml': 'application/yaml', '.yml': 'application/yaml', '.json': 'application/json' } as Record<string, string>)[extname(p)] ?? 'text/plain';
+
+export function ingest(input: IngestInput): IngestResult {
+  const c: Corpus = { items: [], revisions: [], spans: [], claims: [], entities: [], snapshots: [] };
+  const limitations: string[] = [];
+  const versions: Record<string, string> = { rules: RULES_VERSION, markdown: MD_PARSER, mappings: `${input.mappings.approvedBy}@${input.mappings.approvedAt}` };
+  const entities = new Map<string, Entity>();
+  const ent = (id: string, type: string, name: string) => {
+    if (!entities.has(id)) entities.set(id, { id, type, name });
+    return id;
+  };
+  const claimIds = new Set<string>();
+  const addClaim = (cl: Omit<Claim, 'id'>): Claim => {
+    const id = hid('k', cl.kind, cl.subject, cl.predicate, cl.object, cl.state, cl.env, cl.evidence, cl.premises);
+    const full = { id, ...cl };
+    if (!claimIds.has(id)) { claimIds.add(id); c.claims.push(full); }
+    return full;
+  };
+
+  // ---- Reviewed mappings: aliases and path ownership, scoped to this tenant (R3) ----
+  const m = input.mappings;
+  const alias = new Map<string, string>();
+  for (const x of [...m.components, ...m.apis, ...m.events]) for (const a of [x.name, ...x.aliases]) alias.set(a.toLowerCase(), x.id);
+  const typeOf = (id: string) => id.split(':')[0];
+  const resolveName = (name: string): string => {
+    const id = alias.get(name.toLowerCase());
+    if (id) return ent(id, typeOf(id), [...m.components, ...m.apis, ...m.events].find((x) => x.id === id)!.name);
+    // Unknown names stay unresolved rather than merged with a similar entity.
+    return ent(`unresolved:${name}`, 'unresolved', name);
+  };
+  const componentOfPath = (p: string) => m.components.find((x) => x.paths.some((pre) => p.startsWith(pre)));
+
+  // ---- Git sources: inert blob reads at pinned commits; Proofmesh for code facts ----
+  for (const src of input.git) {
+    for (const ref of src.commits) {
+      const commit = resolveCommit(src.path, ref);
+      const info = commitInfo(src.path, commit);
+      const revByPath = new Map<string, { rev: Revision; text: string; bytes: Buffer }>();
+      for (const entry of listTree(src.path, commit)) {
+        const bytes = readBlob(src.path, entry.blob, entry.size);
+        const nativeId = `${src.repo}:${entry.path}`;
+        let item = c.items.find((i) => i.instance === src.instance && i.nativeId === nativeId);
+        if (!item) {
+          item = { id: hid('item', src.instance, nativeId), instance: src.instance, nativeId, kind: 'file', parents: [`repo:${src.repo}`], lifecycle: 'active', currentRevision: null };
+          c.items.push(item);
+        }
+        if (!bytes) { limitations.push(`${entry.path}@${commit.slice(0, 12)} exceeds the size cap and was not read`); continue; }
+        let text: string;
+        try { text = canonicalText(bytes); } catch { limitations.push(`${entry.path}@${commit.slice(0, 12)} is not UTF-8 text and was not read`); continue; }
+        const rev: Revision = {
+          id: hid('rev', src.instance, nativeId, commit), itemId: item.id, nativeRevision: commit,
+          capturedAt: input.capturedAt, authoredAt: info.authoredAt, mediaType: mediaType(entry.path),
+          bodyDigest: sha256(bytes), parserVersion: 'git-blob1', classification: 'internal',
+          sourceLocator: `resolver:${src.instance}/${src.repo}/${commit}/${entry.path}`, coverage: 'supported', title: entry.path,
+        };
+        c.revisions.push(rev);
+        item.currentRevision = rev.id; // last pinned commit wins
+        revByPath.set(entry.path, { rev, text, bytes });
+      }
+      c.snapshots.push({
+        id: hid('snap', src.instance, src.repo, commit), scope: `${src.instance}/${src.repo}`, state: 'current',
+        effectiveAt: info.authoredAt, revisionIds: [...revByPath.values()].map((r) => r.rev.id).sort(), label: `${src.repo}@${commit.slice(0, 12)}`,
+      });
+
+      const pm = extractCommit(src.path, commit, input.proofmeshDataDir, src.repo);
+      versions.proofmesh = `store ${pm.storeFormat}, export ${pm.exportSchema}, adapters ${pm.adapters.map((a) => `${a.id}@${a.version}`).sort().join(' ')}`;
+      importProofmesh(pm, revByPath);
+    }
+  }
+
+  function spanFor(ev: PmEvidence, revByPath: Map<string, { rev: Revision; text: string; bytes: Buffer }>): Span | null {
+    const r = revByPath.get(ev.path);
+    // The extractor's blob hash must equal our own digest of the bytes we read.
+    if (!r || `sha256:${ev.objectHash}` !== r.rev.bodyDigest) {
+      limitations.push(`Extractor evidence for ${ev.path} did not match the pinned blob and was dropped`);
+      return null;
+    }
+    const quote = r.bytes.subarray(ev.startByte, ev.endByte);
+    const span: Span = {
+      id: hid('span', r.rev.id, ev.startLine, ev.endLine, ev.startByte, ev.endByte),
+      revisionId: r.rev.id, selector: { lines: [ev.startLine, ev.endLine], bytes: [ev.startByte, ev.endByte] },
+      quoteDigest: sha256(quote), sourceLocator: `${r.rev.sourceLocator}#L${ev.startLine}-L${ev.endLine}`,
+    };
+    if (!c.spans.some((s) => s.id === span.id)) c.spans.push(span);
+    return span;
+  }
+
+  function importProofmesh(pm: PmSnapshot, revByPath: Map<string, { rev: Revision; text: string; bytes: Buffer }>) {
+    const codeId = (s: { path: string; qualifiedName: string; kind: string }) =>
+      s.kind === 'endpoint' ? ent(`endpoint:${s.qualifiedName}`, 'endpoint', s.qualifiedName) : ent(`code:${s.path}#${s.qualifiedName}`, s.kind, s.qualifiedName);
+    const kindOf = (origin: string, path: string): ClaimKind =>
+      origin === 'contract_match' || origin === 'model_hypothesis' ? 'inferred'
+        : origin === 'documentation' || origin === 'human_assertion' || DECLARATIVE.has(extname(path)) ? 'declared' : 'observed';
+    const tool = (a: string, v: string) => `proofmesh:${a}@${v}`;
+
+    // Declared endpoints in OpenAPI files belong to the API the mapping names for that file.
+    const exposesByEndpoint = new Map<string, Claim>();
+    for (const s of pm.symbols) {
+      const api = m.apis.find((a) => a.openapi === s.path);
+      if (s.kind !== 'endpoint' || !api) continue;
+      const span = spanFor(s.evidence, revByPath);
+      if (!span) continue;
+      const cl = addClaim({
+        kind: 'declared', subject: ent(api.id, 'api', api.name), predicate: 'exposes', object: codeId(s), state: 'current', env: 'source-only',
+        validFrom: null, validTo: null, evidence: [span.id], premises: [], limitations: ['Declared contract; serving it in any environment is unverified'],
+        attrs: { mapping: 'openapi-file' }, createdBy: tool(s.evidence.extractor, s.evidence.extractorVersion),
+      });
+      exposesByEndpoint.set(s.qualifiedName, cl);
+    }
+
+    const calls: { cl: Claim; endpoint: string; from: string }[] = [];
+    const matches: { cl: Claim; handlerPath: string; caller: string }[] = [];
+    for (const f of pm.facts) {
+      // A contract match also cites the declaration it matched, which is what names the target.
+      const evs = f.origin === 'contract_match' && f.target ? [...f.evidence, f.target.evidence] : f.evidence;
+      const spans = evs.map((e) => spanFor(e, revByPath)).filter((s): s is Span => !!s);
+      if (!spans.length) continue;
+      const kind = kindOf(f.origin, f.evidence[0].path);
+      const lim: string[] = [];
+      if (kind === 'observed') lim.push('Static source evidence: production behavior unknown');
+      if (f.resolution === 'ambiguous') lim.push(`Ambiguous target: ${f.candidates.length} candidates; requires review`);
+      const object = f.target ? codeId(f.target) : f.resolution === 'ambiguous'
+        ? ent(`ambiguous:${f.candidates.map((x) => x.qualifiedName).join('|')}`, 'ambiguous', 'ambiguous target') : String(f.detail.image ?? f.detail.callee ?? 'external');
+      const cl = addClaim({
+        kind, subject: codeId(f.source), predicate: f.type, object, state: 'current', env: 'source-only',
+        validFrom: null, validTo: null, evidence: spans.map((s) => s.id).sort(), premises: [], limitations: lim,
+        attrs: Object.fromEntries(Object.entries({ ...f.detail, origin: f.origin, resolution: f.resolution }).map(([k, v]) => [k, String(v)])),
+        createdBy: tool(f.adapter, f.adapterVersion),
+      });
+      if (f.type === 'dispatches_to' && f.detail.rule === 'http_client' && f.target) calls.push({ cl, endpoint: f.target.qualifiedName, from: f.source.path });
+      if (f.type === 'dispatches_to' && f.origin === 'contract_match' && f.target) matches.push({ cl, handlerPath: f.target.path, caller: f.source.path });
+    }
+
+    // rules1/http-contract: an observed HTTP client call whose route a contract match ties to a
+    // handler in another mapped component suggests a synchronous dependency in source.
+    for (const call of calls) {
+      const fromC = componentOfPath(call.from);
+      const match = matches.find((x) => x.caller === call.from);
+      const toC = match && componentOfPath(match.handlerPath);
+      if (!fromC || !toC || fromC.id === toC.id) continue;
+      const premises = [call.cl.id, match.cl.id];
+      addClaim({
+        kind: 'inferred', subject: ent(fromC.id, 'component', fromC.name), predicate: 'interacts', object: ent(toC.id, 'component', toC.name),
+        state: 'current', env: 'source-only', validFrom: null, validTo: null, evidence: [], premises,
+        limitations: [
+          'Inferred from static source: whether production runs this path is unknown',
+          'Extractor does not record the URL host (QuintinBotes/proofmesh#902); target identified by route contract match',
+        ],
+        attrs: { style: 'sync-http', endpoint: call.endpoint, rule: `${RULES_VERSION}/http-contract` }, createdBy: `${RULES_VERSION}/http-contract`,
+      });
+      // rules1/api-consumer: calling an endpoint an API declares makes the caller a consumer of that API.
+      const exp = exposesByEndpoint.get(call.endpoint);
+      if (exp) addClaim({
+        kind: 'inferred', subject: fromC.id, predicate: 'consumes', object: exp.subject, state: 'current', env: 'source-only',
+        validFrom: null, validTo: null, evidence: [], premises: [call.cl.id, exp.id],
+        limitations: ['Inferred from static source and a declared contract'], attrs: { rule: `${RULES_VERSION}/api-consumer`, endpoint: call.endpoint },
+        createdBy: `${RULES_VERSION}/api-consumer`,
+      });
+    }
+    // Code attribution to components rests on the reviewed mapping until catalog facts exist (proofmesh#903).
+  }
+
+  // ---- Wiki exports: page versions and declared statements ----
+  for (const dir of input.wikiExports) {
+    const w = readWikiExport(dir);
+    if (!w.complete) limitations.push(`Wiki export ${w.instance} is partial; absence of a page is not evidence of deletion`);
+    for (const v of w.versions) {
+      const nativeId = v.pageId;
+      let item = c.items.find((i) => i.instance === w.instance && i.nativeId === nativeId);
+      if (!item) {
+        item = { id: hid('item', w.instance, nativeId), instance: w.instance, nativeId, kind: 'page', parents: [v.parent], lifecycle: 'active', currentRevision: null };
+        c.items.push(item);
+      }
+      const text = canonicalText(v.bytes);
+      const md = extractMarkdown(text);
+      const rev: Revision = {
+        id: hid('rev', w.instance, nativeId, v.version), itemId: item.id, nativeRevision: String(v.version), capturedAt: input.capturedAt,
+        authoredAt: v.authoredAt, mediaType: 'text/markdown', bodyDigest: sha256(v.bytes), parserVersion: MD_PARSER,
+        classification: 'internal', sourceLocator: `resolver:${w.instance}/${nativeId}/${v.version}`, coverage: 'supported', title: md.title,
+      };
+      c.revisions.push(rev);
+      if (v.isCurrent) item.currentRevision = rev.id;
+      const status = (md.frontmatter.status ?? 'unknown').toLowerCase();
+      const isDecision = md.headings.some((h) => /^decision/i.test(h.text));
+      const lines = text.split('\n');
+      for (const st of md.statements) {
+        const h = st.heading!;
+        const span: Span = {
+          id: hid('span', rev.id, st.line), revisionId: rev.id,
+          selector: { heading: h.text, occurrence: h.occurrence, lines: [st.line, st.line] },
+          quoteDigest: sha256(lines[st.line - 1]), sourceLocator: `${rev.sourceLocator}#${encodeURIComponent(h.text)}:${h.occurrence}`,
+        };
+        if (!c.spans.some((s) => s.id === span.id)) c.spans.push(span);
+        const object = st.predicate === 'owned_by' ? ent(`team:${st.object}`, 'team', st.object) : resolveName(st.object);
+        const lim: string[] = [];
+        if (object.startsWith('unresolved:') || resolveName(st.subject).startsWith('unresolved:')) lim.push('Names an entity with no reviewed mapping');
+        addClaim({
+          kind: 'declared', subject: resolveName(st.subject), predicate: st.predicate, object,
+          state: isDecision ? 'target' : 'current', env: st.env ?? 'unspecified',
+          validFrom: isDecision ? dateStart(md.targetDate) : null, validTo: null, evidence: [span.id], premises: [], limitations: lim,
+          attrs: { approval: status, ...(st.style ? { style: st.style } : {}), ...(md.targetDate ? { targetDate: md.targetDate } : {}) },
+          createdBy: MD_PARSER,
+        });
+      }
+      if (md.uninterpreted) {
+        rev.coverage = 'partial';
+      }
+      c.snapshots.push({
+        id: hid('snap', w.instance, nativeId, v.version), scope: `${w.instance}/${nativeId}`, state: isDecision ? 'target' : 'current',
+        effectiveAt: v.authoredAt, revisionIds: [rev.id], label: `${w.instance} page ${nativeId} v${v.version}`,
+      });
+    }
+  }
+
+  // rules1/event-hop: in a target, A publishes E and B consumes E means A interacts with B asynchronously.
+  const targetClaims = c.claims.filter((k) => k.state === 'target' && k.kind === 'declared');
+  const revOf = (k: Claim) => c.spans.find((s) => s.id === k.evidence[0])?.revisionId;
+  for (const pub of targetClaims.filter((k) => k.predicate === 'publishes')) {
+    // Only statements of the same revision combine; versions of a decision are never mixed.
+    for (const sub of targetClaims.filter((k) => k.predicate === 'consumes' && k.object === pub.object && k.subject !== pub.subject && revOf(k) === revOf(pub))) {
+      addClaim({
+        kind: 'inferred', subject: pub.subject, predicate: 'interacts', object: sub.subject, state: 'target', env: pub.env,
+        validFrom: pub.validFrom, validTo: null, evidence: [], premises: [pub.id, sub.id],
+        limitations: [], attrs: { style: 'async-event', via: pub.object, approval: pub.attrs.approval, rule: `${RULES_VERSION}/event-hop` },
+        createdBy: `${RULES_VERSION}/event-hop`,
+      });
+    }
+  }
+  // Target "calls" statements are interactions too.
+  for (const k of targetClaims.filter((x) => x.predicate === 'calls')) {
+    addClaim({
+      kind: 'inferred', subject: k.subject, predicate: 'interacts', object: k.object, state: 'target', env: k.env, validFrom: k.validFrom,
+      validTo: null, evidence: [], premises: [k.id], limitations: [], attrs: { style: k.attrs.style ?? 'unspecified', approval: k.attrs.approval, rule: `${RULES_VERSION}/call` },
+      createdBy: `${RULES_VERSION}/call`,
+    });
+  }
+
+  c.entities = [...entities.values()];
+  for (const arr of [c.items, c.revisions, c.spans, c.claims, c.entities, c.snapshots] as { id: string }[][]) arr.sort((a, b) => (a.id < b.id ? -1 : 1));
+  return { corpus: c, versions, limitations: [...new Set(limitations)].sort() };
+}
+
+export const loadJson = <T>(path: string): T => JSON.parse(readFileSync(path, 'utf8')) as T;
+export const fixturePath = (...p: string[]) => join(import.meta.dirname, '..', 'fixtures', ...p);

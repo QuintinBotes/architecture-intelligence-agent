@@ -1,0 +1,22 @@
+flowchart LR
+  Device["Managed workstation: CLI and permitted local drafts"]
+  subgraph Private["Customer-controlled private environment"]
+    API["Query container"]
+    W["Scheduled worker"]
+    P["Networkless parser sandbox"]
+    PG[("Private PostgreSQL")]
+    B[("Encrypted tenant blobs")]
+    K["Managed secrets and keys"]
+    X["Allowlisted egress proxy"]
+    W --> P
+    W --> PG
+    W --> B
+    API --> PG
+    W --> K
+    API --> K
+    API --> X
+    W --> X
+  end
+  Device -->|authenticated TLS| API
+  X --> S["Approved source hosts and IdP"]
+  X -. approved inference only .-> L["Model processing region"]

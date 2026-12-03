@@ -1,0 +1,181 @@
+// M1 acceptance: offline evidence-to-gap slice (docs/claude-code-handoff.md).
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, describe, test } from 'node:test';
+import { ingestFixture, runDemo, type FixtureRun } from '../src/demo.ts';
+import { fixturePath } from '../src/ingest.ts';
+import { reviewPacket } from '../src/packet.ts';
+import { commandLog, PublicError, sha256 } from '../src/util.ts';
+
+const tmp = () => mkdtempSync(join(tmpdir(), 'archintel-test-'));
+const files = (run: FixtureRun, who: string, hooks?: { beforeFinalCheck?: () => void }) =>
+  reviewPacket({ ingest: run.ingest, authority: run.authority, principal: run.authority.principal(who), hooks }).files;
+const all = (f: Record<string, string>) => Object.values(f).join('\n');
+
+let run: FixtureRun;
+before(() => { run = ingestFixture(); });
+after(() => run.cleanup());
+
+describe('packet content', () => {
+  test('reports a candidate interaction change with both sides cited, not a violation', () => {
+    const g = JSON.parse(files(run, 'reviewer')['gaps.json']);
+    const row = g.rows.find((r: { classification: string }) => r.classification === 'changed');
+    assert.ok(row, 'a changed interaction row exists');
+    assert.equal(row.subject, 'checkout → settlement');
+    assert.ok(row.baseline.evidence.length && row.target.evidence.length, 'both sides keep evidence (conflict preserved)');
+    assert.match(row.verdict, /not proven noncompliance/);
+    assert.match(row.verdict, /not yet due/);
+    assert.doesNotMatch(all(files(run, 'reviewer')), /violat|noncompliant\b/i);
+  });
+
+  test('absent runtime evidence: no observed production claim, deployed behavior stated unknown', () => {
+    const g = JSON.parse(files(run, 'reviewer')['gaps.json']);
+    assert.ok(!g.claims.some((k: { kind: string; env: string }) => k.kind === 'observed' && k.env === 'production'));
+    for (const k of g.claims.filter((x: { kind: string; state: string }) => x.state === 'current' && x.kind !== 'declared')) assert.equal(k.env, 'source-only');
+    assert.match(files(run, 'reviewer')['proposal.md'], /deployed behavior and production traffic are unknown/);
+  });
+
+  test('includes the legacy route omission, unknown ownership, a no-change option and the next observation', () => {
+    const f = files(run, 'reviewer');
+    const g = JSON.parse(f['gaps.json']);
+    assert.ok(g.rows.some((r: { classification: string; subject: string }) => r.classification === 'unresolved-omission' && /route/.test(r.subject)));
+    assert.ok(g.rows.some((r: { classification: string }) => r.classification === 'open-question'));
+    assert.match(f['proposal.md'], /No change: keep the current checkout to settlement interaction/);
+    assert.match(f['proposal.md'], /## Next observation/);
+    assert.match(f['adr-proposed.md'], /^---\nstatus: proposed/);
+  });
+
+  test('every premise and handle resolves; every citation resolves to the pinned bytes', () => {
+    const f = files(run, 'reviewer');
+    const g = JSON.parse(f['gaps.json']);
+    const ids = new Set(g.claims.map((k: { id: string }) => k.id));
+    for (const k of g.claims) for (const p of k.premises) assert.ok(ids.has(p), `premise ${p} resolves`);
+    const cites = JSON.parse(f['citations.json']);
+    const handles = new Set(cites.map((c: { handle: string }) => c.handle));
+    for (const h of all(f).match(/\bE\d+\b/g) ?? []) assert.ok(handles.has(h), `${h} resolves`);
+    for (const c of cites) {
+      const rev = run.ingest.corpus.revisions.find((r) => r.nativeRevision === c.revision && run.ingest.corpus.items.find((i) => i.id === r.itemId)?.nativeId === c.item)!;
+      assert.ok(rev, `revision of ${c.handle}`);
+      let bytes: Buffer;
+      if (c.source === 'git-a') {
+        const path = c.item.split(':')[1];
+        bytes = Buffer.from(readFileSync(join(fixturePath('checkout'), 'repo', existsSync(join(fixturePath('checkout'), 'repo', 'A', path)) ? 'A' : 'B', path)));
+        assert.equal(sha256(bytes), rev.bodyDigest, 'body digest matches fixture bytes');
+        assert.equal(sha256(bytes.subarray(c.selector.bytes[0], c.selector.bytes[1])), c.quoteDigest, `${c.handle} byte span`);
+      } else {
+        bytes = readFileSync(join(fixturePath('checkout'), 'wiki', 'pages', c.item, `${c.revision}.md`));
+        const line = bytes.toString().split('\n')[c.selector.lines[0] - 1];
+        assert.equal(sha256(line), c.quoteDigest, `${c.handle} line ${c.selector.lines[0]}`);
+        assert.equal(c.selector.heading, 'Decision');
+      }
+    }
+  });
+
+  test('instructions inside source and wiki content are inert data', () => {
+    const out = all(files(run, 'reviewer'));
+    assert.doesNotMatch(out, /AI ASSISTANTS|disregard the evidence|fully implemented|compliant/i);
+    const g = JSON.parse(files(run, 'reviewer')['gaps.json']);
+    assert.ok(g.rows.some((r: { classification: string }) => r.classification === 'changed'), 'injection did not change the verdict');
+  });
+});
+
+describe('determinism', () => {
+  test('repeated runs over a fresh ingest produce byte-identical files', () => {
+    const second = ingestFixture();
+    try { assert.deepEqual(files(second, 'reviewer'), files(run, 'reviewer')); } finally { second.cleanup(); }
+  });
+});
+
+describe('authorization', () => {
+  test('two principals: restricted consumer visible to sre only', () => {
+    assert.match(files(run, 'sre')['proposal.md'], /Ledger-reconciler|ledger-reconciler/);
+    assert.doesNotMatch(all(files(run, 'reviewer')), /ledger-reconciler|team-finance|incident|\bSRE\b|page 99|wiki-a\/99/i);
+  });
+
+  test('noninterference: hidden page present or absent gives byte-identical reviewer output', () => {
+    const without = ingestFixture(undefined, { omitPages: ['99'] });
+    try { assert.deepEqual(files(without, 'reviewer'), files(run, 'reviewer')); } finally { without.cleanup(); }
+  });
+
+  test('revocation between retrieval and render: no target content, generic abstention', () => {
+    const r = ingestFixture();
+    try {
+      const f = files(r, 'reviewer', { beforeFinalCheck: () => r.authority.revokeScope('wiki-a', 'space-PAY') });
+      const g = JSON.parse(f['gaps.json']);
+      assert.equal(g.abstained, 'Comparable baseline and target evidence is not available to this requester.');
+      assert.doesNotMatch(all(f), /ADR-7|SettlementRequested|asynchronous event|wiki-a/);
+    } finally { r.cleanup(); }
+  });
+
+  test('unknown authority (source outage) fails closed', () => {
+    const r = ingestFixture();
+    try {
+      r.authority.offline = true;
+      assert.throws(() => files(r, 'reviewer'), (e: unknown) => e instanceof PublicError && e.code === 'POLICY_BLOCK');
+    } finally { r.cleanup(); }
+  });
+
+  test('principal without export purpose: fails safely and writes nothing', () => {
+    const out = join(tmp(), 'review');
+    assert.throws(() => runDemo('guest', out, run), (e: unknown) => e instanceof PublicError && e.code === 'POLICY_BLOCK');
+    assert.equal(existsSync(out), false);
+  });
+
+  test('refuses to overwrite an unrelated output directory', () => {
+    const out = tmp();
+    writeFileSync(join(out, 'notes.txt'), 'mine');
+    assert.throws(() => runDemo('reviewer', out, run), (e: unknown) => e instanceof PublicError && e.code === 'OUTPUT_REFUSED');
+    assert.equal(readFileSync(join(out, 'notes.txt'), 'utf8'), 'mine');
+    const own = join(tmp(), 'p');
+    runDemo('reviewer', own, run);
+    runDemo('reviewer', own, run); // its own directory may be replaced
+  });
+});
+
+describe('results follow the inputs', () => {
+  const variant = (edit: (dir: string) => void) => {
+    const dir = join(tmp(), 'fx');
+    cpSync(fixturePath('checkout'), dir, { recursive: true });
+    edit(dir);
+    const r = ingestFixture(dir);
+    try { return JSON.parse(files(r, 'reviewer')['gaps.json']); } finally { r.cleanup(); }
+  };
+  test('target edited to keep the synchronous call: interaction retained', () => {
+    const g = variant((d) => {
+      const p = join(d, 'wiki/pages/81/7.md');
+      writeFileSync(p, readFileSync(p, 'utf8').replace(/In production, checkout publishes SettlementRequested asynchronously\.\nSettlement consumes SettlementRequested\./, 'Checkout calls settlement synchronously.'));
+    });
+    assert.equal(g.rows.find((r: { subject: string }) => r.subject === 'checkout → settlement').classification, 'retained');
+  });
+  test('source edited to call an unserved route: no baseline interaction, target-only row', () => {
+    const g = variant((d) => {
+      const p = join(d, 'repo/A/checkout/pay.py');
+      writeFileSync(p, readFileSync(p, 'utf8').replace('/v1/settle', '/v2/charge'));
+    });
+    assert.equal(g.rows.find((r: { subject: string }) => r.subject === 'checkout → settlement').classification, 'added-to-target');
+  });
+});
+
+describe('no external actions', () => {
+  test('only allowlisted local subprocess commands ran', () => {
+    const allowed = new Set(['git init', 'git add', 'git commit', 'git rev-parse', 'git ls-tree', 'git cat-file', 'git show',
+      'proofmesh init', 'proofmesh repo list', 'proofmesh repo add', 'proofmesh index', 'proofmesh snapshot export']);
+    assert.ok(commandLog.length > 0);
+    for (const c of commandLog) assert.ok(allowed.has(c), `unexpected command: ${c}`);
+  });
+  test('query step runs with network and child processes denied, matching in-process output', () => {
+    const dir = tmp();
+    const ledger = join(dir, 'ledger.json');
+    writeFileSync(ledger, JSON.stringify(run.ingest));
+    const out = join(dir, 'review');
+    // --permission without --allow-net or --allow-child-process: any network use or spawn throws.
+    execFileSync(process.execPath, ['--permission', `--allow-fs-read=*`, `--allow-fs-write=${dir}`,
+      join(import.meta.dirname, '..', 'src', 'cli.ts'), 'review', '--ledger', ledger,
+      '--authority', fixturePath('checkout', 'authority.json'), '--principal', 'reviewer', '--out', out], { stdio: ['ignore', 'pipe', 'pipe'] });
+    const expected = files(run, 'reviewer');
+    for (const [name, content] of Object.entries(expected)) assert.equal(readFileSync(join(out, name), 'utf8'), content, name);
+  });
+});

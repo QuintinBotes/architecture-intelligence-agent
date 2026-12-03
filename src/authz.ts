@@ -1,0 +1,107 @@
+// Source-verified authorization (ADR-006). Every query works on an authorized view built from
+// live source decisions; hidden material is removed before any scoring, counting or traversal,
+// so outputs are computed as if it did not exist.
+import type { Claim, Corpus, Decision, Principal, Purpose, Revision } from './model.ts';
+import { PublicError, sha256 } from './util.ts';
+
+export interface SourceRef { instance: string; scope: string; nativeId: string; revision: string; isCurrent: boolean }
+
+/** The port a real source implements through delegated reads (GitHub, Confluence). */
+export interface SourceAuthority {
+  check(principal: Principal, ref: SourceRef, purpose: Purpose): Decision;
+  readonly epoch: number;
+}
+
+interface FixturePrincipal { subject: string; groups: string[]; purposes: Purpose[] }
+interface FixtureGrant { instance: string; scope: string; groups: string[]; history?: boolean }
+export interface AuthorityConfig { tenant: string; issuer: string; principals: Record<string, FixturePrincipal>; grants: FixtureGrant[] }
+
+/** Simulated source authority for synthetic fixtures; grants live outside the evidence. */
+export class FixtureAuthority implements SourceAuthority {
+  #cfg: AuthorityConfig;
+  #epoch = 1;
+  readonly calls: { subject: string; ref: SourceRef; purpose: Purpose; decision: Decision }[] = [];
+  offline = false;
+  constructor(cfg: AuthorityConfig) { this.#cfg = structuredClone(cfg); }
+  get epoch() { return this.#epoch; }
+
+  principal(name: string): Principal {
+    const p = this.#cfg.principals[name];
+    if (!p) throw new PublicError('UNAUTHENTICATED', 'Unknown principal');
+    return { tenant: this.#cfg.tenant, issuer: this.#cfg.issuer, subject: p.subject, handle: sha256(`${this.#cfg.issuer}|${p.subject}`).slice(7, 19) };
+  }
+
+  check(principal: Principal, ref: SourceRef, purpose: Purpose): Decision {
+    const decision = this.#decide(principal, ref, purpose);
+    this.calls.push({ subject: principal.subject, ref, purpose, decision });
+    return decision;
+  }
+
+  #decide(principal: Principal, ref: SourceRef, purpose: Purpose): Decision {
+    if (this.offline) return 'unknown';
+    if (principal.tenant !== this.#cfg.tenant || principal.issuer !== this.#cfg.issuer) return 'deny';
+    const p = Object.values(this.#cfg.principals).find((x) => x.subject === principal.subject);
+    if (!p || !p.purposes.includes(purpose)) return 'deny';
+    const grant = this.#cfg.grants.find((g) => g.instance === ref.instance && g.scope === ref.scope && g.groups.some((x) => p.groups.includes(x)));
+    if (!grant) return 'deny';
+    if (!ref.isCurrent && grant.history === false) return 'deny';
+    return 'allow';
+  }
+
+  /** Remove a group from a principal, as a source admin would; takes effect on the next check. */
+  revokeGroup(name: string, group: string) {
+    const p = this.#cfg.principals[name];
+    p.groups = p.groups.filter((g) => g !== group);
+    this.#epoch++;
+  }
+  revokeScope(instance: string, scope: string) {
+    this.#cfg.grants = this.#cfg.grants.filter((g) => !(g.instance === instance && g.scope === scope));
+    this.#epoch++;
+  }
+}
+
+export function sourceRef(corpus: Corpus, rev: Revision): SourceRef {
+  const item = corpus.items.find((i) => i.id === rev.itemId)!;
+  const scope = item.kind === 'file' ? item.nativeId.split(':')[0] : item.parents[0];
+  return { instance: item.instance, scope, nativeId: item.nativeId, revision: rev.nativeRevision, isCurrent: item.currentRevision === rev.id };
+}
+
+/**
+ * The corpus as the principal may see it for every given purpose. Unknown decisions exclude
+ * (fail closed). A claim survives only if all its evidence and all its premises survive.
+ */
+export function authorizedView(corpus: Corpus, principal: Principal, authority: SourceAuthority, purposes: Purpose[]): Corpus {
+  const allowedRev = new Set(
+    corpus.revisions
+      .filter((r) => r.coverage !== 'unavailable' && corpus.items.find((i) => i.id === r.itemId)?.lifecycle === 'active')
+      .filter((r) => purposes.every((p) => authority.check(principal, sourceRef(corpus, r), p) === 'allow'))
+      .map((r) => r.id),
+  );
+  const spans = corpus.spans.filter((s) => allowedRev.has(s.revisionId));
+  const spanIds = new Set(spans.map((s) => s.id));
+  const byId = new Map(corpus.claims.map((k) => [k.id, k]));
+  const memo = new Map<string, boolean>();
+  const visible = (k: Claim, stack = new Set<string>()): boolean => {
+    if (memo.has(k.id)) return memo.get(k.id)!;
+    if (stack.has(k.id)) return false;
+    stack.add(k.id);
+    const ok = k.evidence.every((e) => spanIds.has(e)) && k.premises.every((p) => byId.has(p) && visible(byId.get(p)!, stack))
+      && (k.evidence.length > 0 || k.premises.length > 0); // no ungrounded claims
+    memo.set(k.id, ok);
+    return ok;
+  };
+  const claims = corpus.claims.filter((k) => visible(k));
+  const named = new Set(claims.flatMap((k) => [k.subject, k.object]));
+  const revisions = corpus.revisions.filter((r) => allowedRev.has(r.id));
+  const itemIds = new Set(revisions.map((r) => r.itemId));
+  return {
+    items: corpus.items.filter((i) => itemIds.has(i.id)),
+    revisions,
+    spans,
+    claims,
+    entities: corpus.entities.filter((e) => named.has(e.id)),
+    snapshots: corpus.snapshots
+      .map((s) => ({ ...s, revisionIds: s.revisionIds.filter((r) => allowedRev.has(r)) }))
+      .filter((s) => s.revisionIds.length > 0),
+  };
+}

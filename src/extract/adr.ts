@@ -1,0 +1,121 @@
+// md1: deterministic extraction of declared statements from Markdown decision records and notes.
+// The grammar is deliberately small; sentences it cannot read are counted, never guessed at.
+// Text is data: HTML comments and anything resembling an instruction are never interpreted.
+import { parseYAML } from '../../vendor/unknot/yaml.mjs';
+
+export const MD_PARSER = 'md1';
+
+export interface Heading { text: string; level: number; occurrence: number; startLine: number; endLine: number }
+export interface Statement {
+  subject: string; predicate: string; object: string; style?: string; env?: string;
+  line: number; heading: Heading | null; text: string;
+}
+export interface MarkdownFacts {
+  frontmatter: Record<string, string>;
+  title: string | null;
+  headings: Heading[];
+  statements: Statement[];
+  targetDate: string | null;
+  uninterpreted: number; // sentences in decision/finding sections no rule matched
+}
+
+const NAME = String.raw`([A-Za-z][\w.\-]*)`;
+const RULES: { re: RegExp; build: (m: RegExpExecArray) => Omit<Statement, 'line' | 'heading' | 'text'> }[] = [
+  { re: new RegExp(String.raw`^(?:in (\w+), )?${NAME} publishes ${NAME}(?: (asynchronously|synchronously))?\.?$`, 'i'),
+    build: (m) => ({ env: m[1]?.toLowerCase(), subject: m[2], predicate: 'publishes', object: m[3], style: m[4] ? style(m[4]) : 'async-event' }) },
+  { re: new RegExp(String.raw`^(?:in (\w+), )?${NAME} consumes ${NAME}\.?$`, 'i'),
+    build: (m) => ({ env: m[1]?.toLowerCase(), subject: m[2], predicate: 'consumes', object: m[3] }) },
+  { re: new RegExp(String.raw`^(?:in (\w+), )?${NAME} calls ${NAME}(?: (asynchronously|synchronously))?\.?$`, 'i'),
+    build: (m) => ({ env: m[1]?.toLowerCase(), subject: m[2], predicate: 'calls', object: m[3], style: m[4] ? style(m[4]) : 'unspecified' }) },
+  { re: new RegExp(String.raw`^(?:in (\w+), )?${NAME} no longer calls ${NAME}\.?$`, 'i'),
+    build: (m) => ({ env: m[1]?.toLowerCase(), subject: m[2], predicate: 'retires-call', object: m[3] }) },
+  { re: new RegExp(String.raw`^${NAME} is owned by ${NAME}\.?$`, 'i'),
+    build: (m) => ({ subject: m[1], predicate: 'owned_by', object: m[2] }) },
+];
+const style = (w: string) => (w.toLowerCase() === 'asynchronously' ? 'async-event' : 'sync');
+const INTERPRETED_SECTIONS = /^(decision|decision outcome|findings|current state)$/i;
+
+export function extractMarkdown(text: string): MarkdownFacts {
+  const lines = text.split('\n');
+  let body = 0;
+  let frontmatter: Record<string, string> = {};
+  if (lines[0] === '---') {
+    const end = lines.indexOf('---', 1);
+    if (end > 0) {
+      const parsed = parseYAML(lines.slice(1, end).join('\n'));
+      if (parsed && typeof parsed === 'object') {
+        frontmatter = Object.fromEntries(Object.entries(parsed as object).map(([k, v]) => [k, String(v)]));
+      }
+      body = end + 1;
+    }
+  }
+  // Blank out HTML comments (keeps line numbers) so hidden text is never interpreted.
+  const visible = lines.map((l) => l);
+  let inComment = false;
+  for (let i = body; i < visible.length; i++) {
+    let l = visible[i], out = '';
+    while (l.length) {
+      if (inComment) {
+        const e = l.indexOf('-->');
+        if (e < 0) { l = ''; break; }
+        l = l.slice(e + 3); inComment = false;
+      } else {
+        const s = l.indexOf('<!--');
+        if (s < 0) { out += l; l = ''; break; }
+        out += l.slice(0, s); l = l.slice(s + 4); inComment = true;
+      }
+    }
+    visible[i] = out;
+  }
+
+  const headings: Heading[] = [];
+  const seen = new Map<string, number>();
+  for (let i = body; i < visible.length; i++) {
+    const m = /^(#{1,6})\s+(.+?)\s*$/.exec(visible[i]);
+    if (!m) continue;
+    const textH = m[2];
+    const occ = (seen.get(textH) ?? 0) + 1;
+    seen.set(textH, occ);
+    headings.push({ text: textH, level: m[1].length, occurrence: occ, startLine: i + 1, endLine: visible.length });
+  }
+  for (let h = 0; h < headings.length; h++) {
+    const next = headings.slice(h + 1).find((x) => x.level <= headings[h].level);
+    headings[h].endLine = next ? next.startLine - 1 : visible.length;
+  }
+  const headingAt = (line: number) =>
+    headings.filter((h) => h.startLine <= line && line <= h.endLine).sort((a, b) => b.level - a.level)[0] ?? null;
+
+  const statements: Statement[] = [];
+  let uninterpreted = 0;
+  let targetDate: string | null = null;
+  let envHeading: Heading | null = null, env: string | undefined;
+  for (let i = body; i < visible.length; i++) {
+    const raw = visible[i].trim();
+    if (!raw || raw.startsWith('#')) continue;
+    const heading = headingAt(i + 1);
+    if (!heading || !INTERPRETED_SECTIONS.test(heading.text)) continue;
+    if (heading !== envHeading) { envHeading = heading; env = undefined; }
+    for (const s of raw.split(/(?<=\.)\s+/)) {
+      const sentence = s.replace(/\.$/, '');
+      const td = /^target date:\s*(\d{4}-(?:Q[1-4]|\d{2}(?:-\d{2})?))$/i.exec(sentence);
+      if (td) { targetDate = td[1]; continue; }
+      const rule = RULES.map((r) => ({ r, m: r.re.exec(sentence) })).find((x) => x.m);
+      if (!rule) { uninterpreted++; continue; }
+      const st = rule.r.build(rule.m!);
+      // md1: an environment named in a sentence applies to later sentences of the same section.
+      env = st.env ?? env;
+      statements.push({ ...st, env, line: i + 1, heading, text: s });
+    }
+  }
+  const title = frontmatter.title ?? headings.find((h) => h.level === 1)?.text ?? null;
+  return { frontmatter, title, headings, statements, targetDate, uninterpreted };
+}
+
+/** Start of a quarter or date as an ISO instant; null when unparseable. */
+export function dateStart(d: string | null): string | null {
+  if (!d) return null;
+  const q = /^(\d{4})-Q([1-4])$/.exec(d);
+  if (q) return new Date(Date.UTC(Number(q[1]), (Number(q[2]) - 1) * 3, 1)).toISOString();
+  const t = Date.parse(d);
+  return Number.isNaN(t) ? null : new Date(t).toISOString();
+}

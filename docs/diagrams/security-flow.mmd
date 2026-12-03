@@ -1,0 +1,14 @@
+flowchart TD
+  S["Untrusted source bytes"] --> I["Allowlist, size cap, inert parse, redaction"]
+  I --> T[("Tenant-private store and candidate IDs")]
+  P["Verified issuer, subject and source mappings"] --> G["Gate: source, revision, purpose"]
+  T --> G
+  G -->|permitted evidence only| H["Visible subgraph and spans"]
+  H --> E["Egress gate: class, provider, region"]
+  E -->|minimal allowed context| M["Tool-free model"]
+  H --> V["Template or schema and evidence validator"]
+  M --> V
+  V --> F["Final live authorization and export policy"]
+  F --> D["Controlled display or allowed local draft"]
+  G -->|unknown or denied| N["Generic unavailable"]
+  F -->|changed grant| N

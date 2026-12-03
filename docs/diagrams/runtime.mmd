@@ -1,0 +1,18 @@
+sequenceDiagram
+  actor U as Reviewer
+  participant Q as Query workflow
+  participant P as Policy broker
+  participant E as Evidence service
+  participant V as Validator
+  U->>Q: Compare production baseline and approved target
+  Q->>P: Bind subject, purpose and scope
+  Q->>E: Resolve comparable snapshots and visible candidates
+  E->>P: Authorize revisions and all path premises
+  E-->>Q: Typed claims, conflict, missing runtime evidence
+  Q->>V: Draft candidate gap with both handles
+  V->>P: Recheck access and output class
+  alt still authorized and supported
+    V-->>U: Cited gap, open question, Proposed ADR
+  else unverifiable or unsupported
+    V-->>U: Safe partial or abstention
+  end
