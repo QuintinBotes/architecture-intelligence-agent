@@ -67,8 +67,8 @@ export class PgLedger implements Ledger {
   static async connect(url: string): Promise<PgLedger> { return new PgLedger(new pg.Pool({ connectionString: url, max: 4 })); }
 
   /** One transaction bound to one tenant; RLS sees only that tenant's rows. */
-  async tx<T>(tenant: string, fn: (q: pg.PoolClient) => Promise<T>): Promise<T> {
-    checkTenant(tenant);
+  async tx<T>(tenant: string, fn: (q: pg.PoolClient) => Promise<T>, audit = false): Promise<T> {
+    checkTenant(tenant, audit);
     const c = await this.#pool.connect();
     try {
       await c.query('BEGIN');
@@ -161,11 +161,11 @@ export class PgLedger implements Ledger {
     const t = table('audit_event');
     const fields = ['tenant', ...t.fields].map(col);
     const sql = `INSERT INTO audit_event (${fields.join(', ')}) VALUES (${fields.map((_, i) => `$${i + 1}`).join(', ')})`;
-    await this.tx(tenant, async (q) => { for (const e of events) await q.query(sql, [tenant, ...toRow(t, e as never)]); });
+    await this.tx(tenant, async (q) => { for (const e of events) await q.query(sql, [tenant, ...toRow(t, e as never)]); }, true);
   }
 
   async audit(tenant: string): Promise<AuditEvent[]> {
-    return this.tx(tenant, async (q) => (await q.query('SELECT * FROM audit_event ORDER BY seq')).rows.map((r) => fromRow(table('audit_event'), r) as unknown as AuditEvent));
+    return this.tx(tenant, async (q) => (await q.query('SELECT * FROM audit_event ORDER BY seq')).rows.map((r) => fromRow(table('audit_event'), r) as unknown as AuditEvent), true);
   }
 
   async close() { await this.#pool.end(); }

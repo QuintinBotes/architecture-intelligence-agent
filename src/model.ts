@@ -10,7 +10,6 @@ export interface Principal {
   tenant: string;
   issuer: string;
   subject: string; // immutable subject, never an email
-  handle: string; // pseudonymous handle for logs
 }
 
 export interface SourceItem {

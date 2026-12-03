@@ -3,7 +3,7 @@
 // (PostgreSQL with row-level security). Callers pass the tenant from a verified principal only.
 import type { Ingest } from '../ingest.ts';
 import type { Claim, Corpus, SourceItem } from '../model.ts';
-import type { AuditEvent } from '../policy/audit.ts';
+import { SYSTEM_PARTITION, type AuditEvent } from '../policy/audit.ts';
 import { readTombstones } from '../purge/tombstone.ts';
 import { hid, PublicError } from '../util.ts';
 import { col, type Table } from './schema.ts';
@@ -54,8 +54,9 @@ export interface Ledger {
 }
 
 export const TENANT_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
-export function checkTenant(tenant: string): string {
-  if (!TENANT_RE.test(tenant)) throw new PublicError('BAD_TENANT', 'Tenant identifier is not valid.');
+/** `audit`: the caller only appends or reads audit events, so the tenant-less SYSTEM_PARTITION is allowed too. */
+export function checkTenant(tenant: string, audit = false): string {
+  if (!TENANT_RE.test(tenant) && !(audit && tenant === SYSTEM_PARTITION)) throw new PublicError('BAD_TENANT', 'Tenant identifier is not valid.');
   return tenant;
 }
 
