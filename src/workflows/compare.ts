@@ -1,5 +1,5 @@
 // compareSnapshots, options under constraints and migration proposals (feature 012, T03/T05/T06).
-// All wrap the M1 analysis (compare, interactionOptions) without changing it.
+// All wrap the M1 analysis (compare, interactionOptions).
 import { claimsIn, compare, interactionOptions, type GapRow, type Option } from '../analysis.ts';
 import type { Claim, Corpus } from '../model.ts';
 import type { Envelope } from '../retrieval/lexical.ts';
@@ -61,7 +61,6 @@ function compareView(ctx: WorkflowContext, view: Corpus, req: CompareRequest): C
     const group = rows.filter((o) => { const f = ends(o); return !groups.has(o) && !!f && overlap(e.subject, f.subject) && overlap(e.object, f.object); });
     if (group.length > 1) group.forEach((g) => groups.set(g, group));
   }
-  const fam = (s: string | undefined) => (s ?? '').split('-')[0];
   const out: ComparisonRow[] = [];
   for (const r of rows) {
     const group = groups.get(r);
@@ -76,23 +75,17 @@ function compareView(ctx: WorkflowContext, view: Corpus, req: CompareRequest): C
       });
       continue;
     }
-    const styles = new Set(r.target.claimIds.map((id) => byId.get(id)!).filter((k) => k.predicate === 'interacts').map((k) => fam(k.attrs.style)));
-    out.push(styles.size > 1
-      ? { ...r, classification: 'disputed', requiresReview: true,
-        verdict: 'Requires review: the target states more than one interaction style for this pair. Both statements are kept; neither is chosen.',
-        nextAction: 'Ask the target owner which statement is intended.' }
-      : { ...r, requiresReview: false });
+    out.push({ ...r, requiresReview: r.classification === 'disputed' }); // compare marks conflicting target claims disputed
   }
 
-  const tDecl = T.filter((k) => k.kind === 'declared');
-  const due = tDecl.find((k) => k.validFrom)?.validFrom ?? null;
+  const dated = T.find((k) => k.kind === 'declared' && k.validFrom); // date and its display from one claim
   const premiseIds = new Set<string>();
   const walk = (id: string) => { if (premiseIds.has(id) || !byId.has(id)) return; premiseIds.add(id); byId.get(id)!.premises.forEach(walk); };
   out.forEach((r) => [...r.baseline.claimIds, ...r.target.claimIds].forEach(walk));
   const cited = spanIndex(view)([...premiseIds]);
   return {
     ...envelope(ctx, 'compareSnapshots', req, out.length ? 'supported' : 'unsupported'), ...req, scope,
-    deadline: { targetDate: tDecl.find((k) => k.attrs.targetDate)?.attrs.targetDate ?? null, status: !due ? 'none' : due > asOf ? 'not-yet-due' : 'passed' },
+    deadline: { targetDate: dated?.attrs.targetDate ?? null, status: !dated ? 'none' : dated.validFrom! > asOf ? 'not-yet-due' : 'passed' },
     rows: out, premiseIds: [...premiseIds].sort(), cited,
   };
 }
