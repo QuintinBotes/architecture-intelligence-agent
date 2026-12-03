@@ -150,6 +150,16 @@ describe('results follow the inputs', () => {
     });
     assert.equal(g.rows.find((r: { subject: string }) => r.subject === 'checkout → settlement').classification, 'retained');
   });
+  test('target that states both a sync and an async style: one disputed row in the packet, not retained (#41)', async () => {
+    const g = await variant((d) => {
+      const p = join(d, 'wiki/pages/81/7.md');
+      writeFileSync(p, readFileSync(p, 'utf8').replace('Target date: 2027-Q1.', 'Checkout calls settlement synchronously.\nTarget date: 2027-Q1.'));
+    });
+    const row = g.rows.find((r: { subject: string }) => r.subject === 'checkout → settlement');
+    assert.equal(row.classification, 'disputed');
+    assert.equal(row.target.claimIds.length, 2);
+    assert.match(row.verdict, /^Requires review/);
+  });
   test('source edited to call an unserved route: no baseline interaction, target-only row', async () => {
     const g = await variant((d) => {
       const p = join(d, 'repo/A/checkout/pay.py');
