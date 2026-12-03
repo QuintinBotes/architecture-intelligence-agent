@@ -14,6 +14,7 @@ npm ci
 export ARCHINTEL_PROOFMESH=$PWD/.tools/proofmesh/packages/proofmesh/bin/proofmesh.mjs
 npm run demo                              # writes build/review/
 npm test                                  # M1 acceptance + Proofmesh contract tests
+node src/cli.ts eval run --corpus eval/corpus/v1 --split dev --out build/eval-report   # release gates on the gold corpus
 ```
 
 `npm run demo` builds a deterministic synthetic Git repository and wiki export from `fixtures/checkout`, extracts facts with Proofmesh (no execution of analyzed code), and writes, for principal `reviewer`:

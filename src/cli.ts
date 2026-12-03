@@ -27,7 +27,9 @@ const USAGE = `usage: archintel <command>
   migrate --admin-url <postgres-url>
       release step only: create or upgrade the server ledger schema as its owning role
   catalog report [--format json|md]
-      print actual describe/detect/recommend gate state per pattern from catalog/gates.json`;
+      print actual describe/detect/recommend gate state per pattern from catalog/gates.json
+  eval run --corpus <dir> --split dev|heldout --out <dir>
+      grade gold cases; exit 1 if the release is blocked`;
 
 const opt = (rest: string[], names: string[]) =>
   parseArgs({ args: rest, options: Object.fromEntries(names.map((n) => [n, { type: 'string' as const }])) }).values as Record<string, string | undefined>;
@@ -109,6 +111,7 @@ async function main(argv: string[]): Promise<number> {
     process.stdout.write('ledger schema is current\n');
     return 0;
   }
+  if (cmd === 'eval') return (await import('./eval/harness.ts')).evalCli(rest);
   return cmd ? usage() : (process.stdout.write(USAGE + '\n'), 0);
 }
 const usage = () => (process.stderr.write(USAGE + '\n'), 2);
