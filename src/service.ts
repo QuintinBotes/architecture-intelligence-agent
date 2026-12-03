@@ -104,6 +104,7 @@ export interface ServiceDeps {
   trust: IssuerTrust[];
   auditKey?: string; // deployment secret for audit handles; random (unlinkable across runs) when absent
   hooks?: PacketRequest['hooks']; // tests only
+  tombstoneLog?: string; // external tombstone log: a ledger lagging it serves nothing (feature 004)
 }
 
 interface Ctx { principal: Principal; ingest: Ingest; audit: AuditLog; broker: PolicyBroker; asOf: string }
@@ -121,7 +122,7 @@ export function createService(deps: ServiceDeps): Service {
     let errorClass: string | undefined, versions: Record<string, string> | undefined;
     try {
       validate(op, req);
-      const ingest = await loadIngest(deps.ledger, principal.tenant);
+      const ingest = await loadIngest(deps.ledger, principal.tenant, undefined, deps.tombstoneLog);
       versions = ingest.versions;
       return body({ principal, ingest, audit, broker: new PolicyBroker(deps.authority, audit), asOf: ingest.scenario.asOf }, req);
     } catch (e) {
@@ -168,11 +169,11 @@ export const appendRejection = (ledgerUrl: string) => async (events: AuditEvent[
 };
 
 /** The service as `archintel serve` / `mcp` run it: files on disk, token (if given) verified before the ledger opens. */
-export async function openService(files: { ledger: string; authority: string; jwks: string }, token?: string) {
+export async function openService(files: { ledger: string; authority: string; jwks: string; tombstones?: string }, token?: string) {
   const cfg = JSON.parse(readFileSync(files.authority, 'utf8')) as AuthorityConfig;
   const trust: IssuerTrust[] = [{ issuer: cfg.issuer, tenant: cfg.tenant, audience: cfg.audience, jwks: JSON.parse(readFileSync(files.jwks, 'utf8')) }];
   const auditKey = process.env.ARCHINTEL_AUDIT_KEY;
   if (token !== undefined) await authenticateAudited(token, trust, Date.now() / 1000, auditKey ?? randomBytes(32).toString('hex'), appendRejection(files.ledger));
   const ledger = await openLedger(files.ledger);
-  return { service: createService({ ledger, authority: new FixtureAuthority(cfg), trust, auditKey }), close: () => ledger.close() };
+  return { service: createService({ ledger, authority: new FixtureAuthority(cfg), trust, auditKey, tombstoneLog: files.tombstones }), close: () => ledger.close() };
 }

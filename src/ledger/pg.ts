@@ -1,16 +1,21 @@
 // PgLedger: PostgreSQL server mode. Tables are owned by the migration role; the application role
 // `archintel_app` has no ownership, no BYPASSRLS, no DELETE and UPDATE only on mutable markers.
+// The purge role `archintel_purge` (feature 004) is the application role plus DELETE on the derived
+// stores and audit trail, and the only writer of purge and restore state; only the purge job logs in with it.
 // FORCE ROW LEVEL SECURITY scopes every row to `app.tenant`, set per transaction from the
 // verified principal; without it a session sees nothing.
 import pg from 'pg';
 import type { Corpus } from '../model.ts';
 import type { AuditEvent } from '../policy/audit.ts';
-import { PublicError } from '../util.ts';
-import { checkTenant, derivations, HEAD_SQL, upsertSql, validateCorpus, type Ledger, type Lineage, type PageCommit, type RunRecord, type StateTable, type WriteStats } from './port.ts';
+import { PublicError, sha256 } from '../util.ts';
+import { checkTenant, derivations, HEAD_SQL, headParams, REDACT_SQL, removeSql, upsertSql, validateCorpus, type Ledger, type Lineage, type PageCommit, type Removal, type RunRecord, type WriteStats } from './port.ts';
 import { col, fromRow, SCHEMA_VERSION, TABLES, table, toRow, type Table } from './schema.ts';
 import { LINEAGE_SQL, lineageOf, type LineageRow } from './sqlite.ts';
 
 export const APP_ROLE = 'archintel_app';
+export const PURGE_ROLE = 'archintel_purge';
+/** Stores a purge may delete from. Tombstones, runs and worker job state are never deleted. */
+export const PURGE_DELETES = ['item', 'revision', 'span', 'claim', 'entity', 'snapshot', 'derivation', 'quarantine', 'audit_event'];
 
 export function pgDDL(t: Table): string[] {
   const cols = ['tenant TEXT NOT NULL', ...t.fields.map((f) => `${col(f)} ${t.bool?.includes(f) ? 'INTEGER NOT NULL DEFAULT 0' : 'TEXT'}`), 'seq BIGINT GENERATED ALWAYS AS IDENTITY'];
@@ -21,10 +26,12 @@ export function pgDDL(t: Table): string[] {
     `DROP POLICY IF EXISTS tenant_isolation ON ${t.name}`,
     `CREATE POLICY tenant_isolation ON ${t.name} USING (tenant = current_setting('app.tenant', true)) WITH CHECK (tenant = current_setting('app.tenant', true))`,
     `REVOKE ALL ON ${t.name} FROM PUBLIC`,
-    `GRANT SELECT, INSERT ON ${t.name} TO ${APP_ROLE}`,
+    `GRANT SELECT ON ${t.name} TO ${APP_ROLE}`,
+    `GRANT INSERT ON ${t.name} TO ${t.purgeOnly ? PURGE_ROLE : APP_ROLE}`,
   ];
   if (t.unique) out.push(`CREATE UNIQUE INDEX IF NOT EXISTS ${t.name}_idem ON ${t.name} (tenant, ${t.unique.map(col).join(', ')})`);
-  if (t.mutable.length) out.push(`GRANT UPDATE (${t.mutable.map(col).join(', ')}) ON ${t.name} TO ${APP_ROLE}`);
+  if (t.mutable.length) out.push(`GRANT UPDATE (${t.mutable.map(col).join(', ')}) ON ${t.name} TO ${t.purgeOnly ? PURGE_ROLE : APP_ROLE}`);
+  if (PURGE_DELETES.includes(t.name)) out.push(`GRANT DELETE ON ${t.name} TO ${PURGE_ROLE}`);
   return out;
 }
 
@@ -34,13 +41,22 @@ export async function migratePg(adminUrl: string): Promise<void> {
   await c.connect();
   try {
     await c.query('BEGIN');
-    await c.query(`DO $$ BEGIN CREATE ROLE ${APP_ROLE} NOLOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END $$`);
+    await c.query(`SELECT pg_advisory_xact_lock(hashtext('archintel_migrate'))`); // concurrent migrations run one at a time
+    for (const r of [APP_ROLE, PURGE_ROLE]) await c.query(`DO $$ BEGIN CREATE ROLE ${r} NOLOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END $$`);
+    await c.query(`GRANT ${APP_ROLE} TO ${PURGE_ROLE}`);
     await c.query('CREATE TABLE IF NOT EXISTS archintel_meta (key TEXT PRIMARY KEY, value TEXT)');
     const v = Number((await c.query(`SELECT value FROM archintel_meta WHERE key = 'schema_version'`)).rows[0]?.value ?? 0);
     if (v > SCHEMA_VERSION) throw new PublicError('LEDGER_VERSION', 'Ledger was written by a newer version.');
-    for (const t of TABLES) for (const s of pgDDL(t)) await c.query(s);
-    await c.query(`GRANT SELECT ON archintel_meta TO ${APP_ROLE}`);
-    await c.query(`INSERT INTO archintel_meta VALUES ('schema_version', $1) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, [String(SCHEMA_VERSION)]);
+    // An unchanged schema is a no-op: re-running ALTER/DROP POLICY takes exclusive locks that deadlock live writers.
+    const ddl = [...TABLES.flatMap(pgDDL), `GRANT SELECT ON archintel_meta TO ${APP_ROLE}`];
+    const digest = sha256(ddl.join(';\n'));
+    const applied = (await c.query(`SELECT value FROM archintel_meta WHERE key = 'ddl_digest'`)).rows[0]?.value;
+    if (applied !== digest || v !== SCHEMA_VERSION) {
+      for (const s of ddl) await c.query(s);
+      for (const [k, val] of [['schema_version', String(SCHEMA_VERSION)], ['ddl_digest', digest]]) {
+        await c.query(`INSERT INTO archintel_meta VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, [k, val]);
+      }
+    }
     await c.query('COMMIT');
   } catch (e) { await c.query('ROLLBACK'); throw e; } finally { await c.end(); }
 }
@@ -69,12 +85,12 @@ export class PgLedger implements Ledger {
 
   async commit(tenant: string, c: Corpus, page: PageCommit): Promise<WriteStats> {
     return this.#write(tenant, c, page.runId, async (_, q) => {
-      for (const h of page.heads) await q.query(HEAD_SQL, [tenant, h.itemId, h.lifecycle, h.currentRevision ?? null]);
+      for (const h of page.heads) await q.query(HEAD_SQL, headParams(tenant, h));
       for (const s of page.state) await q.query(upsertSql(table(s.table)), [tenant, ...toRow(table(s.table), s.rec)]);
     });
   }
 
-  async state(tenant: string, name: StateTable): Promise<Record<string, unknown>[]> {
+  async state(tenant: string, name: string): Promise<Record<string, unknown>[]> {
     const t = table(name);
     return this.tx(tenant, async (q) => (await q.query(`SELECT * FROM ${t.name} ORDER BY seq`)).rows.map((r) => fromRow(t, r)));
   }
@@ -126,6 +142,18 @@ export class PgLedger implements Ledger {
     await this.tx(tenant, async (q) => {
       await q.query('UPDATE revision SET purged_at = $1, title = NULL WHERE id = $2 AND purged_at IS NULL', [at, revisionId]);
       await q.query('UPDATE snapshot SET redacted_since_capture = 1 WHERE revision_ids::jsonb ? $1', [revisionId]);
+    });
+  }
+
+  async remove(tenant: string, rows: Removal[], redact: string[]): Promise<Record<string, number>> {
+    return this.tx(tenant, async (q) => {
+      const counts: Record<string, number> = {};
+      for (const r of rows) {
+        const t = table(r.table);
+        for (const k of r.keys) counts[t.name] = (counts[t.name] ?? 0) + ((await q.query(removeSql(t), [tenant, ...t.key.map((f) => k[f])])).rowCount ?? 0);
+      }
+      for (const id of redact) await q.query(REDACT_SQL, [tenant, id]);
+      return counts;
     });
   }
 

@@ -46,7 +46,7 @@ sentence, so that revision's coverage is `partial`.
 |---|---|---|---|
 | CF-21 | Page statuses | `current` imported; `trashed` is an authoritative delete; `archived`, `draft` and pages that vanish are hidden by reconcile pending confirmation, never deleted | blocked |
 | CF-22 | Version history | Backfill imports the head; incremental imports every version created since the watermark from `/pages/{id}/versions` | blocked |
-| CF-23 | Moves | A move creates no version, so reconcile finds it; the page is hidden for a fresh permission decision, old space ACLs are never reused | blocked |
+| CF-23 | Moves | A move creates no version, so reconcile finds it; the item's scope moves to the new space, so every later decision is asked of the new space and old space ACLs are never reused | blocked |
 | CF-24 | Comments, attachments, children, labels, properties | Never requested | blocked |
 | CF-25 | Cursor links | Only returned `_links.next` is followed, after checking origin and path (same allowlisted space listing); stored cursors are re-checked; cursors are never synthesized | blocked |
 
