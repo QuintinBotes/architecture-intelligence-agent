@@ -17,6 +17,8 @@ import type { Corpus } from '../src/model.ts';
 import { reviewPacket } from '../src/packet.ts';
 import { AuditLog } from '../src/policy/audit.ts';
 import { PublicError } from '../src/util.ts';
+import { runWorker } from '../src/worker/worker.ts';
+import { setup, snapshot } from './worker-helpers.ts';
 
 const PG = process.env.ARCHINTEL_PG_URL;
 if (process.env.CI && !PG) throw new Error('ARCHINTEL_PG_URL must be set in CI: the server-mode ledger suite may not skip');
@@ -94,6 +96,51 @@ function contract(name: string, open: () => Promise<Ledger>, rawUpdate: (tenant:
       const later = { ...run.produced.corpus, revisions: [{ ...rev, id: 'rev_later', nativeRevision: 'later' }], spans: [], claims: [], snapshots: [] };
       await L.write(t, later, { ...runRecord(run.produced), id: 'run_later' });
       assert.deepEqual((await L.corpus(t)).snapshots, before);
+    });
+
+    // Feature 003: a worker page commits rows, lineage, heads and job state in one transaction.
+    const page81 = () => {
+      const item = { ...run.produced.corpus.items.find((i) => i.nativeId === '81')!, currentRevision: null };
+      const revs = run.produced.corpus.revisions.filter((r) => r.itemId === item.id);
+      const [v6, v7] = ['6', '7'].map((n) => revs.find((r) => r.nativeRevision === n)!);
+      return { item, v6, v7, corpus: { items: [item], revisions: [v6, v7], spans: [], claims: [], entities: [], snapshots: [] } as Corpus };
+    };
+    const job = (cursor: string) => ({ table: 'job' as const, rec: { id: 'job_1', scope: 'wiki-a', phase: 'backfill', state: 'running', watermark: 'w1', cursor, attempts: 1, reasons: [] } });
+
+    test('a page commit stores rows, lineage, head and job state together; a failing page leaves nothing (T01, FR-002)', async () => {
+      const t = `page-${uniq()}`;
+      const { item, v7, corpus } = page81();
+      await L.commit(t, corpus, { runId: 'job_1', heads: [{ itemId: item.id, currentRevision: v7.id, lifecycle: 'active' }], state: [job('c1')] });
+      const after1 = await L.corpus(t);
+      assert.equal(after1.items[0].currentRevision, v7.id);
+      assert.equal((await L.state(t, 'job'))[0].cursor, 'c1');
+      // Fails after its rows and head move were staged: nothing of it may remain.
+      const more = { ...corpus, items: [{ ...item, id: 'item_new', nativeId: 'new' }] };
+      await assert.rejects(L.commit(t, more, { runId: 'job_1', heads: [{ itemId: item.id, lifecycle: 'hidden' }], state: [job('c2'), { table: 'nope' as never, rec: {} }] }));
+      assert.deepEqual(await L.corpus(t), after1);
+      assert.equal((await L.state(t, 'job'))[0].cursor, 'c1');
+      // Job state is updated in place (mutable fields only).
+      await L.commit(t, { ...corpus, items: [], revisions: [] }, { runId: 'job_1', heads: [], state: [job('c3')] });
+      assert.deepEqual((await L.state(t, 'job')).map((j) => j.cursor), ['c3']);
+    });
+
+    test('a stale older revision never replaces a newer head; hiding keeps the head (T01)', async () => {
+      const t = `head-${uniq()}`;
+      const { item, v6, v7, corpus } = page81();
+      await L.commit(t, corpus, { runId: 'r', heads: [{ itemId: item.id, currentRevision: v7.id, lifecycle: 'active' }], state: [] });
+      await L.commit(t, corpus, { runId: 'r', heads: [{ itemId: item.id, currentRevision: v6.id, lifecycle: 'active' }], state: [] });
+      assert.equal((await L.corpus(t)).items[0].currentRevision, v7.id);
+      await L.commit(t, corpus, { runId: 'r', heads: [{ itemId: item.id, lifecycle: 'hidden' }], state: [] });
+      assert.deepEqual([(await L.corpus(t)).items[0].lifecycle, (await L.corpus(t)).items[0].currentRevision], ['hidden', v7.id]);
+    });
+
+    test('a worker run through this ledger leaves the same ledger as through the local one (T01)', async () => {
+      const t = `wrk-${uniq()}`;
+      const { o, L: ref } = setup();
+      await runWorker(o);
+      await runWorker({ ...setup().o, ledger: L, tenant: t });
+      assert.deepEqual(await snapshot(L, t), await snapshot(ref));
+      await ref.close();
     });
 
     test('a purged revision is unservable and its snapshot is marked redacted since capture (US3)', async () => {

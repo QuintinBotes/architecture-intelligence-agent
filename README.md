@@ -51,6 +51,25 @@ node src/cli.ts review --ledger postgres://app@db/archintel --authority fixtures
 
 Revisions, spans and claims are immutable, and writes are idempotent. Every claim records its lineage. Set `ARCHINTEL_PG_URL` to a scratch database's superuser URL to run the server-mode tests locally; CI always runs them.
 
+## Ingestion worker
+
+The worker syncs one source scope through the connector port (`src/connectors/port.ts`) into the ledger. M2 runs it against the fixture connector (the synthetic Git repository and wiki export as a change feed); live connectors are features 007 and 008.
+
+```sh
+node src/cli.ts worker run --ledger build/ledger --scope git-a                     # backfill, then an incremental pass
+node src/cli.ts worker run --ledger build/ledger --scope wiki-a --phase reconcile  # full scoped scan
+```
+
+- Each page commits its rows, lineage, item heads, job state and cursor in one ledger transaction. If the worker is killed it resumes from the stored cursor, and replaying a page changes nothing.
+- A head only moves forward: an older revision arriving late is stored as history and never replaces a newer one.
+- Transient errors (429, timeout) are retried at most 5 times. Retries use exponential backoff with seeded jitter, honor Retry-After and stop at the job deadline. An item that still fails is quarantined on its own (handle and error class only), and coverage is published as `partial` with the reason.
+- A 403 is never retried. The item is hidden, not marked deleted. Revocations and deletes in a page are committed before any content in that page is read.
+- An expired cursor restarts from the last durable watermark (less a 2-minute overlap).
+- Reconciliation hides items missing from a **complete** scan pending confirmation. A partial or truncated scan never hides or deletes anything. Only an authoritative delete marks an item deleted.
+- A wiki rename keeps the page's identity. A Git rename becomes a `proposed` link for review. A page that moves to another scope is hidden until a fresh permission decision, because its stored parent is immutable.
+
+Worker state lives in the ledger tables `job`, `quarantine` and `coverage`.
+
 ## Tracking
 
 Each feature has a [Spec Kit](https://github.com/github/spec-kit) directory under `specs/NNN-name/` and GitHub issue #NNN, grouped by milestone (M1–M6). The project principles are in [`.specify/memory/constitution.md`](.specify/memory/constitution.md). M2 features (#2–#6) have `plan.md` and `tasks.md`; the other features have `spec.md` and a requirements checklist. Issues labeled `blocked` are waiting on credentials, approvals or an upstream fix, and stay unverified until it arrives.

@@ -6,7 +6,7 @@ import { dateStart, extractMarkdown, MD_PARSER } from './extract/adr.ts';
 import { extractCommit, type PmEvidence, type PmSnapshot } from './extract/proofmesh.ts';
 import type { Claim, ClaimKind, Corpus, Entity, Revision, Snapshot, SourceItem, Span } from './model.ts';
 import { commitInfo, listTree, readBlob, resolveCommit } from './sources/git.ts';
-import { readWikiExport } from './sources/wiki-export.ts';
+import { readWikiExport, type WikiVersion } from './sources/wiki-export.ts';
 import { canonicalText, hid, sha256 } from './util.ts';
 
 export const RULES_VERSION = 'rules1';
@@ -43,10 +43,10 @@ const DECLARATIVE = new Set(['.yaml', '.yml', '.json', '.tf', '.toml']);
 const mediaType = (p: string) =>
   ({ '.py': 'text/x-python', '.md': 'text/markdown', '.yaml': 'application/yaml', '.yml': 'application/yaml', '.json': 'application/json' } as Record<string, string>)[extname(p)] ?? 'text/plain';
 
-export function ingest(input: IngestInput): IngestResult {
+/** Corpus under construction, with entity and claim dedupe and reviewed alias resolution (R3). */
+export type Builder = ReturnType<typeof builder>;
+export function builder(m: Mappings) {
   const c: Corpus = { items: [], revisions: [], spans: [], claims: [], entities: [], snapshots: [] };
-  const limitations: string[] = [];
-  const versions: Record<string, string> = { rules: RULES_VERSION, markdown: MD_PARSER, mappings: `${input.mappings.approvedBy}@${input.mappings.approvedAt}` };
   const entities = new Map<string, Entity>();
   const ent = (id: string, type: string, name: string) => {
     if (!entities.has(id)) entities.set(id, { id, type, name });
@@ -60,8 +60,7 @@ export function ingest(input: IngestInput): IngestResult {
     return full;
   };
 
-  // ---- Reviewed mappings: aliases and path ownership, scoped to this tenant (R3) ----
-  const m = input.mappings;
+  // ---- Reviewed mappings: aliases, scoped to this tenant (R3) ----
   const alias = new Map<string, string>();
   for (const x of [...m.components, ...m.apis, ...m.events]) for (const a of [x.name, ...x.aliases]) alias.set(a.toLowerCase(), x.id);
   const typeOf = (id: string) => id.split(':')[0];
@@ -71,6 +70,28 @@ export function ingest(input: IngestInput): IngestResult {
     // Unknown names stay unresolved rather than merged with a similar entity.
     return ent(`unresolved:${name}`, 'unresolved', name);
   };
+  return { c, entities, ent, addClaim, resolveName };
+}
+
+/** A Git path is an item; its identity is revision-local (renames are reviewed links, not identity). */
+export const fileItem = (instance: string, repo: string, path: string): SourceItem =>
+  ({ id: hid('item', instance, `${repo}:${path}`), instance, nativeId: `${repo}:${path}`, kind: 'file', parents: [`repo:${repo}`], lifecycle: 'active', currentRevision: null });
+export const fileRevision = (item: SourceItem, commit: string, authoredAt: string, bytes: Uint8Array, capturedAt: string): Revision => {
+  const [repo, path] = [item.nativeId.slice(0, item.nativeId.indexOf(':')), item.nativeId.slice(item.nativeId.indexOf(':') + 1)];
+  return {
+    id: hid('rev', item.instance, item.nativeId, commit), itemId: item.id, nativeRevision: commit,
+    capturedAt, authoredAt, mediaType: mediaType(path),
+    bodyDigest: sha256(bytes), parserVersion: 'git-blob1', classification: 'internal',
+    sourceLocator: `resolver:${item.instance}/${repo}/${commit}/${path}`, coverage: 'supported', title: path,
+  };
+};
+
+export function ingest(input: IngestInput): IngestResult {
+  const b = builder(input.mappings);
+  const { c, ent, addClaim } = b;
+  const limitations: string[] = [];
+  const versions: Record<string, string> = { rules: RULES_VERSION, markdown: MD_PARSER, mappings: `${input.mappings.approvedBy}@${input.mappings.approvedAt}` };
+  const m = input.mappings;
   const componentOfPath = (p: string) => m.components.find((x) => x.paths.some((pre) => p.startsWith(pre)));
 
   // ---- Git sources: inert blob reads at pinned commits; Proofmesh for code facts ----
@@ -84,18 +105,13 @@ export function ingest(input: IngestInput): IngestResult {
         const nativeId = `${src.repo}:${entry.path}`;
         let item = c.items.find((i) => i.instance === src.instance && i.nativeId === nativeId);
         if (!item) {
-          item = { id: hid('item', src.instance, nativeId), instance: src.instance, nativeId, kind: 'file', parents: [`repo:${src.repo}`], lifecycle: 'active', currentRevision: null };
+          item = fileItem(src.instance, src.repo, entry.path);
           c.items.push(item);
         }
         if (!bytes) { limitations.push(`${entry.path}@${commit.slice(0, 12)} exceeds the size cap and was not read`); continue; }
         let text: string;
         try { text = canonicalText(bytes); } catch { limitations.push(`${entry.path}@${commit.slice(0, 12)} is not UTF-8 text and was not read`); continue; }
-        const rev: Revision = {
-          id: hid('rev', src.instance, nativeId, commit), itemId: item.id, nativeRevision: commit,
-          capturedAt: input.capturedAt, authoredAt: info.authoredAt, mediaType: mediaType(entry.path),
-          bodyDigest: sha256(bytes), parserVersion: 'git-blob1', classification: 'internal',
-          sourceLocator: `resolver:${src.instance}/${src.repo}/${commit}/${entry.path}`, coverage: 'supported', title: entry.path,
-        };
+        const rev = fileRevision(item, commit, info.authoredAt, bytes, input.capturedAt);
         c.revisions.push(rev);
         item.currentRevision = rev.id; // last pinned commit wins
         revByPath.set(entry.path, { rev, text, bytes });
@@ -207,54 +223,67 @@ export function ingest(input: IngestInput): IngestResult {
   for (const dir of input.wikiExports) {
     const w = readWikiExport(dir);
     if (!w.complete) limitations.push(`Wiki export ${w.instance} is partial; absence of a page is not evidence of deletion`);
-    for (const v of w.versions) {
-      const nativeId = v.pageId;
-      let item = c.items.find((i) => i.instance === w.instance && i.nativeId === nativeId);
-      if (!item) {
-        item = { id: hid('item', w.instance, nativeId), instance: w.instance, nativeId, kind: 'page', parents: [v.parent], lifecycle: 'active', currentRevision: null };
-        c.items.push(item);
-      }
-      const text = canonicalText(v.bytes);
-      const md = extractMarkdown(text);
-      const rev: Revision = {
-        id: hid('rev', w.instance, nativeId, v.version), itemId: item.id, nativeRevision: String(v.version), capturedAt: input.capturedAt,
-        authoredAt: v.authoredAt, mediaType: 'text/markdown', bodyDigest: sha256(v.bytes), parserVersion: MD_PARSER,
-        classification: 'internal', sourceLocator: `resolver:${w.instance}/${nativeId}/${v.version}`, coverage: 'supported', title: md.title,
-      };
-      c.revisions.push(rev);
-      if (v.isCurrent) item.currentRevision = rev.id;
-      const status = (md.frontmatter.status ?? 'unknown').toLowerCase();
-      const isDecision = md.headings.some((h) => /^decision/i.test(h.text));
-      const lines = text.split('\n');
-      for (const st of md.statements) {
-        const h = st.heading!;
-        const span: Span = {
-          id: hid('span', rev.id, st.line), revisionId: rev.id,
-          selector: { heading: h.text, occurrence: h.occurrence, lines: [st.line, st.line] },
-          quoteDigest: sha256(lines[st.line - 1]), sourceLocator: `${rev.sourceLocator}#${encodeURIComponent(h.text)}:${h.occurrence}`,
-        };
-        if (!c.spans.some((s) => s.id === span.id)) c.spans.push(span);
-        const object = st.predicate === 'owned_by' ? ent(`team:${st.object}`, 'team', st.object) : resolveName(st.object);
-        const lim: string[] = [];
-        if (object.startsWith('unresolved:') || resolveName(st.subject).startsWith('unresolved:')) lim.push('Names an entity with no reviewed mapping');
-        addClaim({
-          kind: 'declared', subject: resolveName(st.subject), predicate: st.predicate, object,
-          state: isDecision ? 'target' : 'current', env: st.env ?? 'unspecified',
-          validFrom: isDecision ? dateStart(md.targetDate) : null, validTo: null, evidence: [span.id], premises: [], limitations: lim,
-          attrs: { approval: status, ...(st.style ? { style: st.style } : {}), ...(md.targetDate ? { targetDate: md.targetDate } : {}) },
-          createdBy: MD_PARSER,
-        });
-      }
-      if (md.uninterpreted) {
-        rev.coverage = 'partial';
-      }
-      c.snapshots.push({
-        id: hid('snap', w.instance, nativeId, v.version), scope: `${w.instance}/${nativeId}`, state: isDecision ? 'target' : 'current',
-        effectiveAt: v.authoredAt, revisionIds: [rev.id], label: `${w.instance} page ${nativeId} v${v.version}`,
-      });
-    }
+    for (const v of w.versions) addWikiVersion(b, w.instance, v, input.capturedAt);
   }
+  deriveTargetRules(b);
 
+  c.entities = [...b.entities.values()];
+  for (const arr of [c.items, c.revisions, c.spans, c.claims, c.entities, c.snapshots] as { id: string }[][]) arr.sort((a, b) => (a.id < b.id ? -1 : 1));
+  return { corpus: c, versions, limitations: [...new Set(limitations)].sort() };
+}
+
+/** One wiki page version: item, revision, heading-anchored spans, declared statements and snapshot. */
+export function addWikiVersion(b: Builder, instance: string, v: WikiVersion, capturedAt: string) {
+  const { c, ent, addClaim, resolveName } = b;
+  const nativeId = v.pageId;
+  let item = c.items.find((i) => i.instance === instance && i.nativeId === nativeId);
+  if (!item) {
+    item = { id: hid('item', instance, nativeId), instance: instance, nativeId, kind: 'page', parents: [v.parent], lifecycle: 'active', currentRevision: null };
+    c.items.push(item);
+  }
+  const text = canonicalText(v.bytes);
+  const md = extractMarkdown(text);
+  const rev: Revision = {
+    id: hid('rev', instance, nativeId, v.version), itemId: item.id, nativeRevision: String(v.version), capturedAt: capturedAt,
+    authoredAt: v.authoredAt, mediaType: 'text/markdown', bodyDigest: sha256(v.bytes), parserVersion: MD_PARSER,
+    classification: 'internal', sourceLocator: `resolver:${instance}/${nativeId}/${v.version}`, coverage: 'supported', title: md.title,
+  };
+  c.revisions.push(rev);
+  if (v.isCurrent) item.currentRevision = rev.id;
+  const status = (md.frontmatter.status ?? 'unknown').toLowerCase();
+  const isDecision = md.headings.some((h) => /^decision/i.test(h.text));
+  const lines = text.split('\n');
+  for (const st of md.statements) {
+    const h = st.heading!;
+    const span: Span = {
+      id: hid('span', rev.id, st.line), revisionId: rev.id,
+      selector: { heading: h.text, occurrence: h.occurrence, lines: [st.line, st.line] },
+      quoteDigest: sha256(lines[st.line - 1]), sourceLocator: `${rev.sourceLocator}#${encodeURIComponent(h.text)}:${h.occurrence}`,
+    };
+    if (!c.spans.some((s) => s.id === span.id)) c.spans.push(span);
+    const object = st.predicate === 'owned_by' ? ent(`team:${st.object}`, 'team', st.object) : resolveName(st.object);
+    const lim: string[] = [];
+    if (object.startsWith('unresolved:') || resolveName(st.subject).startsWith('unresolved:')) lim.push('Names an entity with no reviewed mapping');
+    addClaim({
+      kind: 'declared', subject: resolveName(st.subject), predicate: st.predicate, object,
+      state: isDecision ? 'target' : 'current', env: st.env ?? 'unspecified',
+      validFrom: isDecision ? dateStart(md.targetDate) : null, validTo: null, evidence: [span.id], premises: [], limitations: lim,
+      attrs: { approval: status, ...(st.style ? { style: st.style } : {}), ...(md.targetDate ? { targetDate: md.targetDate } : {}) },
+      createdBy: MD_PARSER,
+    });
+  }
+  if (md.uninterpreted) {
+    rev.coverage = 'partial';
+  }
+  c.snapshots.push({
+    id: hid('snap', instance, nativeId, v.version), scope: `${instance}/${nativeId}`, state: isDecision ? 'target' : 'current',
+    effectiveAt: v.authoredAt, revisionIds: [rev.id], label: `${instance} page ${nativeId} v${v.version}`,
+  });
+}
+
+/** Rules over target statements; they combine statements of one revision only, so they run per page. */
+export function deriveTargetRules(b: Builder) {
+  const { c, addClaim } = b;
   // rules1/event-hop: in a target, A publishes E and B consumes E means A interacts with B asynchronously.
   const targetClaims = c.claims.filter((k) => k.state === 'target' && k.kind === 'declared');
   const revOf = (k: Claim) => c.spans.find((s) => s.id === k.evidence[0])?.revisionId;
@@ -277,10 +306,6 @@ export function ingest(input: IngestInput): IngestResult {
       createdBy: `${RULES_VERSION}/call`,
     });
   }
-
-  c.entities = [...entities.values()];
-  for (const arr of [c.items, c.revisions, c.spans, c.claims, c.entities, c.snapshots] as { id: string }[][]) arr.sort((a, b) => (a.id < b.id ? -1 : 1));
-  return { corpus: c, versions, limitations: [...new Set(limitations)].sort() };
 }
 
 export const loadJson = <T>(path: string): T => JSON.parse(readFileSync(path, 'utf8')) as T;

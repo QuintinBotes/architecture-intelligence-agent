@@ -6,7 +6,7 @@ import pg from 'pg';
 import type { Corpus } from '../model.ts';
 import type { AuditEvent } from '../policy/audit.ts';
 import { PublicError } from '../util.ts';
-import { checkTenant, derivations, validateCorpus, type Ledger, type Lineage, type RunRecord, type WriteStats } from './port.ts';
+import { checkTenant, derivations, HEAD_SQL, upsertSql, validateCorpus, type Ledger, type Lineage, type PageCommit, type RunRecord, type StateTable, type WriteStats } from './port.ts';
 import { col, fromRow, SCHEMA_VERSION, TABLES, table, toRow, type Table } from './schema.ts';
 import { LINEAGE_SQL, lineageOf, type LineageRow } from './sqlite.ts';
 
@@ -64,6 +64,22 @@ export class PgLedger implements Ledger {
   }
 
   async write(tenant: string, c: Corpus, run: RunRecord): Promise<WriteStats> {
+    return this.#write(tenant, c, run.id, (put) => put(table('run'), run as never));
+  }
+
+  async commit(tenant: string, c: Corpus, page: PageCommit): Promise<WriteStats> {
+    return this.#write(tenant, c, page.runId, async (_, q) => {
+      for (const h of page.heads) await q.query(HEAD_SQL, [tenant, h.itemId, h.lifecycle, h.currentRevision ?? null]);
+      for (const s of page.state) await q.query(upsertSql(table(s.table)), [tenant, ...toRow(table(s.table), s.rec)]);
+    });
+  }
+
+  async state(tenant: string, name: StateTable): Promise<Record<string, unknown>[]> {
+    const t = table(name);
+    return this.tx(tenant, async (q) => (await q.query(`SELECT * FROM ${t.name} ORDER BY seq`)).rows.map((r) => fromRow(t, r)));
+  }
+
+  #write(tenant: string, c: Corpus, runId: string, then: (put: (t: Table, rec: Record<string, unknown>) => Promise<void>, q: pg.PoolClient) => Promise<void>): Promise<WriteStats> {
     return this.tx(tenant, async (q) => {
       const ids = async (name: string) => new Set((await q.query(`SELECT id FROM ${name}`)).rows.map((r) => r.id as string));
       validateCorpus(c, { spans: await ids('span'), claims: await ids('claim') });
@@ -75,8 +91,8 @@ export class PgLedger implements Ledger {
         if (r.rowCount) stats.inserted++; else stats.skipped++;
       };
       for (const t of TABLES) if (t.corpusKey) for (const rec of c[t.corpusKey]) await put(t, rec as never);
-      for (const d of derivations(c, run.id)) await put(table('derivation'), d as never);
-      await put(table('run'), run as never);
+      for (const d of derivations(c, runId)) await put(table('derivation'), d as never);
+      await then(put, q);
       return stats;
     });
   }
