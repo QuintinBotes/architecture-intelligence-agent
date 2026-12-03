@@ -1,0 +1,121 @@
+// LocalLedger: node:sqlite, one database file per tenant under a data directory. A request opens
+// only its own tenant's file, so isolation does not depend on query filters (they are kept too).
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import type { Corpus } from '../model.ts';
+import { PublicError } from '../util.ts';
+import { checkTenant, derivations, validateCorpus, type Ledger, type Lineage, type RunRecord, type WriteStats } from './port.ts';
+import { col, fromRow, SCHEMA_VERSION, TABLES, table, toRow, type Table } from './schema.ts';
+
+export function sqliteDDL(t: Table): string[] {
+  const cols = ['tenant TEXT NOT NULL', ...t.fields.map((f) => `${col(f)} ${t.bool?.includes(f) ? 'INTEGER NOT NULL DEFAULT 0' : 'TEXT'}`)];
+  const pk = ['tenant', ...t.key].map(col).join(', ');
+  const out = [`CREATE TABLE IF NOT EXISTS ${t.name} (${cols.join(', ')}, PRIMARY KEY (${pk}))`];
+  if (t.unique) out.push(`CREATE UNIQUE INDEX IF NOT EXISTS ${t.name}_idem ON ${t.name} (tenant, ${t.unique.map(col).join(', ')})`);
+  const frozen = t.fields.filter((f) => !t.mutable.includes(f)).map(col);
+  // Immutable columns: any UPDATE touching them aborts. Purge may only set the mutable markers.
+  out.push(`CREATE TRIGGER IF NOT EXISTS ${t.name}_immutable BEFORE UPDATE OF tenant, ${frozen.join(', ')} ON ${t.name}
+    BEGIN SELECT RAISE(ABORT, 'ledger: ${t.name} is immutable'); END`);
+  out.push(`CREATE TRIGGER IF NOT EXISTS ${t.name}_nodelete BEFORE DELETE ON ${t.name}
+    WHEN (SELECT value FROM meta WHERE key = 'allow_delete') IS NOT '1'
+    BEGIN SELECT RAISE(ABORT, 'ledger: ${t.name} rows are removed only by purge'); END`);
+  return out;
+}
+
+export class LocalLedger implements Ledger {
+  readonly #dir: string;
+  readonly #dbs = new Map<string, DatabaseSync>();
+  constructor(dir: string) { this.#dir = dir; }
+
+  /** Open (and migrate) the tenant's database. Exposed for tests and purge (feature 004). */
+  db(tenant: string): DatabaseSync {
+    checkTenant(tenant);
+    let db = this.#dbs.get(tenant);
+    if (db) return db;
+    mkdirSync(this.#dir, { recursive: true, mode: 0o700 });
+    db = new DatabaseSync(join(this.#dir, `${tenant}.db`));
+    db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+    db.exec('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)');
+    const v = Number((db.prepare(`SELECT value FROM meta WHERE key = 'schema_version'`).get() as { value?: string } | undefined)?.value ?? 0);
+    if (v > SCHEMA_VERSION) throw new PublicError('LEDGER_VERSION', 'Ledger was written by a newer version.');
+    db.exec('BEGIN');
+    for (const t of TABLES) for (const s of sqliteDDL(t)) db.exec(s);
+    db.prepare(`INSERT INTO meta (key, value) VALUES ('schema_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(String(SCHEMA_VERSION));
+    db.exec('COMMIT');
+    this.#dbs.set(tenant, db);
+    return db;
+  }
+
+  async write(tenant: string, c: Corpus, run: RunRecord): Promise<WriteStats> {
+    const db = this.db(tenant);
+    const ids = (name: string) => new Set((db.prepare(`SELECT id FROM ${name} WHERE tenant = ?`).all(tenant) as { id: string }[]).map((r) => r.id));
+    validateCorpus(c, { spans: ids('span'), claims: ids('claim') });
+    const stats: WriteStats = { inserted: 0, skipped: 0 };
+    const put = (t: Table, rec: Record<string, unknown>) => {
+      const fields = ['tenant', ...t.fields].map(col);
+      const r = db.prepare(`INSERT INTO ${t.name} (${fields.join(', ')}) VALUES (${fields.map(() => '?').join(', ')}) ON CONFLICT DO NOTHING`)
+        .run(tenant, ...(toRow(t, rec) as never[]));
+      if (r.changes) stats.inserted++; else stats.skipped++;
+    };
+    db.exec('BEGIN');
+    try {
+      for (const t of TABLES) if (t.corpusKey) for (const rec of c[t.corpusKey]) put(t, rec as never);
+      for (const d of derivations(c, run.id)) put(table('derivation'), d as never);
+      put(table('run'), run as never);
+      db.exec('COMMIT');
+    } catch (e) { db.exec('ROLLBACK'); throw e; }
+    return stats;
+  }
+
+  async corpus(tenant: string): Promise<Corpus> {
+    const db = this.db(tenant);
+    const read = (t: Table, where = '') => (db.prepare(`SELECT * FROM ${t.name} WHERE tenant = ? ${where} ORDER BY rowid`).all(tenant) as Record<string, unknown>[]).map((r) => fromRow(t, r));
+    const revisions = read(table('revision'), 'AND purged_at IS NULL');
+    const live = new Set(revisions.map((r) => r.id));
+    return {
+      items: read(table('item')), revisions,
+      spans: read(table('span')).filter((s) => live.has(s.revisionId as string)),
+      claims: read(table('claim')), entities: read(table('entity')),
+      snapshots: read(table('snapshot')).map((s) => ({ ...s, revisionIds: (s.revisionIds as string[]).filter((r) => live.has(r)) })),
+    } as unknown as Corpus;
+  }
+
+  async run(tenant: string, runId?: string): Promise<RunRecord | null> {
+    const db = this.db(tenant);
+    const row = (runId
+      ? db.prepare('SELECT * FROM run WHERE tenant = ? AND id = ?').get(tenant, runId)
+      : db.prepare('SELECT * FROM run WHERE tenant = ? ORDER BY rowid DESC LIMIT 1').get(tenant)) as Record<string, unknown> | undefined;
+    return row ? (fromRow(table('run'), row) as unknown as RunRecord) : null;
+  }
+
+  async lineage(tenant: string, outputId: string): Promise<Lineage> {
+    const rows = this.db(tenant).prepare(LINEAGE_SQL.replaceAll('$1', ':t').replaceAll('$2', ':o')).all({ t: tenant, o: outputId }) as unknown as LineageRow[];
+    return lineageOf(rows);
+  }
+
+  async markPurged(tenant: string, revisionId: string, at: string): Promise<void> {
+    const db = this.db(tenant);
+    db.exec('BEGIN');
+    db.prepare('UPDATE revision SET purged_at = ?, title = NULL WHERE tenant = ? AND id = ? AND purged_at IS NULL').run(at, tenant, revisionId);
+    db.prepare(`UPDATE snapshot SET redacted_since_capture = 1 WHERE tenant = ? AND EXISTS (SELECT 1 FROM json_each(snapshot.revision_ids) WHERE value = ?)`).run(tenant, revisionId);
+    db.exec('COMMIT');
+  }
+
+  async close() { for (const db of this.#dbs.values()) db.close(); this.#dbs.clear(); }
+}
+
+export interface LineageRow { input_id: string; transform_version: string; kind: 'span' | 'claim' | 'revision' }
+/** Inputs of one output, classified by the table that holds them. Params: tenant, output, tenant, tenant. */
+export const LINEAGE_SQL = `SELECT d.input_id, d.transform_version,
+  CASE WHEN EXISTS (SELECT 1 FROM span s WHERE s.tenant = $1 AND s.id = d.input_id) THEN 'span'
+       WHEN EXISTS (SELECT 1 FROM claim k WHERE k.tenant = $1 AND k.id = d.input_id) THEN 'claim' ELSE 'revision' END AS kind
+  FROM derivation d WHERE d.tenant = $1 AND d.output_id = $2 ORDER BY d.input_id`;
+
+export function lineageOf(rows: LineageRow[]): Lineage {
+  return {
+    spans: rows.filter((r) => r.kind === 'span').map((r) => r.input_id),
+    premises: rows.filter((r) => r.kind === 'claim').map((r) => r.input_id),
+    transforms: [...new Set(rows.map((r) => r.transform_version))].sort(),
+  };
+}

@@ -1,0 +1,221 @@
+// Feature 002: ledger contract (both implementations) and tenant isolation. Spec SC-001..SC-004.
+// PostgreSQL runs when ARCHINTEL_PG_URL (a superuser URL for a scratch database) is set; in CI it
+// must be set, so the server-mode suite never silently skips there.
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, describe, test } from 'node:test';
+import pg from 'pg';
+import { ingestFixture, type FixtureRun } from '../src/demo.ts';
+import { loadIngest, runRecord, type Ledger } from '../src/ledger/port.ts';
+import { migratePg, PgLedger } from '../src/ledger/pg.ts';
+import { LocalLedger } from '../src/ledger/sqlite.ts';
+import type { Corpus } from '../src/model.ts';
+import { reviewPacket } from '../src/packet.ts';
+import { PublicError } from '../src/util.ts';
+
+const PG = process.env.ARCHINTEL_PG_URL;
+if (process.env.CI && !PG) throw new Error('ARCHINTEL_PG_URL must be set in CI: the server-mode ledger suite may not skip');
+
+let run: FixtureRun;
+before(async () => { run = await ingestFixture(); });
+after(() => run.cleanup());
+
+const packet = (corpus: Corpus, who = 'reviewer') =>
+  reviewPacket({ ingest: { ...run.produced, corpus }, authority: run.authority, principal: run.authority.principal(who) }).files;
+const uniq = () => randomBytes(4).toString('hex');
+
+/** Contract every Ledger implementation must meet. `rawUpdate` tries to change stored evidence directly. */
+function contract(name: string, open: () => Promise<Ledger>, rawUpdate: (tenant: string, sql: string) => Promise<unknown>) {
+  describe(`ledger contract: ${name}`, () => {
+    let L: Ledger;
+    before(async () => { L = await open(); });
+    after(async () => { await L.close(); });
+
+    test('round trip equals what ingestion produced, and the packet is byte-identical (SC-001)', async () => {
+      const t = `rt-${uniq()}`;
+      await L.write(t, run.produced.corpus, runRecord(run.produced));
+      const back = await L.corpus(t);
+      assert.deepEqual(back, run.produced.corpus);
+      assert.deepEqual(packet(back), packet(run.produced.corpus));
+      const ing = await loadIngest(L, t);
+      assert.deepEqual(ing.scenario, run.produced.scenario);
+      assert.equal(ing.baselineCommit, run.produced.baselineCommit);
+    });
+
+    test('writing the same batch twice changes zero rows (T01, FR-003)', async () => {
+      const t = `idem-${uniq()}`;
+      const first = await L.write(t, run.produced.corpus, runRecord(run.produced));
+      const second = await L.write(t, run.produced.corpus, runRecord(run.produced));
+      assert.ok(first.inserted > 0);
+      assert.equal(second.inserted, 0);
+      assert.deepEqual(await L.corpus(t), run.produced.corpus);
+    });
+
+    test('stored revisions, spans and claims cannot be changed or deleted (FR-002)', async () => {
+      const t = `imm-${uniq()}`;
+      await L.write(t, run.produced.corpus, runRecord(run.produced));
+      await assert.rejects(rawUpdate(t, `UPDATE revision SET body_digest = 'sha256:forged'`));
+      await assert.rejects(rawUpdate(t, `UPDATE span SET quote_digest = 'sha256:forged'`));
+      await assert.rejects(rawUpdate(t, `UPDATE claim SET kind = 'observed'`));
+      await assert.rejects(rawUpdate(t, `DELETE FROM span`));
+      assert.deepEqual(await L.corpus(t), run.produced.corpus);
+    });
+
+    test('ungrounded claims and dangling references are refused (FR-006)', async () => {
+      const t = `val-${uniq()}`;
+      const k = run.produced.corpus.claims[0];
+      const bad = (claims: Corpus['claims']) => ({ ...run.produced.corpus, claims });
+      for (const c of [bad([{ ...k, evidence: [], premises: [] }]), bad([{ ...k, evidence: ['span_missing'] }]), bad([{ ...k, premises: ['k_missing'] }])]) {
+        await assert.rejects(L.write(t, c, runRecord(run.produced)), (e: unknown) => e instanceof PublicError && e.code === 'LEDGER_INVALID');
+      }
+      assert.equal(await L.run(t), null, 'nothing was stored');
+    });
+
+    test('claim lineage returns spans, premises and the transform version (US3)', async () => {
+      const t = `lin-${uniq()}`;
+      await L.write(t, run.produced.corpus, runRecord(run.produced));
+      const inferred = run.produced.corpus.claims.find((k) => k.premises.length)!;
+      const lin = await L.lineage(t, inferred.id);
+      assert.deepEqual(lin.premises, [...inferred.premises].sort());
+      assert.deepEqual(lin.spans, [...inferred.evidence].sort());
+      assert.deepEqual(lin.transforms, [inferred.createdBy]);
+    });
+
+    test('snapshots keep their revisions when later data arrives (US3)', async () => {
+      const t = `snap-${uniq()}`;
+      await L.write(t, run.produced.corpus, runRecord(run.produced));
+      const before = (await L.corpus(t)).snapshots;
+      const rev = run.produced.corpus.revisions[0];
+      const later = { ...run.produced.corpus, revisions: [{ ...rev, id: 'rev_later', nativeRevision: 'later' }], spans: [], claims: [], snapshots: [] };
+      await L.write(t, later, { ...runRecord(run.produced), id: 'run_later' });
+      assert.deepEqual((await L.corpus(t)).snapshots, before);
+    });
+
+    test('a purged revision is unservable and its snapshot is marked redacted since capture (US3)', async () => {
+      const t = `purge-${uniq()}`;
+      await L.write(t, run.produced.corpus, runRecord(run.produced));
+      const snap = run.produced.corpus.snapshots.find((s) => s.revisionIds.length > 1)!;
+      const victim = snap.revisionIds[0];
+      await L.markPurged(t, victim, '2026-12-03T00:00:00Z');
+      const c = await L.corpus(t);
+      assert.ok(!c.revisions.some((r) => r.id === victim));
+      assert.ok(!c.spans.some((s) => s.revisionId === victim));
+      const after = c.snapshots.find((s) => s.id === snap.id)!;
+      assert.equal(after.redactedSinceCapture, true);
+      assert.ok(!after.revisionIds.includes(victim));
+    });
+  });
+}
+
+// ---------- LocalLedger ----------
+const localDir = () => mkdtempSync(join(tmpdir(), 'archintel-ledger-'));
+const sharedLocal = localDir();
+contract('local (node:sqlite)', async () => new LocalLedger(sharedLocal), async (tenant, sql) => {
+  const L = new LocalLedger(sharedLocal);
+  try { L.db(tenant).exec(sql); } finally { await L.close(); }
+});
+
+describe('local ledger isolation', () => {
+  test('data survives close and reopen (restart)', async () => {
+    const dir = localDir();
+    const a = new LocalLedger(dir);
+    await a.write('t1', run.produced.corpus, runRecord(run.produced));
+    await a.close();
+    const b = new LocalLedger(dir);
+    try { assert.deepEqual(await b.corpus('t1'), run.produced.corpus); } finally { await b.close(); }
+  });
+
+  test('tenants with colliding native IDs are separate; a tenant name cannot escape the data directory (US2)', async () => {
+    const L = new LocalLedger(localDir());
+    try {
+      await L.write('t1', run.produced.corpus, runRecord(run.produced));
+      const other = { ...run.produced.corpus, entities: run.produced.corpus.entities.map((e) => ({ ...e, name: `${e.name} (t2)` })) };
+      await L.write('t2', other, runRecord(run.produced));
+      assert.deepEqual(await L.corpus('t1'), run.produced.corpus);
+      for (const bad of ['../t1', 'T1', '', 'a/b']) {
+        await assert.rejects(L.corpus(bad), (e: unknown) => e instanceof PublicError && e.code === 'BAD_TENANT');
+      }
+    } finally { await L.close(); }
+  });
+});
+
+describe('local ledger migrations', () => {
+  test('a ledger written by a newer schema version is refused, not misread (FR-008)', async () => {
+    const dir = localDir();
+    const a = new LocalLedger(dir);
+    a.db('t1').exec(`UPDATE meta SET value = '99' WHERE key = 'schema_version'`);
+    await a.close();
+    const b = new LocalLedger(dir);
+    await assert.rejects(b.corpus('t1'), (e: unknown) => e instanceof PublicError && e.code === 'LEDGER_VERSION');
+    await b.close();
+  });
+});
+
+// ---------- PgLedger ----------
+describe('postgres ledger', { skip: !PG && 'ARCHINTEL_PG_URL not set' }, () => {
+  const APP_USER = 'archintel_test_app';
+  const APP_PASS = 'test-only-password';
+  let appUrl = '';
+  let admin: pg.Client;
+
+  before(async () => {
+    await migratePg(PG!);
+    admin = new pg.Client({ connectionString: PG });
+    await admin.connect();
+    await admin.query(`DO $$ BEGIN CREATE ROLE ${APP_USER} LOGIN PASSWORD '${APP_PASS}' IN ROLE archintel_app; EXCEPTION WHEN duplicate_object THEN NULL; END $$`);
+    const u = new URL(PG!);
+    u.username = APP_USER;
+    u.password = APP_PASS;
+    appUrl = u.toString();
+  });
+  after(async () => { await admin?.end(); });
+
+  const asApp = async <T>(fn: (c: pg.Client) => Promise<T>) => {
+    const c = new pg.Client({ connectionString: appUrl });
+    await c.connect();
+    try { return await fn(c); } finally { await c.end(); }
+  };
+
+  contract('postgres (row-level security)', () => PgLedger.connect(appUrl), (tenant, sql) => asApp(async (c) => {
+    await c.query('BEGIN');
+    await c.query(`SELECT set_config('app.tenant', $1, true)`, [tenant]);
+    try { await c.query(sql); } finally { await c.query('ROLLBACK'); }
+  }));
+
+  test('tenants with colliding IDs: each sees exactly its own world (US2, T07)', async () => {
+    const L = await PgLedger.connect(appUrl);
+    try {
+      const [a, b] = [`iso-a-${uniq()}`, `iso-b-${uniq()}`];
+      await L.write(a, run.produced.corpus, runRecord(run.produced));
+      const other = { ...run.produced.corpus, entities: run.produced.corpus.entities.map((e) => ({ ...e, name: `${e.name} (other)` })) };
+      await L.write(b, other, runRecord(run.produced));
+      assert.deepEqual(await L.corpus(a), run.produced.corpus);
+      assert.deepEqual((await L.corpus(b)).entities, other.entities);
+    } finally { await L.close(); }
+  });
+
+  test('bypass attempts by the application role return nothing or are refused (SC-004)', async () => {
+    const t = `byp-${uniq()}`;
+    const L = await PgLedger.connect(appUrl);
+    try { await L.write(t, run.produced.corpus, runRecord(run.produced)); } finally { await L.close(); }
+    await asApp(async (c) => {
+      // No tenant context: row-level security shows zero rows.
+      assert.equal((await c.query('SELECT count(*)::int AS n FROM claim')).rows[0].n, 0);
+      // Another tenant's context: zero rows of this tenant.
+      await c.query('BEGIN');
+      await c.query(`SELECT set_config('app.tenant', 'someone-else', true)`);
+      assert.equal((await c.query('SELECT count(*)::int AS n FROM claim WHERE tenant = $1', [t])).rows[0].n, 0);
+      // Writing into another tenant is refused by the policy's WITH CHECK.
+      await assert.rejects(c.query(`INSERT INTO entity (tenant, id, type, name) VALUES ($1, 'x', 'x', 'x')`, [t]));
+      await c.query('ROLLBACK');
+      // Becoming the owner, disabling RLS or reading the catalog of grants does not open a path.
+      await assert.rejects(c.query('SET ROLE postgres'));
+      await assert.rejects(c.query('ALTER TABLE claim DISABLE ROW LEVEL SECURITY'));
+      const r = (await c.query(`SELECT rolbypassrls, rolsuper FROM pg_roles WHERE rolname = current_user`)).rows[0];
+      assert.deepEqual(r, { rolbypassrls: false, rolsuper: false });
+    });
+  });
+});

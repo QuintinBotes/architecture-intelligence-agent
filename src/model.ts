@@ -84,6 +84,8 @@ export interface Snapshot {
   effectiveAt: string;
   revisionIds: string[];
   label: string;
+  /** Set when a security deletion removed a revision after capture; says nothing about what. */
+  redactedSinceCapture?: boolean;
 }
 
 /** Everything the ledger knows; queries take an authorized subset of it. */

@@ -5,15 +5,24 @@ import { dirname, join, resolve } from 'node:path';
 import { FixtureAuthority, type AuthorityConfig } from './authz.ts';
 import { fixturePath, ingest, loadJson, type Ingest, type Mappings, type Scenario } from './ingest.ts';
 import { reviewPacket, type PacketRequest } from './packet.ts';
+import { LocalLedger } from './ledger/sqlite.ts';
+import { loadIngest, runRecord, type Ledger } from './ledger/port.ts';
 import { buildFixtureRepo } from './sources/git.ts';
 import { PublicError } from './util.ts';
 
 export const MARKER = '.archintel-output';
 
-export interface FixtureRun { ingest: Ingest; authority: FixtureAuthority; cleanup: () => void }
+export interface FixtureRun {
+  ingest: Ingest; authority: FixtureAuthority; ledger: Ledger; tenant: string;
+  produced: Ingest; // what ingestion produced before the ledger round trip (for ledger tests)
+  cleanup: () => Promise<void>;
+}
 
-/** Build and ingest a fixture directory (default: fixtures/checkout). Pinned clock; no network. */
-export function ingestFixture(fixtureDir = fixturePath('checkout'), opts: { proofmeshDataDir?: string; omitPages?: string[] } = {}): FixtureRun {
+/**
+ * Build and ingest a fixture directory (default: fixtures/checkout) into a ledger, then read the
+ * corpus back from it, so every caller exercises the durable path. Pinned clock; no network.
+ */
+export async function ingestFixture(fixtureDir = fixturePath('checkout'), opts: { proofmeshDataDir?: string; omitPages?: string[]; ledger?: Ledger } = {}): Promise<FixtureRun> {
   const work = mkdtempSync(join(tmpdir(), 'archintel-'));
   const repo = join(work, 'shop');
   const { B } = buildFixtureRepo(fixtureDir, repo);
@@ -35,10 +44,14 @@ export function ingestFixture(fixtureDir = fixturePath('checkout'), opts: { proo
     proofmeshDataDir: opts.proofmeshDataDir ?? join(work, 'proofmesh'),
     capturedAt: scenario.asOf,
   });
-  const authority = new FixtureAuthority(loadJson<AuthorityConfig>(join(fixtureDir, 'authority.json')));
+  const cfg = loadJson<AuthorityConfig>(join(fixtureDir, 'authority.json'));
+  const authority = new FixtureAuthority(cfg);
+  const ledger = opts.ledger ?? new LocalLedger(join(work, 'ledger'));
+  const produced = { ...result, scenario, baselineCommit: B };
+  await ledger.write(cfg.tenant, result.corpus, runRecord(produced));
   return {
-    ingest: { ...result, scenario, baselineCommit: B }, authority,
-    cleanup: () => rmSync(work, { recursive: true, force: true }),
+    ingest: await loadIngest(ledger, cfg.tenant), authority, ledger, tenant: cfg.tenant, produced,
+    cleanup: async () => { if (!opts.ledger) await ledger.close(); rmSync(work, { recursive: true, force: true }); },
   };
 }
 

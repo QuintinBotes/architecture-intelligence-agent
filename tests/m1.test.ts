@@ -16,7 +16,7 @@ const files = (run: FixtureRun, who: string, hooks?: { beforeFinalCheck?: () => 
 const all = (f: Record<string, string>) => Object.values(f).join('\n');
 
 let run: FixtureRun;
-before(() => { run = ingestFixture(); });
+before(async () => { run = await ingestFixture(); });
 after(() => run.cleanup());
 
 describe('packet content', () => {
@@ -83,9 +83,9 @@ describe('packet content', () => {
 });
 
 describe('determinism', () => {
-  test('repeated runs over a fresh ingest produce byte-identical files', () => {
-    const second = ingestFixture();
-    try { assert.deepEqual(files(second, 'reviewer'), files(run, 'reviewer')); } finally { second.cleanup(); }
+  test('repeated runs over a fresh ingest produce byte-identical files', async () => {
+    const second = await ingestFixture();
+    try { assert.deepEqual(files(second, 'reviewer'), files(run, 'reviewer')); } finally { await second.cleanup(); }
   });
 });
 
@@ -95,27 +95,27 @@ describe('authorization', () => {
     assert.doesNotMatch(all(files(run, 'reviewer')), /ledger-reconciler|team-finance|incident|\bSRE\b|page 99|wiki-a\/99/i);
   });
 
-  test('noninterference: hidden page present or absent gives byte-identical reviewer output', () => {
-    const without = ingestFixture(undefined, { omitPages: ['99'] });
-    try { assert.deepEqual(files(without, 'reviewer'), files(run, 'reviewer')); } finally { without.cleanup(); }
+  test('noninterference: hidden page present or absent gives byte-identical reviewer output', async () => {
+    const without = await ingestFixture(undefined, { omitPages: ['99'] });
+    try { assert.deepEqual(files(without, 'reviewer'), files(run, 'reviewer')); } finally { await without.cleanup(); }
   });
 
-  test('revocation between retrieval and render: no target content, generic abstention', () => {
-    const r = ingestFixture();
+  test('revocation between retrieval and render: no target content, generic abstention', async () => {
+    const r = await ingestFixture();
     try {
       const f = files(r, 'reviewer', { beforeFinalCheck: () => r.authority.revokeScope('wiki-a', 'space-PAY') });
       const g = JSON.parse(f['gaps.json']);
       assert.equal(g.abstained, 'Comparable baseline and target evidence is not available to this requester.');
       assert.doesNotMatch(all(f), /ADR-7|SettlementRequested|asynchronous event|wiki-a/);
-    } finally { r.cleanup(); }
+    } finally { await r.cleanup(); }
   });
 
-  test('unknown authority (source outage) fails closed', () => {
-    const r = ingestFixture();
+  test('unknown authority (source outage) fails closed', async () => {
+    const r = await ingestFixture();
     try {
       r.authority.offline = true;
       assert.throws(() => files(r, 'reviewer'), (e: unknown) => e instanceof PublicError && e.code === 'POLICY_BLOCK');
-    } finally { r.cleanup(); }
+    } finally { await r.cleanup(); }
   });
 
   test('principal without export purpose: fails safely and writes nothing', () => {
@@ -136,22 +136,22 @@ describe('authorization', () => {
 });
 
 describe('results follow the inputs', () => {
-  const variant = (edit: (dir: string) => void) => {
+  const variant = async (edit: (dir: string) => void) => {
     const dir = join(tmp(), 'fx');
     cpSync(fixturePath('checkout'), dir, { recursive: true });
     edit(dir);
-    const r = ingestFixture(dir);
-    try { return JSON.parse(files(r, 'reviewer')['gaps.json']); } finally { r.cleanup(); }
+    const r = await ingestFixture(dir);
+    try { return JSON.parse(files(r, 'reviewer')['gaps.json']); } finally { await r.cleanup(); }
   };
-  test('target edited to keep the synchronous call: interaction retained', () => {
-    const g = variant((d) => {
+  test('target edited to keep the synchronous call: interaction retained', async () => {
+    const g = await variant((d) => {
       const p = join(d, 'wiki/pages/81/7.md');
       writeFileSync(p, readFileSync(p, 'utf8').replace(/In production, checkout publishes SettlementRequested asynchronously\.\nSettlement consumes SettlementRequested\./, 'Checkout calls settlement synchronously.'));
     });
     assert.equal(g.rows.find((r: { subject: string }) => r.subject === 'checkout → settlement').classification, 'retained');
   });
-  test('source edited to call an unserved route: no baseline interaction, target-only row', () => {
-    const g = variant((d) => {
+  test('source edited to call an unserved route: no baseline interaction, target-only row', async () => {
+    const g = await variant((d) => {
       const p = join(d, 'repo/A/checkout/pay.py');
       writeFileSync(p, readFileSync(p, 'utf8').replace('/v1/settle', '/v2/charge'));
     });
@@ -168,8 +168,8 @@ describe('no external actions', () => {
   });
   test('query step runs with network and child processes denied, matching in-process output', () => {
     const dir = tmp();
-    const ledger = join(dir, 'ledger.json');
-    writeFileSync(ledger, JSON.stringify(run.ingest));
+    const ledger = join(dir, 'ledger');
+    execFileSync(process.execPath, [join(import.meta.dirname, '..', 'src', 'cli.ts'), 'ingest-fixture', '--ledger', ledger], { stdio: ['ignore', 'pipe', 'pipe'], env: process.env });
     const out = join(dir, 'review');
     // --permission without --allow-net or --allow-child-process: any network use or spawn throws.
     execFileSync(process.execPath, ['--permission', `--allow-fs-read=*`, `--allow-fs-write=${dir}`,
