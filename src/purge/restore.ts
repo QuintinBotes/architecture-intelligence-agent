@@ -9,8 +9,8 @@ import { EMPTY, purge, type PurgeReport } from './purge.ts';
 export type FenceState = 'fenced' | 'replaying' | 'verified' | 'open';
 export interface RestoreOptions {
   backupId: string; log: string; now: string; staging?: string;
-  /** Re-check source visibility while fenced, e.g. a reconcile job per scope. */
-  revalidate?: () => Promise<unknown>;
+  /** Re-check source visibility while fenced, e.g. a reconcile job per scope; each returned string is a failure. */
+  revalidate?: () => Promise<string[] | void>;
   /** Negative gates run on the fenced copy; each returned string is a failure. */
   gates?: () => Promise<string[]>;
 }
@@ -21,8 +21,7 @@ export async function restore(L: Ledger, tenant: string, o: RestoreOptions): Pro
   await set('fenced');
   await set('replaying');
   const report = await purge(L, tenant, { now: o.now, log: o.log, staging: o.staging });
-  await o.revalidate?.();
-  const failures = [...report.failures, ...((await o.gates?.()) ?? [])];
+  const failures = [...report.failures, ...((await o.revalidate?.()) ?? []), ...((await o.gates?.()) ?? [])];
   if (failures.length) return { state: 'replaying', report, failures };
   await set('verified');
   await set('open');
