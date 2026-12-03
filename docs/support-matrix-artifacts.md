@@ -13,7 +13,7 @@ Checked against Proofmesh 0.1.0, store formats 0.19 (installed `dist`) and 0.20 
 | ADR `supersedes`, `superseded-by`, `supersedes-version` | Supported | md1: declared claims; an accepted record's link removes the superseded target | frontmatter line | `tests/artifacts.adr.test.ts` |
 | ADR target snapshots | Supported | only `accepted` and not superseded; conflicting accepted records all kept | — | `tests/artifacts.adr.test.ts` |
 | ADR decision statements | Supported (md1 grammar) | declared target-state claims with their `approval` label; unmatched sentences counted, page `partial` | heading + line | `tests/m1.test.ts` |
-| ADR supersession across worker batches | Partial | applied within one batch only | — | — |
+| ADR supersession across worker batches | Supported | applied over the whole ledger corpus when it is loaded (`loadIngest`); stored snapshot rows stay immutable | — | `tests/worker.ledger.test.ts` |
 | ADRs as Markdown in Git | Not supported | md1 reads wiki exports only | — | — |
 | OpenAPI operations | Supported for mapped files | Proofmesh `endpoint` symbols → declared `exposes` for the API a reviewed mapping names | byte and line range (no JSON pointer) | `tests/m1.test.ts` |
 | OpenAPI operations without a mapping | Blocked: [proofmesh#903](https://github.com/QuintinBotes/proofmesh/issues/903) | needs catalog API facts to name the API | — | `tests/proofmesh-contract.test.ts` |
