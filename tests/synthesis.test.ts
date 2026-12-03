@@ -141,11 +141,16 @@ describe('US1: off by default (SC-001, R6, R7)', () => {
     assert.equal(got.reason, 'NOT_APPROVED');
   });
 
-  test('only src/synthesis/provider.ts names a network API', () => {
+  test('only src/synthesis/provider.ts names an outbound network API; the loopback HTTP server only listens', () => {
     const net = /\bfetch\s*\(|node:(?:net|http|https|http2|tls|dgram|dns)\b|\bWebSocket\b|\bXMLHttpRequest\b/;
+    const outbound = /\bfetch\s*\(|node:(?:net|https|http2|tls|dgram|dns)\b|\bWebSocket\b|\bXMLHttpRequest\b|\b(?:request|get)\s*\(\s*['"`]?https?:/;
     const files = readdirSync(SRC, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts'));
     const users = files.filter((f) => net.test(readFileSync(join(SRC, f), 'utf8'))).map((f) => f.split('\\').join('/'));
-    assert.deepEqual(users, ['synthesis/provider.ts']);
+    // The local API server (feature 015) imports node:http only to listen on 127.0.0.1; it must not make requests.
+    assert.deepEqual(users, ['interfaces/http.ts', 'synthesis/provider.ts']);
+    const server = readFileSync(join(SRC, 'interfaces/http.ts'), 'utf8');
+    assert.doesNotMatch(server, outbound);
+    assert.match(server, /import \{ createServer, type IncomingMessage, type Server \} from 'node:http'/);
   });
 });
 
