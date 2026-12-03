@@ -26,7 +26,7 @@ export function c4Views(ctx: WorkflowContext, req: { scope: string }): Views {
     const mermaid = (title: string, edges: Claim[]) => {
       const nodes = [...new Set(edges.flatMap((k) => [k.subject, k.object]))].sort();
       return [
-        `%% C4 ${title} (approximation from visible claims) | scope: ${inert(nameOf(view, req.scope))} | as of: ${ctx.ingest.scenario.asOf} | requester: ${ctx.principal.handle}`,
+        `%% C4 ${title} (approximation from visible claims) | scope: ${inert(nameOf(view, req.scope))} | as of: ${ctx.ingest.scenario.asOf} | requester: ${ctx.audit?.principalHandle(ctx.principal) ?? 'none'}`,
         `%% legend: ${LEGEND}`,
         'flowchart LR',
         ...(nodes.length ? [] : ['  none["No visible evidence relates to this scope"]']),

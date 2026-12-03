@@ -33,8 +33,8 @@ export class LocalLedger implements Ledger {
   constructor(dir: string) { this.#dir = dir; }
 
   /** Open (and migrate) the tenant's database. Exposed for tests and purge (feature 004). */
-  db(tenant: string): DatabaseSync {
-    checkTenant(tenant);
+  db(tenant: string, audit = false): DatabaseSync {
+    checkTenant(tenant, audit);
     let db = this.#dbs.get(tenant);
     if (db) return db;
     mkdirSync(this.#dir, { recursive: true, mode: 0o700 });
@@ -123,7 +123,7 @@ export class LocalLedger implements Ledger {
   }
 
   async appendAudit(tenant: string, events: AuditEvent[]): Promise<void> {
-    const db = this.db(tenant);
+    const db = this.db(tenant, true);
     const t = table('audit_event');
     const fields = ['tenant', ...t.fields].map(col);
     const insert = db.prepare(`INSERT INTO audit_event (${fields.join(', ')}) VALUES (${fields.map(() => '?').join(', ')})`);
@@ -132,7 +132,7 @@ export class LocalLedger implements Ledger {
   }
 
   async audit(tenant: string): Promise<AuditEvent[]> {
-    const rows = this.db(tenant).prepare('SELECT * FROM audit_event WHERE tenant = ? ORDER BY rowid').all(tenant) as Record<string, unknown>[];
+    const rows = this.db(tenant, true).prepare('SELECT * FROM audit_event WHERE tenant = ? ORDER BY rowid').all(tenant) as Record<string, unknown>[];
     return rows.map((r) => fromRow(table('audit_event'), r) as unknown as AuditEvent);
   }
 

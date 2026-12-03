@@ -10,9 +10,9 @@ import type { Ingest } from './ingest.ts';
 import { loadIngest, openLedger, type Ledger } from './ledger/port.ts';
 import type { Coverage, Principal, Purpose, Revision, Selector } from './model.ts';
 import { reviewPacket, type Packet, type PacketRequest } from './packet.ts';
-import { AuditLog } from './policy/audit.ts';
+import { AuditLog, SYSTEM_PARTITION, type AuditEvent } from './policy/audit.ts';
 import { PolicyBroker } from './policy/broker.ts';
-import { authenticate, type IssuerTrust } from './policy/identity.ts';
+import { authenticateAudited, type IssuerTrust } from './policy/identity.ts';
 import { impactPaths, type PathsRequest, type PathsResult } from './retrieval/edges.ts';
 import { queryEvidence, requestId, type Envelope, type EvidenceRequest, type EvidenceResult } from './retrieval/lexical.ts';
 import { PublicError } from './util.ts';
@@ -116,7 +116,8 @@ const coverageOf = (revs: Revision[]): Coverage =>
 export function createService(deps: ServiceDeps): Service {
   const key = deps.auditKey ?? randomBytes(32).toString('hex');
   const gated = <Req, Res>(op: Operation, body: (c: Ctx, req: Req) => Res) => async (token: string, req: Req): Promise<Res> => {
-    const principal = authenticate(token, deps.trust, Date.now() / 1000); // before input or ledger is touched
+    // Before input or tenant data is touched; a rejection is recorded only in the tenant-less partition.
+    const principal = await authenticateAudited(token, deps.trust, Date.now() / 1000, key, (events) => deps.ledger.appendAudit(SYSTEM_PARTITION, events));
     const audit = new AuditLog(key, principal.tenant, randomUUID());
     const started = performance.now();
     let errorClass: string | undefined, versions: Record<string, string> | undefined;
@@ -182,11 +183,18 @@ export function createService(deps: ServiceDeps): Service {
   };
 }
 
+/** A rejected token's audit sink before the ledger is open: opened for that one tenant-less append only. */
+export const appendRejection = (ledgerUrl: string) => async (events: AuditEvent[]) => {
+  const ledger = await openLedger(ledgerUrl);
+  try { await ledger.appendAudit(SYSTEM_PARTITION, events); } finally { await ledger.close(); }
+};
+
 /** The service as `archintel serve` / `mcp` run it: files on disk, token (if given) verified before the ledger opens. */
 export async function openService(files: { ledger: string; authority: string; jwks: string }, token?: string) {
   const cfg = JSON.parse(readFileSync(files.authority, 'utf8')) as AuthorityConfig;
   const trust: IssuerTrust[] = [{ issuer: cfg.issuer, tenant: cfg.tenant, audience: cfg.audience, jwks: JSON.parse(readFileSync(files.jwks, 'utf8')) }];
-  if (token !== undefined) authenticate(token, trust, Date.now() / 1000);
+  const auditKey = process.env.ARCHINTEL_AUDIT_KEY ?? randomBytes(32).toString('hex');
+  if (token !== undefined) await authenticateAudited(token, trust, Date.now() / 1000, auditKey, appendRejection(files.ledger));
   const ledger = await openLedger(files.ledger);
-  return { service: createService({ ledger, authority: new FixtureAuthority(cfg), trust, auditKey: process.env.ARCHINTEL_AUDIT_KEY }), close: () => ledger.close() };
+  return { service: createService({ ledger, authority: new FixtureAuthority(cfg), trust, auditKey }), close: () => ledger.close() };
 }

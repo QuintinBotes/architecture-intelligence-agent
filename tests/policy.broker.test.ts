@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
@@ -14,7 +14,7 @@ import { runRecord } from '../src/ledger/port.ts';
 import { LocalLedger } from '../src/ledger/sqlite.ts';
 import type { Decision } from '../src/model.ts';
 import { reviewPacket } from '../src/packet.ts';
-import { AuditLog } from '../src/policy/audit.ts';
+import { AuditLog, SYSTEM_PARTITION } from '../src/policy/audit.ts';
 import { PolicyBroker } from '../src/policy/broker.ts';
 import { authenticate, type IssuerTrust } from '../src/policy/identity.ts';
 import { PublicError } from '../src/util.ts';
@@ -27,7 +27,8 @@ const cfg = () => JSON.parse(readFileSync(AUTHORITY_FILE, 'utf8')) as AuthorityC
 const now = () => Math.floor(Date.now() / 1000);
 const token = (sub: string, over: Record<string, unknown> = {}) => mint({ iss: ISSUER, aud: AUDIENCE, sub, iat: now(), exp: now() + 300, ...over });
 const T1: IssuerTrust = { issuer: ISSUER, tenant: 't1', audience: AUDIENCE, jwks: JSON.parse(readFileSync(JWKS_FILE, 'utf8')) };
-const cli = (args: string[]) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8' });
+// The packet's requester handle is keyed (#27): a pinned key keeps CLI runs comparable.
+const cli = (args: string[]) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env: { ...process.env, ARCHINTEL_AUDIT_KEY: 'pinned-key' } });
 const reason = (r: string) => (e: unknown) => e instanceof PublicError && e.code === 'UNAUTHENTICATED' && (e as { reason?: string }).reason === r;
 
 let run: FixtureRun;
@@ -55,7 +56,7 @@ describe('US1 verified principal, mapped identity', () => {
     assert.deepEqual(authenticate(token('sub-0001'), [T1], now()), run.authority.principal('reviewer'));
   });
 
-  test('US1-2 / SC-001: an expired or unsigned token is rejected before any query (ledger untouched)', () => {
+  test('US1-2 / SC-001: an expired or unsigned token is rejected before any query (no tenant touched)', () => {
     const dir = tmp();
     const ledger = join(dir, 'ledger');
     for (const bad of [token('sub-0001', { exp: now() - 3600 }), token('sub-0001').replace(/\.[^.]*$/, '.')]) {
@@ -63,7 +64,8 @@ describe('US1 verified principal, mapped identity', () => {
       const r = cli(['review', '--ledger', ledger, '--authority', AUTHORITY_FILE, '--token', join(dir, 'token.jwt'), '--jwks', JWKS_FILE, '--out', join(dir, 'out')]);
       assert.equal(r.status, 1);
       assert.equal(r.stderr, 'archintel: UNAUTHENTICATED: The request could not be authenticated.\n');
-      assert.equal(existsSync(ledger), false, 'the ledger was never opened');
+      // #28: the ledger holds only the tenant-less record of the rejection.
+      assert.deepEqual(readdirSync(ledger).filter((n) => n.endsWith('.db')), [`${SYSTEM_PARTITION}.db`], 'no tenant partition was opened');
       assert.equal(existsSync(join(dir, 'out')), false);
     }
   });

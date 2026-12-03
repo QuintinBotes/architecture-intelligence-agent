@@ -18,6 +18,7 @@ import { httpServer, type HttpLimits } from '../src/interfaces/http.ts';
 import { mcpServer } from '../src/interfaces/mcp.ts';
 import { runRecord, type Ledger } from '../src/ledger/port.ts';
 import { LocalLedger } from '../src/ledger/sqlite.ts';
+import { SYSTEM_PARTITION } from '../src/policy/audit.ts';
 import { createService, OPERATIONS, type Service, type ServiceDeps } from '../src/service.ts';
 import { stableStringify } from '../src/util.ts';
 
@@ -225,7 +226,12 @@ describe('FR-002 principal only from the verified token', () => {
 
   test('a missing, expired, unsigned or foreign token gets one identical answer and touches no ledger', async () => {
     const touched: string[] = [];
-    const spy = new Proxy(run.ledger, { get: (t, k) => { touched.push(String(k)); const v = (t as any)[k]; return typeof v === 'function' ? v.bind(t) : v; } });
+    const spy = new Proxy(run.ledger, { get: (t, k) => {
+      const v = (t as any)[k];
+      if (typeof v !== 'function') { touched.push(String(k)); return v; }
+      return (...args: unknown[]) => { touched.push(`${String(k)}(${args[0]})`); return v.apply(t, args); };
+    } });
+    const rejected = (await run.ledger.audit(SYSTEM_PARTITION)).length;
     const svc = svcOf(run, undefined, undefined, spy);
     const http = await viaHttp(svc, REVIEWER);
     const bad = ['', 'garbage', token('sub-0001', { exp: now() - 3600 }), REVIEWER.replace(/\.[^.]*$/, '.'), token('sub-0001', { aud: 'other' })];
@@ -238,7 +244,11 @@ describe('FR-002 principal only from the verified token', () => {
         seen.add(JSON.stringify({ code: a.body.code, message: a.body.message }));
       }
       assert.deepEqual([...seen], [JSON.stringify({ code: 'UNAUTHENTICATED', message: 'The request could not be authenticated.' })]);
-      assert.deepEqual(touched, []);
+      // #28: the only ledger use is the tenant-less audit of each rejection; no tenant is read or written.
+      assert.deepEqual([...new Set(touched)], [`appendAudit(${SYSTEM_PARTITION})`]);
+      const trail = (await run.ledger.audit(SYSTEM_PARTITION)).slice(rejected);
+      assert.equal(trail.length, touched.length);
+      assert.ok(trail.every((e) => e.operation === 'authenticate' && e.gate === 'fail' && /^TOKEN_[A-Z]+$/.test(e.errorClass!) && e.principal === null));
     } finally { await http.close(); }
   });
 });
@@ -392,7 +402,8 @@ describe('CLI entry points', () => {
     assert.equal(r.status, 1);
     assert.equal(r.stderr, 'archintel: UNAUTHENTICATED: The request could not be authenticated.\n');
     assert.equal(r.stdout, '');
-    assert.equal(existsSync(join(dir, 'ledger')), false);
+    // #28: the ledger holds only the tenant-less record of the rejection.
+    assert.deepEqual(readdirSync(join(dir, 'ledger')).filter((n) => n.endsWith('.db')), [`${SYSTEM_PARTITION}.db`]);
   });
 
   test('serve and mcp need a ledger, an authority and a key set', () => {
