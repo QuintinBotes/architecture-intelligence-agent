@@ -6,9 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { authorityUnavailable, authorizedView, FixtureAuthority, type AuthorityConfig } from './authz.ts';
-import { FixtureConnector } from './connectors/fixture.ts';
 import { ingestFixture, provenance, runDemo, writeOutput } from './demo.ts';
-import { baseVersions, fixturePath, ingest, loadJson, type Ingest, type Mappings, type Scenario } from './ingest.ts';
+import { baseVersions, fixturePath, ingest, loadJson, type Ingest, type Scenario } from './ingest.ts';
 import { loadIngest, openLedger, runRecord } from './ledger/port.ts';
 import type { Principal } from './model.ts';
 import { reviewPacket } from './packet.ts';
@@ -19,6 +18,7 @@ import { queryEvidence } from './retrieval/lexical.ts';
 import { appendRejection } from './service.ts';
 import { resolveCommit } from './sources/git.ts';
 import { PublicError, stableStringify } from './util.ts';
+import { reconcileScopes, scopeWorker, type ConnectorConfig } from './worker/scopes.ts';
 import { runJob, runWorker, type Phase, type WorkerOptions } from './worker/worker.ts';
 
 const USAGE = `usage: archintel <command>
@@ -26,14 +26,16 @@ const USAGE = `usage: archintel <command>
       build the synthetic fixture, ingest it and write a review packet
   ingest-fixture --ledger <dir|postgres-url> [--fixture <dir>]
       worker step only: build and ingest the fixture into a ledger (runs git and Proofmesh)
-  worker run --ledger <dir|postgres-url> --scope <git-a|wiki-a> [--fixture <dir>] [--phase backfill|incremental|reconcile] [--tombstones <file>]
-      worker step only: sync one fixture scope through the connector port; resumes after a crash.
+  worker run --ledger <dir|postgres-url> --scope <git-a|wiki-a|configured> [--fixture <dir>] [--phase backfill|incremental|reconcile] [--tombstones <file>] [--connectors <file>]
+      worker step only: sync one scope through the connector port; resumes after a crash. A scope named in the
+      --connectors file uses its GitHub or Confluence connector, any other a fixture scope.
       An authoritative delete hides at once and appends a tombstone to the --tombstones log
   purge --ledger <dir|purge-role-url> --tenant <id> [--tombstones <file>] [--staging <dir>]
       purge step only: replay logged tombstones, remove everything derived from deleted items,
       clear managed export staging, expire audit events past retention, then verify by inventory
-  restore --ledger <dir|purge-role-url> --tenant <id> --tombstones <file> --backup <id> [--staging <dir>] [--scopes <a,b>] [--fixture <dir>]
-      fence a restored copy, replay and purge, reconcile the given scopes, verify, and open only if clean
+  restore --ledger <dir|purge-role-url> --tenant <id> --tombstones <file> --backup <id> [--staging <dir>] [--scopes <a,b>] [--fixture <dir>] [--connectors <file>]
+      fence a restored copy, replay and purge, reconcile the given scopes through the connectors worker run uses,
+      verify, and open only if every reconcile listed its scope completely
   review --ledger <dir|postgres-url> --authority <file> (--token <file> --jwks <file> | --principal <name>) --out <dir> [--tombstones <file>]
       query step only: authenticate, authorize, compare and render from a ledger; spawns no
       process; appends a private-text-free audit trail (ARCHINTEL_AUDIT_KEY keys its handles).
@@ -104,13 +106,6 @@ async function audited(v: Args, operation: AuditEvent['operation'], body: (r: Re
 const opt = (rest: string[], names: string[]) =>
   parseArgs({ args: rest, options: Object.fromEntries(names.map((n) => [n, { type: 'string' as const }])) }).values as Record<string, string | undefined>;
 
-/** Worker options for one fixture scope through the fixture connector. */
-const fixtureWorker = (fixture: string, ledger: WorkerOptions['ledger'], scope: string, work: string, tombstoneLog?: string): WorkerOptions => ({
-  ledger, scope, connector: FixtureConnector.fromFixture(fixture, work), tombstoneLog,
-  tenant: loadJson<AuthorityConfig>(join(fixture, 'authority.json')).tenant,
-  mappings: loadJson<Mappings>(join(fixture, 'mappings.json')), capturedAt: loadJson<Scenario>(join(fixture, 'scenario.json')).asOf,
-});
-
 async function main(argv: string[]): Promise<number> {
   const [cmd, ...rest] = argv;
   if (cmd === 'demo') {
@@ -132,9 +127,10 @@ async function main(argv: string[]): Promise<number> {
     return 0;
   }
   if (cmd === 'worker') {
-    const v = opt(rest.slice(1), ['ledger', 'scope', 'fixture', 'phase', 'tombstones']);
+    const v = opt(rest.slice(1), ['ledger', 'scope', 'fixture', 'phase', 'tombstones', 'connectors']);
     if (rest[0] !== 'run' || !v.ledger || !v.scope || (v.phase && !['backfill', 'incremental', 'reconcile'].includes(v.phase))) return usage();
     const fixture = v.fixture ?? fixturePath('checkout');
+    const connectors = v.connectors ? loadJson<ConnectorConfig>(v.connectors) : {};
     const work = mkdtempSync(join(tmpdir(), 'archintel-worker-'));
     const ledger = await openLedger(v.ledger);
     // Test-only fault injection: exit at the n-th occurrence of a named checkpoint (`staged#2`).
@@ -143,27 +139,30 @@ async function main(argv: string[]): Promise<number> {
     try {
       const scenario = loadJson<Scenario>(join(fixture, 'scenario.json'));
       const o: WorkerOptions = {
-        ...fixtureWorker(fixture, ledger, v.scope, work, v.tombstones),
+        ...scopeWorker(fixture, ledger, v.scope, work, { tombstoneLog: v.tombstones, connectors }),
         checkpoint: (name) => {
           seen.set(name, (seen.get(name) ?? 0) + 1);
           if (killAt === `${name}#${seen.get(name)}`) process.exit(137);
         },
       };
       const job = v.phase ? await runJob(o, v.phase as Phase) : await runWorker(o);
-      // The run context review needs (#25). The fixture's last commit is B.
-      const { instance, repo } = scenario.baseline;
-      const baselineCommit = resolveCommit(join(work, repo), 'HEAD');
-      if (v.scope === instance && job.state === 'done') {
-        // The baseline snapshot and Proofmesh code facts at the pinned commit, exactly as ingest-fixture builds them (#51).
-        // Rows the worker already holds are skipped; this run context is the latest whichever scope syncs next.
-        const r = ingest({ git: [{ instance, repo, path: join(work, repo), commits: [baselineCommit] }], wikiExports: [], mappings: o.mappings, proofmeshDataDir: join(work, 'proofmesh'), capturedAt: o.capturedAt });
-        await ledger.write(o.tenant, r.corpus, runRecord({ ...r, scenario, baselineCommit }));
-      } else if (!(await ledger.run(o.tenant))) {
-        const corpus = { items: [], revisions: [], spans: [], claims: [], entities: [], snapshots: [] };
-        await ledger.write(o.tenant, corpus, runRecord({
-          corpus, scenario, baselineCommit, versions: baseVersions(o.mappings),
-          limitations: ['Synced by the ingestion worker: no Proofmesh code facts were extracted'],
-        }));
+      // shortcut: a configured (live) scope writes no run context, which is built from the fixture; give it one when review serves live scopes.
+      if (!connectors[v.scope]) {
+        // The run context review needs (#25). The fixture's last commit is B.
+        const { instance, repo } = scenario.baseline;
+        const baselineCommit = resolveCommit(join(work, repo), 'HEAD');
+        if (v.scope === instance && job.state === 'done') {
+          // The baseline snapshot and Proofmesh code facts at the pinned commit, exactly as ingest-fixture builds them (#51).
+          // Rows the worker already holds are skipped; this run context is the latest whichever scope syncs next.
+          const r = ingest({ git: [{ instance, repo, path: join(work, repo), commits: [baselineCommit] }], wikiExports: [], mappings: o.mappings, proofmeshDataDir: join(work, 'proofmesh'), capturedAt: o.capturedAt });
+          await ledger.write(o.tenant, r.corpus, runRecord({ ...r, scenario, baselineCommit }));
+        } else if (!(await ledger.run(o.tenant))) {
+          const corpus = { items: [], revisions: [], spans: [], claims: [], entities: [], snapshots: [] };
+          await ledger.write(o.tenant, corpus, runRecord({
+            corpus, scenario, baselineCommit, versions: baseVersions(o.mappings),
+            limitations: ['Synced by the ingestion worker: no Proofmesh code facts were extracted'],
+          }));
+        }
       }
       const cov = (await ledger.state(o.tenant, 'coverage')).find((c) => c.scope === v.scope);
       process.stdout.write(`scope ${v.scope}: ${job.phase} ${job.state}, coverage ${cov?.state ?? 'unknown'}${cov?.reason ? ` (${cov.reason})` : ''}\n`);
@@ -171,10 +170,11 @@ async function main(argv: string[]): Promise<number> {
     return 0;
   }
   if (cmd === 'purge' || cmd === 'restore') {
-    const v = opt(rest, ['ledger', 'tenant', 'tombstones', 'staging', 'backup', 'scopes', 'fixture']);
+    const v = opt(rest, ['ledger', 'tenant', 'tombstones', 'staging', 'backup', 'scopes', 'fixture', 'connectors']);
     if (!v.ledger || !v.tenant || (cmd === 'restore' && (!v.tombstones || !v.backup))) return usage();
     const { purge } = await import('./purge/purge.ts');
     const { restore } = await import('./purge/restore.ts');
+    const connectors = v.connectors ? loadJson<ConnectorConfig>(v.connectors) : {};
     const ledger = await openLedger(v.ledger);
     const work = mkdtempSync(join(tmpdir(), 'archintel-restore-'));
     const now = new Date().toISOString();
@@ -183,7 +183,9 @@ async function main(argv: string[]): Promise<number> {
         ? await purge(ledger, v.tenant, { now, log: v.tombstones, staging: v.staging })
         : await restore(ledger, v.tenant, {
           backupId: v.backup!, log: v.tombstones!, now, staging: v.staging,
-          revalidate: async () => { for (const s of v.scopes?.split(',') ?? []) await runJob(fixtureWorker(v.fixture ?? fixturePath('checkout'), ledger, s, work), 'reconcile'); },
+          revalidate: () => reconcileScopes(v.scopes?.split(',') ?? [], (s) => ({
+            ...scopeWorker(v.fixture ?? fixturePath('checkout'), ledger, s, work, { connectors }), tenant: v.tenant!,
+          })),
         });
       process.stdout.write(stableStringify(out));
       return 'failures' in out && out.failures.length ? 1 : 0;

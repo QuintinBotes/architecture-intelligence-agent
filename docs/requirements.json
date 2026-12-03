@@ -126,6 +126,7 @@
       "id": "R9", "title": "Bounded failure, operations and recoverability",
       "evidence": [
         { "file": "tests/purge.restore.test.ts" },
+        { "file": "tests/purge.restore-connectors.test.ts" },
         { "file": "tests/worker.faults.test.ts" },
         { "file": "tests/worker.retry.test.ts" },
         { "file": "tests/ops.metrics.test.ts" },
@@ -135,7 +136,6 @@
         { "file": "tests/release-report.test.ts" }
       ],
       "blockers": [
-        { "what": "Restore revalidation with the GitHub and Confluence connectors", "owner": "maintainer", "link": "https://github.com/QuintinBotes/architecture-intelligence-agent/issues/55" },
         { "what": "Named service owner and escalation rota for a live pilot", "owner": "sponsor", "link": "https://github.com/QuintinBotes/architecture-intelligence-agent/issues/16" }
       ]
     },
