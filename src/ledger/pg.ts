@@ -1,0 +1,116 @@
+// PgLedger: PostgreSQL server mode. Tables are owned by the migration role; the application role
+// `archintel_app` has no ownership, no BYPASSRLS, no DELETE and UPDATE only on mutable markers.
+// FORCE ROW LEVEL SECURITY scopes every row to `app.tenant`, set per transaction from the
+// verified principal; without it a session sees nothing.
+import pg from 'pg';
+import type { Corpus } from '../model.ts';
+import { PublicError } from '../util.ts';
+import { checkTenant, derivations, validateCorpus, type Ledger, type Lineage, type RunRecord, type WriteStats } from './port.ts';
+import { col, fromRow, SCHEMA_VERSION, TABLES, table, toRow, type Table } from './schema.ts';
+import { LINEAGE_SQL, lineageOf, type LineageRow } from './sqlite.ts';
+
+export const APP_ROLE = 'archintel_app';
+
+export function pgDDL(t: Table): string[] {
+  const cols = ['tenant TEXT NOT NULL', ...t.fields.map((f) => `${col(f)} ${t.bool?.includes(f) ? 'INTEGER NOT NULL DEFAULT 0' : 'TEXT'}`), 'seq BIGINT GENERATED ALWAYS AS IDENTITY'];
+  const out = [
+    `CREATE TABLE IF NOT EXISTS ${t.name} (${cols.join(', ')}, PRIMARY KEY (${['tenant', ...t.key].map(col).join(', ')}))`,
+    `ALTER TABLE ${t.name} ENABLE ROW LEVEL SECURITY`,
+    `ALTER TABLE ${t.name} FORCE ROW LEVEL SECURITY`,
+    `DROP POLICY IF EXISTS tenant_isolation ON ${t.name}`,
+    `CREATE POLICY tenant_isolation ON ${t.name} USING (tenant = current_setting('app.tenant', true)) WITH CHECK (tenant = current_setting('app.tenant', true))`,
+    `REVOKE ALL ON ${t.name} FROM PUBLIC`,
+    `GRANT SELECT, INSERT ON ${t.name} TO ${APP_ROLE}`,
+  ];
+  if (t.unique) out.push(`CREATE UNIQUE INDEX IF NOT EXISTS ${t.name}_idem ON ${t.name} (tenant, ${t.unique.map(col).join(', ')})`);
+  if (t.mutable.length) out.push(`GRANT UPDATE (${t.mutable.map(col).join(', ')}) ON ${t.name} TO ${APP_ROLE}`);
+  return out;
+}
+
+/** Run as the owning (migration) role during release only; never from the query or worker path. */
+export async function migratePg(adminUrl: string): Promise<void> {
+  const c = new pg.Client({ connectionString: adminUrl });
+  await c.connect();
+  try {
+    await c.query('BEGIN');
+    await c.query(`DO $$ BEGIN CREATE ROLE ${APP_ROLE} NOLOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END $$`);
+    await c.query('CREATE TABLE IF NOT EXISTS archintel_meta (key TEXT PRIMARY KEY, value TEXT)');
+    const v = Number((await c.query(`SELECT value FROM archintel_meta WHERE key = 'schema_version'`)).rows[0]?.value ?? 0);
+    if (v > SCHEMA_VERSION) throw new PublicError('LEDGER_VERSION', 'Ledger was written by a newer version.');
+    for (const t of TABLES) for (const s of pgDDL(t)) await c.query(s);
+    await c.query(`GRANT SELECT ON archintel_meta TO ${APP_ROLE}`);
+    await c.query(`INSERT INTO archintel_meta VALUES ('schema_version', $1) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, [String(SCHEMA_VERSION)]);
+    await c.query('COMMIT');
+  } catch (e) { await c.query('ROLLBACK'); throw e; } finally { await c.end(); }
+}
+
+export class PgLedger implements Ledger {
+  readonly #pool: pg.Pool;
+  private constructor(pool: pg.Pool) { this.#pool = pool; }
+  static async connect(url: string): Promise<PgLedger> { return new PgLedger(new pg.Pool({ connectionString: url, max: 4 })); }
+
+  /** One transaction bound to one tenant; RLS sees only that tenant's rows. */
+  async tx<T>(tenant: string, fn: (q: pg.PoolClient) => Promise<T>): Promise<T> {
+    checkTenant(tenant);
+    const c = await this.#pool.connect();
+    try {
+      await c.query('BEGIN');
+      await c.query(`SELECT set_config('app.tenant', $1, true)`, [tenant]);
+      const out = await fn(c);
+      await c.query('COMMIT');
+      return out;
+    } catch (e) { await c.query('ROLLBACK'); throw e; } finally { c.release(); }
+  }
+
+  async write(tenant: string, c: Corpus, run: RunRecord): Promise<WriteStats> {
+    return this.tx(tenant, async (q) => {
+      const ids = async (name: string) => new Set((await q.query(`SELECT id FROM ${name}`)).rows.map((r) => r.id as string));
+      validateCorpus(c, { spans: await ids('span'), claims: await ids('claim') });
+      const stats: WriteStats = { inserted: 0, skipped: 0 };
+      const put = async (t: Table, rec: Record<string, unknown>) => {
+        const fields = ['tenant', ...t.fields].map(col);
+        const r = await q.query(`INSERT INTO ${t.name} (${fields.join(', ')}) VALUES (${fields.map((_, i) => `$${i + 1}`).join(', ')}) ON CONFLICT DO NOTHING`,
+          [tenant, ...toRow(t, rec)]);
+        if (r.rowCount) stats.inserted++; else stats.skipped++;
+      };
+      for (const t of TABLES) if (t.corpusKey) for (const rec of c[t.corpusKey]) await put(t, rec as never);
+      for (const d of derivations(c, run.id)) await put(table('derivation'), d as never);
+      await put(table('run'), run as never);
+      return stats;
+    });
+  }
+
+  async corpus(tenant: string): Promise<Corpus> {
+    return this.tx(tenant, async (q) => {
+      const read = async (t: Table, where = '') => (await q.query(`SELECT * FROM ${t.name} ${where} ORDER BY seq`)).rows.map((r) => fromRow(t, r));
+      const revisions = await read(table('revision'), 'WHERE purged_at IS NULL');
+      const live = new Set(revisions.map((r) => r.id));
+      return {
+        items: await read(table('item')), revisions,
+        spans: (await read(table('span'))).filter((s) => live.has(s.revisionId as string)),
+        claims: await read(table('claim')), entities: await read(table('entity')),
+        snapshots: (await read(table('snapshot'))).map((s) => ({ ...s, revisionIds: (s.revisionIds as string[]).filter((r) => live.has(r)) })),
+      } as unknown as Corpus;
+    });
+  }
+
+  async run(tenant: string, runId?: string): Promise<RunRecord | null> {
+    return this.tx(tenant, async (q) => {
+      const r = runId ? await q.query('SELECT * FROM run WHERE id = $1', [runId]) : await q.query('SELECT * FROM run ORDER BY seq DESC LIMIT 1');
+      return r.rows[0] ? (fromRow(table('run'), r.rows[0]) as unknown as RunRecord) : null;
+    });
+  }
+
+  async lineage(tenant: string, outputId: string): Promise<Lineage> {
+    return this.tx(tenant, async (q) => lineageOf((await q.query(LINEAGE_SQL, [tenant, outputId])).rows as LineageRow[]));
+  }
+
+  async markPurged(tenant: string, revisionId: string, at: string): Promise<void> {
+    await this.tx(tenant, async (q) => {
+      await q.query('UPDATE revision SET purged_at = $1, title = NULL WHERE id = $2 AND purged_at IS NULL', [at, revisionId]);
+      await q.query('UPDATE snapshot SET redacted_since_capture = 1 WHERE revision_ids::jsonb ? $1', [revisionId]);
+    });
+  }
+
+  async close() { await this.#pool.end(); }
+}

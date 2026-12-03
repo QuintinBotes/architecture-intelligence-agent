@@ -26,7 +26,7 @@ Build: working tree of this repository, Proofmesh `75319ada` (store 0.19 stale d
 
 | Requirement | Status | Evidence or blocker |
 |---|---|---|
-| R1 import | **M1 simulation passed** (pinned commit, versioned wiki export, extractor integrity). Worker, resumability and live sync: not started (M2/M3). | `tests/m1.test.ts` citations, determinism; `tests/proofmesh-contract.test.ts`. Live: blocked on credentials and source-owner approval. |
+| R1 import | **M1 simulation passed** (pinned commit, versioned wiki export, extractor integrity). Durable ledger (local and PostgreSQL with RLS, idempotent, immutable, lineage): **M2 passed** (#2, `tests/ledger.test.ts`). Worker, resumability and live sync: not started (M2/M3). | `tests/m1.test.ts` citations, determinism; `tests/proofmesh-contract.test.ts`. Live: blocked on credentials and source-owner approval. |
 | R2 observed vs declared, runtime unknown | **M1 passed** | "absent runtime evidence" test; verdict text "not proven noncompliance". |
 | R3 baseline/target, conflicts, aliases | **M1 passed** for one scenario; reviewed alias mapping only | "candidate interaction change", "results follow the inputs" tests. Source-backed catalog IDs blocked on [proofmesh#903](https://github.com/QuintinBotes/proofmesh/issues/903). |
 | R4 dependencies and teams | **Partial**: ≤2-hop visible consumer paths pass; owners shown only when declared | "two principals" test. Catalog ownership blocked on proofmesh#903. |
