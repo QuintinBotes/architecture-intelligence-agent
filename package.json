@@ -10,7 +10,7 @@
   "scripts": {
     "archintel": "node src/cli.ts",
     "demo": "node src/cli.ts demo --principal reviewer --out build/review",
-    "test": "node --test --test-concurrency=4 tests/",
+    "test": "node --test --test-concurrency=4 'tests/**/*.test.ts'",
     "typecheck": "tsc --noEmit -p ."
   },
   "devDependencies": {
