@@ -33,3 +33,7 @@ Split worker and query steps: `node src/cli.ts ingest-fixture --ledger l.json`, 
 ## Dogfooding
 
 Proofmesh and the memory plugin are used here and their gaps are fixed upstream, not worked around: [Proofmesh feedback](docs/proofmesh-feedback.md), [memory feedback](docs/memory-plugin-feedback.md). Unknot pattern cards are vendored read-only in `vendor/unknot`.
+
+## Tracking
+
+Each feature has a [Spec Kit](https://github.com/github/spec-kit) directory under `specs/NNN-name/` and GitHub issue #NNN, grouped by milestone (M1–M6). The project principles are in [`.specify/memory/constitution.md`](.specify/memory/constitution.md). M2 features (#2–#6) have `plan.md` and `tasks.md`; the other features have `spec.md` and a requirements checklist. Issues labeled `blocked` are waiting on credentials, approvals or an upstream fix, and stay unverified until it arrives.
