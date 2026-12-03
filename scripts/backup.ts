@@ -5,8 +5,8 @@
 //   node scripts/backup.ts backup-pg <postgres-url> <file>            pg_dump custom format
 //   node scripts/backup.ts restore-pg <file> <postgres-url>           pg_restore into an empty database
 //   node scripts/backup.ts drill [--pg <superuser-url>] [--report <file>]
-// pg_dump/pg_restore come from PATH, else from the pinned postgres image through Docker. Passwords
-// travel in PG* environment variables, never on a command line.
+// pg_dump/pg_restore run from the pinned postgres image through Docker. Passwords travel in PG*
+// environment variables, never on a command line.
 import { spawnSync } from 'node:child_process';
 import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -41,23 +41,23 @@ export function restoreLocal(backupDir: string, ledgerDir: string) {
   for (const f of readdirSync(backupDir).filter((f) => f.endsWith('.db'))) copyFileSync(join(backupDir, f), join(ledgerDir, f));
 }
 
-const which = (cmd: string) => (process.env.PATH ?? '').split(':').some((d) => d && existsSync(join(d, cmd)));
-
-/** Run pg_dump or pg_restore against `url`, with stdin/stdout bound to files. */
+/**
+ * Run pg_dump or pg_restore from the pinned postgres image, with stdin/stdout bound to files. Tools on
+ * PATH are not used: a newer client writes settings an older server rejects (pg_dump 17 → server 16).
+ * shortcut: the image's major version must match the server's; parameterize when servers differ.
+ */
 function pgTool(tool: 'pg_dump' | 'pg_restore', url: string, args: string[], io: { stdin?: string; stdout?: string }) {
   const u = new URL(url);
-  const local = which(tool);
   // Inside a container, the host's localhost is host.docker.internal.
-  const host = !local && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(u.hostname) ? 'host.docker.internal' : u.hostname;
+  const host = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(u.hostname) ? 'host.docker.internal' : u.hostname;
   const env = { ...process.env, PGHOST: host, PGPORT: u.port || '5432', PGUSER: decodeURIComponent(u.username),
     PGPASSWORD: decodeURIComponent(u.password), PGDATABASE: decodeURIComponent(u.pathname.slice(1)) || 'postgres' };
   const names = ['PGHOST', 'PGPORT', 'PGUSER', 'PGPASSWORD', 'PGDATABASE'];
-  const [cmd, argv] = local ? [tool, args]
-    : ['docker', ['run', '--rm', '-i', '--add-host=host.docker.internal:host-gateway', ...names.flatMap((n) => ['-e', n]), PG_IMAGE, tool, ...args]];
+  const argv = ['run', '--rm', '-i', '--add-host=host.docker.internal:host-gateway', ...names.flatMap((n) => ['-e', n]), PG_IMAGE, tool, ...args];
   const fin = io.stdin ? openSync(io.stdin, 'r') : 'ignore';
   const fout = io.stdout ? openSync(io.stdout, 'w', 0o600) : 'ignore';
   try {
-    const r = spawnSync(cmd, argv, { env, stdio: [fin, fout, 'pipe'], encoding: 'utf8' });
+    const r = spawnSync('docker', argv, { env, stdio: [fin, fout, 'pipe'], encoding: 'utf8' });
     if (r.status !== 0) throw new Error(`${tool} failed: ${(r.stderr || r.error?.message || '').split('\n')[0]}`);
   } finally { for (const fd of [fin, fout]) if (typeof fd === 'number') closeSync(fd); }
 }

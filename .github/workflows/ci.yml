@@ -63,4 +63,4 @@ jobs:
           mkdir -p build/container && chmod 777 build/container
           docker run --rm --read-only --tmpfs /tmp --network none --cap-drop ALL --security-opt no-new-privileges \
             -v "$PWD/build/container:/data" archintel:ci
-          diff -r tests/golden/review build/container/review
+          sudo diff -r tests/golden/review build/container/review # owner-only files of the image user

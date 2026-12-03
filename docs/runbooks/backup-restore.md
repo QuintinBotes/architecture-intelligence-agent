@@ -10,7 +10,7 @@ Local ledger (one `node:sqlite` file per tenant; `VACUUM INTO` gives a consisten
 node scripts/backup.ts backup-local <ledger-dir> <backup-dir>
 ```
 
-PostgreSQL (custom-format `pg_dump`; uses `pg_dump` on PATH, else the pinned `postgres:16-alpine` image through Docker; the password travels in `PGPASSWORD`, not argv):
+PostgreSQL (custom-format `pg_dump` from the pinned `postgres:16-alpine` image through Docker, so the client matches the server's major version; the password travels in `PGPASSWORD`, not argv):
 
 ```sh
 node scripts/backup.ts backup-pg postgres://archintel_owner:…@db/archintel ledger-$(date -u +%F).dump

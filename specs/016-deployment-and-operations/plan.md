@@ -15,8 +15,9 @@ Nothing here is a live deployment: there is no named service owner yet (spec Ass
 
 **Language/Version**: TypeScript on Node ≥22.18 (image: Node 24, distroless).
 **Primary Dependencies**: none new. `pg` (existing); `node:sqlite` for `VACUUM INTO` backups.
-Tooling outside npm: Docker, `pg_dump`/`pg_restore` (PATH or the pinned `postgres:16-alpine`
-image), gitleaks CLI 8.30.1 in CI (checksum-verified).
+Tooling outside npm: Docker, `pg_dump`/`pg_restore` from the pinned `postgres:16-alpine` image
+(a PATH client of another major version writes settings the server rejects), gitleaks CLI 8.30.1
+in CI (checksum-verified).
 **Storage**: unchanged ledger schema (version 1). Local backup = one self-contained `.db` per
 tenant; Postgres backup = custom-format dump.
 **Testing**: `node:test`. New: `tests/ops.metrics.test.ts`, `tests/ops.backup.test.ts`,

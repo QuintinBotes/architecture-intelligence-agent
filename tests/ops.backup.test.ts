@@ -1,5 +1,5 @@
 // Feature 016 US3: backup and restore drill into an isolated location (R9, SC-001, FR-002).
-// PostgreSQL runs when ARCHINTEL_PG_URL (a superuser URL) is set, with pg_dump on PATH or Docker.
+// PostgreSQL runs when ARCHINTEL_PG_URL (a superuser URL) is set; pg_dump/pg_restore run through Docker.
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
