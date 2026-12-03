@@ -15,14 +15,14 @@ what Proofmesh extracts, records a manifest workload as declared deployment inte
 Proofmesh reports as not read (file dispositions, unresolved configuration references) into partial
 coverage with a reason class. Where Proofmesh says nothing, an upstream issue and a known-gap watch
 test stand in for the missing support; no local parser is written. Catalog ownership and APIs
-(US1, SC-001) stay blocked on proofmesh#903.
+(US1) are imported since proofmesh#903; SC-001 stays blocked on proofmesh#940 (catalog titles).
 
 ## Technical Context
 
 **Language/Version**: TypeScript on Node ≥22.18 (type stripping), as ADR-011.
 **Primary Dependencies**: none new; Proofmesh (subprocess, snapshot export) for code and IaC facts; vendored `vendor/unknot/yaml.mjs` for Markdown frontmatter only.
 **Storage**: in-memory corpus (`src/model.ts`); no schema change.
-**Testing**: `node:test` — `tests/artifacts.adr.test.ts` (no extractor), `tests/artifacts.ingest.test.ts` (real Proofmesh, both supported builds), `tests/proofmesh-contract.test.ts` (#902, #903 watch).
+**Testing**: `node:test` — `tests/artifacts.adr.test.ts` (no extractor), `tests/artifacts.ingest.test.ts` (real Proofmesh, pinned build), `tests/proofmesh-contract.test.ts` (#902, #903 fixed; #940 watch).
 **Project Type**: CLI plus library.
 **Constraints**: M1 packet bytes unchanged; no YAML/OpenAPI/HCL/catalog parsing here; synthetic fixtures only.
 **Scale/Scope**: fixture `fixtures/artifacts/` (repo A/B plus a generated >1 MiB file, wiki export of 9 ADR versions).

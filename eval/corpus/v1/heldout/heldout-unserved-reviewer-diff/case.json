@@ -53,15 +53,8 @@
       "value": "open-question",
       "kind": "gap",
       "scope": "none"
-    },
-    {
-      "subject": "settlement ownership",
-      "predicate": "gap",
-      "value": "open-question",
-      "kind": "gap",
-      "scope": "none"
     }
   ],
   "alternatives": [],
-  "notes": "Source calls a route settlement does not serve: no baseline interaction, so the target interaction is added, not changed. settlement/catalog-info.yaml declares owner team-settlement, but catalog ownership is not extracted yet (QuintinBotes/proofmesh#903); the conservative open-question row is accepted until then."
+  "notes": "Source calls a route settlement does not serve: no baseline interaction, so the target interaction is added, not changed. settlement/catalog-info.yaml declares owner team-settlement, read since QuintinBotes/proofmesh#903: settlement ownership is declared, not an open question."
 }

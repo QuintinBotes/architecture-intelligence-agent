@@ -179,9 +179,27 @@ export function ingest(input: IngestInput): IngestResult {
       exposesByEndpoint.set(s.qualifiedName, cl);
     }
 
+    // Backstage catalog entries (proofmesh#903). A ref two entries declare is not merged: each entry keeps its own claims.
+    const CATALOG_REF = /^(component|api|system|resource|group):([^/]+)\/(.+)$/;
+    const declaredBy = new Map<string, string[]>();
+    for (const s of pm.symbols) if (CATALOG_REF.test(s.qualifiedName)) declaredBy.set(s.qualifiedName, [...(declaredBy.get(s.qualifiedName) ?? []), s.path]);
+    for (const [ref, paths] of declaredBy) if (paths.length > 1) limitations.push(`Catalog entity ${ref} is declared by ${paths.length} entries (${paths.sort().join(', ')}); review required, not merged`);
+    // A ref `kind:namespace/name` becomes the id the reviewed mapping and ADRs use; a group is a team.
+    const catalogEnt = (ref: string) => {
+      const [, kind, ns, name] = CATALOG_REF.exec(ref)!;
+      const type = kind === 'group' ? 'team' : kind;
+      const id = `${type}:${ns === 'default' ? '' : `${ns}/`}${name}`;
+      return ent(id, type, [...m.components, ...m.apis].find((x) => x.id === id)?.name ?? name);
+    };
+    const CATALOG_PREDICATE: Record<string, string> = { owner: 'owned_by', providesApis: 'provides' };
+
     const calls: { cl: Claim; endpoint: string; from: string }[] = [];
     const matches: { cl: Claim; handlerPath: string; caller: string }[] = [];
     for (const f of pm.facts) {
+      const relation = f.detail.rule === 'backstage_relation' ? CATALOG_PREDICATE[f.detail.relation] : undefined;
+      // consumesApis, dependsOn and API definition links are not imported.
+      if (f.detail.rule?.startsWith('backstage_') && !relation) continue;
+      const shared = relation && declaredBy.get(f.source.qualifiedName)!.length > 1;
       // A contract match also cites the declaration it matched, which is what names the target.
       const evs = f.origin === 'contract_match' && f.target ? [...f.evidence, f.target.evidence] : f.evidence;
       const spans = evs.map((e) => spanFor(e, revByPath)).filter((s): s is Span => !!s);
@@ -193,10 +211,11 @@ export function ingest(input: IngestInput): IngestResult {
       if (intent) lim.push('Declared deployment intent from a manifest, not an observed deployment; environment not extracted (QuintinBotes/proofmesh#927)');
       if (kind === 'observed') lim.push('Static source evidence: production behavior unknown');
       if (f.resolution === 'ambiguous') lim.push(`Ambiguous target: ${f.candidates.length} candidates; requires review`);
-      const object = f.target ? codeId(f.target) : f.resolution === 'ambiguous'
+      if (shared) lim.push('Catalog name declared by more than one entry; review required, not merged');
+      const object = relation && f.resolution !== 'ambiguous' ? catalogEnt(f.detail.ref) : f.target ? codeId(f.target) : f.resolution === 'ambiguous'
         ? ent(`ambiguous:${f.candidates.map((x) => x.qualifiedName).join('|')}`, 'ambiguous', 'ambiguous target') : String(f.detail.image ?? f.detail.callee ?? 'external');
       const cl = addClaim({
-        kind, subject: codeId(f.source), predicate: f.type, object, state: 'current', env: 'source-only',
+        kind, subject: relation && !shared ? catalogEnt(f.source.qualifiedName) : codeId(f.source), predicate: relation ?? f.type, object, state: 'current', env: 'source-only',
         validFrom: null, validTo: null, evidence: spans.map((s) => s.id).sort(), premises: [], limitations: lim,
         attrs: Object.fromEntries(Object.entries({ ...f.detail, origin: f.origin, resolution: f.resolution, ...(intent ? { intent: 'deployment' } : {}) }).map(([k, v]) => [k, String(v)])),
         createdBy: tool(f.adapter, f.adapterVersion),
@@ -218,7 +237,7 @@ export function ingest(input: IngestInput): IngestResult {
         state: 'current', env: 'source-only', validFrom: null, validTo: null, evidence: [], premises,
         limitations: [
           'Inferred from static source: whether production runs this path is unknown',
-          'Extractor does not record the URL host (QuintinBotes/proofmesh#902); target identified by route contract match',
+          `Target identified by route contract match${match.cl.attrs.narrowed_by === 'compose_service' ? ', narrowed by the Compose service named like the URL host' : ''}`,
         ],
         attrs: { style: 'sync-http', endpoint: call.endpoint, rule: `${RULES_VERSION}/http-contract` }, createdBy: `${RULES_VERSION}/http-contract`,
       });
@@ -231,7 +250,7 @@ export function ingest(input: IngestInput): IngestResult {
         createdBy: `${RULES_VERSION}/api-consumer`,
       });
     }
-    // Code attribution to components rests on the reviewed mapping until catalog facts exist (proofmesh#903).
+    // Code attribution to components still rests on the reviewed mapping: catalog entities cannot replace it until they carry their titles (proofmesh#940).
   }
 
   // ---- Wiki exports: page versions and declared statements ----

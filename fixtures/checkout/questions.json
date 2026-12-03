@@ -14,8 +14,8 @@
     {"id": "q06", "type": "unanswerable", "principal": "reviewer", "query": "database migration rollback plan", "relevant": []},
     {"id": "q07", "type": "hidden-duplicate", "principal": "reviewer", "query": "settlement requested asynchronously",
      "relevant": ["wiki-a/81#L15", "wiki-a/81#L16"]},
-    {"id": "q08", "type": "hidden-only", "principal": "reviewer", "query": "ledger-reconciler owned by team-finance", "relevant": []},
-    {"id": "q09", "type": "hidden-only", "principal": "sre", "query": "ledger-reconciler owned by team-finance",
+    {"id": "q08", "type": "hidden-only", "principal": "reviewer", "query": "ledger-reconciler finance", "relevant": []},
+    {"id": "q09", "type": "hidden-only", "principal": "sre", "query": "ledger-reconciler finance",
      "relevant": ["wiki-a/99#L11"]}
   ]
 }
