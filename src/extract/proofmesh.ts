@@ -48,16 +48,25 @@ const pmEnv = (): Record<string, string> => ({
   TMPDIR: process.env.TMPDIR ?? '/tmp',
 });
 
+/** Per-command limit; large repositories need more (ARCHINTEL_PROOFMESH_TIMEOUT_MS). */
+const pmTimeoutMs = () => Number(process.env.ARCHINTEL_PROOFMESH_TIMEOUT_MS) || 600_000;
+// Progress lines such as "[3s] discover" say nothing about why a command failed.
+const PROGRESS = /^\[\d+(\.\d+)?m?s\]/;
+
 function pm(dataDir: string, args: string[]): string {
   commandLog.push(`proofmesh ${args.slice(0, args[0] === 'repo' || args[0] === 'snapshot' ? 2 : 1).join(' ')}`);
+  const timeout = pmTimeoutMs();
   try {
     return execFileSync(process.env.ARCHINTEL_PROOFMESH ?? 'proofmesh', ['--data-dir', dataDir, ...args], {
-      env: pmEnv(), stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024, timeout: 600_000,
+      env: pmEnv(), stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024, timeout,
     }).toString();
   } catch (e) {
-    const err = e as { code?: string; stderr?: Buffer };
+    const err = e as { code?: string; signal?: string; stderr?: Buffer };
     if (err.code === 'ENOENT') throw new PublicError('EXTRACTOR_MISSING', 'Proofmesh is not installed; run scripts/install-proofmesh.sh');
-    throw new PublicError('EXTRACTOR_FAILED', `Proofmesh ${args[0]} failed: ${String(err.stderr ?? '').split('\n')[0]}`);
+    if (err.code === 'ETIMEDOUT') throw new PublicError('EXTRACTOR_TIMEOUT', `Proofmesh ${args[0]} exceeded ${timeout} ms; raise ARCHINTEL_PROOFMESH_TIMEOUT_MS for large repositories`);
+    const lines = String(err.stderr ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
+    const reason = lines.filter((l) => !PROGRESS.test(l)).at(-1) ?? lines.at(-1) ?? `exit ${err.signal ?? 'unknown'}`;
+    throw new PublicError('EXTRACTOR_FAILED', `Proofmesh ${args[0]} failed: ${reason}`);
   }
 }
 
