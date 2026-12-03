@@ -8,8 +8,8 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { commandLog, PublicError } from '../util.ts';
 
-// 0.19: stale dist at 75319ada (proofmesh#906); 0.20: scripts/install-proofmesh.sh build. Both run in the test suite.
-export const SUPPORTED_STORE_FORMATS = ['0.19', '0.20'];
+// 0.21: the scripts/install-proofmesh.sh build, the only one the suite runs against (--version names it since proofmesh#906).
+export const SUPPORTED_STORE_FORMATS = ['0.21'];
 export const SUPPORTED_EXPORT_SCHEMAS = ['0.2'];
 
 export interface PmSymbol { key: string; kind: string; name: string; qualifiedName: string; path: string; startLine: number; endLine: number; evidence: PmEvidence }
@@ -137,10 +137,13 @@ export function readSnapshotExport(bytes: Buffer): PmSnapshot {
     const coverage: PmCoverage[] = [
       ...(db.prepare("SELECT path, disposition, disposition_detail FROM file WHERE disposition <> 'indexed' ORDER BY path").all() as Record<string, string>[])
         .map((r) => ({ path: r.path, reason: coverageReason(r.disposition, r.disposition_detail ?? ''), detail: r.disposition_detail ?? r.disposition })),
-      // IaC constructs Proofmesh saw but did not follow, e.g. a remote module source; never fetched.
+      // Constructs Proofmesh saw but did not follow, e.g. a remote module source or an OpenAPI `$ref` to another document; never fetched.
       ...(db.prepare(`SELECT site_path, type, detail FROM assertion WHERE resolution = 'unresolved' AND origin = 'configuration_adapter'
           AND analysis_mode = 'no_execution' ORDER BY site_path, site_byte, type`).all() as Record<string, string>[])
-        .map((r) => ({ path: r.site_path, reason: r.type === 'depends_on' ? 'external-module' : 'unresolved-reference', detail: String(JSON.parse(r.detail ?? '{}').name ?? r.type) })),
+        .map((r) => {
+          const d = JSON.parse(r.detail ?? '{}');
+          return { path: r.site_path, reason: r.type === 'depends_on' ? 'external-module' : d.rule === 'openapi_external_ref' ? 'external-ref' : 'unresolved-reference', detail: String(d.name ?? d.ref ?? r.type) };
+        }),
     ];
     return {
       commit: manifest.commit, storeFormat: fmt, exportSchema: m[1], coverage,

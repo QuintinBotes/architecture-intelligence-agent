@@ -2,7 +2,7 @@
 // extracts is imported as declared intent; what it reports as not read becomes partial coverage with
 // a reason class. Nothing here parses YAML, OpenAPI or HCL (constitution VII).
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -68,10 +68,47 @@ test('known gap proofmesh#924: a templated Helm manifest carries no reason', () 
 test('known gap proofmesh#925: a malformed Kubernetes manifest reads as indexed', () => {
   assert.ok(!snap.coverage.some((c) => c.path === 'k8s/broken.yaml'));
 });
-test('known gap proofmesh#926: remote and relative OpenAPI $ref are not recorded', () => {
+test('remote and relative OpenAPI $ref are partial coverage; nothing is fetched (T008, proofmesh#926)', () => {
   assert.ok(snap.symbols.some((s) => s.path === 'api/openapi.yaml' && s.kind === 'endpoint'), 'operations are read');
-  assert.ok(!snap.coverage.some((c) => c.path === 'api/openapi.yaml'));
-  assert.ok(!JSON.stringify(snap.facts).includes('schemas.x.test'));
+  const lim = run.limitations.filter((l) => l.startsWith('api/openapi.yaml@')).join('\n');
+  assert.match(lim, /partial coverage \(external-ref: https:\/\/schemas\.x\.test\/common\.yaml#\/components\/schemas\/Entry\)/);
+  assert.match(lim, /partial coverage \(external-ref: \.\/shared\.yaml#\/components\/responses\/Entry\)/);
+  assert.equal(run.corpus.revisions.find((r) => r.title === 'api/openapi.yaml')?.coverage, 'partial');
+  assert.ok(!run.corpus.claims.some((k) => k.object.includes('schemas.x.test')), 'the reference is reported, not followed');
+});
+
+// Feature 009 US1: Backstage catalog entries through Proofmesh (proofmesh#903).
+const spanText = (claimEvidence: string) => {
+  const s = run.corpus.spans.find((x) => x.id === claimEvidence)!;
+  return { path: run.corpus.revisions.find((r) => r.id === s.revisionId)!.title, lines: s.selector.lines, bytes: s.selector.bytes };
+};
+const catalogText = (path: string) => readFileSync(join(fixturePath('artifacts'), 'repo', 'A', path), 'utf8');
+
+test('a catalog entry declares owned_by and provides, citing the entry line (T013, US1 AS1)', () => {
+  const owned = run.corpus.claims.find((k) => k.predicate === 'owned_by' && k.subject === 'component:ledger');
+  assert.ok(owned, 'declared owner imported');
+  assert.equal(owned.kind, 'declared');
+  assert.equal(owned.object, 'team:team-ledger');
+  const at = catalogText('ledger/catalog-info.yaml').indexOf('owner: team-ledger');
+  assert.deepEqual(spanText(owned.evidence[0]), { path: 'ledger/catalog-info.yaml', lines: [8, 8], bytes: [at, at + 'owner: team-ledger'.length] });
+  const provides = run.corpus.claims.find((k) => k.predicate === 'provides' && k.subject === 'component:ledger');
+  assert.equal(provides?.kind, 'declared');
+  assert.equal(provides.object, 'api:ledger-v1');
+  assert.deepEqual(spanText(provides.evidence[0]).lines, [10, 10]);
+  assert.equal(run.corpus.entities.find((e) => e.id === 'team:team-ledger')?.type, 'team');
+});
+
+test('an entry without an owner yields no ownership claim, never "unowned" (US1 AS2)', () => {
+  assert.ok(!run.corpus.claims.some((k) => k.predicate === 'owned_by' && k.subject === 'api:ledger-v1'));
+  assert.ok(!JSON.stringify(run.corpus.claims).toLowerCase().includes('unowned'));
+});
+
+test('two catalog entries with one name are not merged; review required (T015)', () => {
+  assert.ok(!run.corpus.claims.some((k) => k.subject === 'component:audit'), 'no merged entity');
+  const owners = run.corpus.claims.filter((k) => k.predicate === 'owned_by' && k.subject.includes('#component:default/audit'));
+  assert.deepEqual(owners.map((k) => k.object).sort(), ['team:team-audit', 'team:team-records']);
+  assert.ok(owners.every((k) => k.limitations.some((l) => /review required/.test(l))));
+  assert.ok(run.limitations.includes('Catalog entity component:default/audit is declared by 2 entries (audit-copy/catalog-info.yaml, audit/catalog-info.yaml); review required, not merged'));
 });
 test('known gap proofmesh#927: workload facts carry no namespace, so no environment is declared', () => {
   const f = snap.facts.find((x) => x.source.kind === 'workload');

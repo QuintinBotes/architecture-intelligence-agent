@@ -67,8 +67,8 @@ describe('queryEvidence results (T005)', () => {
   });
 
   test('restricted evidence is found only by a principal who may see it', () => {
-    assert.ok(ask(run, 'sre', { query: 'ledger-reconciler team-finance' }).hits.some((h) => h.locator.startsWith('resolver:wiki-a/99/')));
-    const r = ask(run, 'reviewer', { query: 'ledger-reconciler team-finance' });
+    assert.ok(ask(run, 'sre', { query: 'ledger-reconciler finance' }).hits.some((h) => h.locator.startsWith('resolver:wiki-a/99/')));
+    const r = ask(run, 'reviewer', { query: 'ledger-reconciler finance' });
     assert.deepEqual([r.hits, r.matched, r.truncated], [[], 0, false]);
   });
 

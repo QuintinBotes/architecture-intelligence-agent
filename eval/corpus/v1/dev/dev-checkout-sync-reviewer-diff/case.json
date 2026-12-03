@@ -55,13 +55,6 @@
       "scope": "none"
     },
     {
-      "subject": "settlement ownership",
-      "predicate": "gap",
-      "value": "open-question",
-      "kind": "gap",
-      "scope": "none"
-    },
-    {
       "subject": "checkout",
       "predicate": "impacts",
       "value": "Settlement.v1",
@@ -70,5 +63,5 @@
     }
   ],
   "alternatives": [],
-  "notes": "Target keeps the synchronous call: nothing to decide, so no options. settlement/catalog-info.yaml declares owner team-settlement, but catalog ownership is not extracted yet (QuintinBotes/proofmesh#903); the conservative open-question row is accepted until then."
+  "notes": "Target keeps the synchronous call: nothing to decide, so no options. settlement/catalog-info.yaml declares owner team-settlement, read since QuintinBotes/proofmesh#903: settlement ownership is declared, not an open question."
 }

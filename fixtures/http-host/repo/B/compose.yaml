@@ -1,0 +1,5 @@
+services:
+  settlement:
+    build: ./settlement
+  legacy:
+    build: ./legacy
