@@ -32,6 +32,20 @@ Try `--principal sre` (sees a restricted note) or `--principal guest` (no export
 Split worker and query steps: `node src/cli.ts ingest-fixture --ledger l.json`, then `node src/cli.ts review --ledger l.json --authority fixtures/checkout/authority.json --principal reviewer --out out/`, or search authorized evidence with `node src/cli.ts query --ledger l.json --authority fixtures/checkout/authority.json --principal reviewer --concern "settlement interaction"` (query steps spawn nothing; the review step spawns nothing and runs under Node's network-denied permission model in tests).
 The query step also accepts a signed token instead of a fixture principal name: `--token <file> --jwks fixtures/checkout/idp/jwks.json` (synthetic test-only IdP, see `fixtures/checkout/idp/README.md`).
 
+## Interfaces
+
+The CLI, a local HTTP API and a read-only MCP server all call one typed service (`src/service.ts`) with five gated operations: `queryEvidence`, `impactPaths`, `compareSnapshots`, `draftPacket` and `resolveCitation`. Each takes a bearer token, which the service verifies before it reads input or opens the ledger; the principal and tenant come from that token, and a request naming a `principal` or `tenant` is refused. Every answer carries `schemaVersion`, `requestId`, `asOf`, `coverage` and `partial`.
+
+```sh
+TOKEN=$(node fixtures/checkout/idp/idp.ts sub-0001)        # TEST-ONLY synthetic IdP
+node src/cli.ts serve --ledger l --authority fixtures/checkout/authority.json --jwks fixtures/checkout/idp/jwks.json --port 7410
+curl -s -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' -d '{"concern":"settlement"}' http://127.0.0.1:7410/v1/queryEvidence
+echo "$TOKEN" > token.jwt
+node src/cli.ts mcp --ledger l --authority fixtures/checkout/authority.json --jwks fixtures/checkout/idp/jwks.json --token-file token.jwt
+```
+
+HTTP binds 127.0.0.1 only, takes JSON bodies up to 64 KiB, answers within 10 s (else `503` with `Retry-After`), sends no CORS headers, and gives one generic error shape; a hidden and a nonexistent item get the same answer. The MCP server speaks JSON-RPC 2.0 over stdio (`initialize`, `tools/list`, `tools/call`), with one read-only tool per operation; its principal is the token given at start, re-verified on every call. Operator functions (`migrate`, `ingest-fixture`, sync) have no route or tool. The Claude Code plugin in [`integrations/claude-code/`](integrations/claude-code/README.md) only starts `archintel mcp`.
+
 ## Dogfooding
 
 Proofmesh and the memory plugin are used here and their gaps are fixed upstream, not worked around: [Proofmesh feedback](docs/proofmesh-feedback.md), [memory feedback](docs/memory-plugin-feedback.md). Unknot pattern cards are vendored read-only in `vendor/unknot`.

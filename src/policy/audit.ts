@@ -13,7 +13,7 @@ export interface AuditEvent {
   id: string;
   requestId: string;
   at: string;
-  operation: 'review' | 'decide' | 'lookup' | 'workflow';
+  operation: 'review' | 'decide' | 'lookup' | 'queryEvidence' | 'impactPaths' | 'compareSnapshots' | 'draftPacket' | 'resolveCitation' | 'workflow';
   principal: string | null;
   item: string | null;
   purpose: Purpose | null;
