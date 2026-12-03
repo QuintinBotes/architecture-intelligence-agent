@@ -11,11 +11,12 @@ import { fixturePath, loadJson } from '../src/ingest.ts';
 import { impactPaths } from '../src/retrieval/edges.ts';
 import { queryEvidence, tokenize, type EvidenceRequest } from '../src/retrieval/lexical.ts';
 import { stableStringify } from '../src/util.ts';
+import { PolicyBroker } from '../src/policy/broker.ts';
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'archintel-test-'));
 const { questions } = loadJson<{ questions: { id: string; query: string }[] }>(fixturePath('checkout', 'questions.json'));
 const ctx = { asOf: '2026-12-03T00:00:00Z' };
-const view = (r: FixtureRun, who: string) => authorizedView(r.ingest.corpus, r.authority.principal(who), r.authority, ['retrieve']);
+const view = (r: FixtureRun, who: string) => authorizedView(r.ingest.corpus, r.authority.principal(who), new PolicyBroker(r.authority), ['retrieve']);
 const ask = (r: FixtureRun, who: string, req: Omit<EvidenceRequest, 'concern'>) => queryEvidence(view(r, who), { concern: 'test', ...req }, ctx);
 
 /** Every question, plus a snapshot-scoped one and the impact paths, as the reviewer sees them. */

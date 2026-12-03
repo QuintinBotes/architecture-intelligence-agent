@@ -2,11 +2,13 @@
 // live source decisions; hidden material is removed before any scoring, counting or traversal,
 // so outputs are computed as if it did not exist.
 import type { Claim, Corpus, Decision, Principal, Purpose, Revision } from './model.ts';
-import { PublicError, sha256 } from './util.ts';
+import type { PolicyBroker } from './policy/broker.ts';
+import { principalOf } from './policy/identity.ts';
+import { PublicError } from './util.ts';
 
 export interface SourceRef { instance: string; scope: string; nativeId: string; revision: string; isCurrent: boolean }
 
-/** The port a real source implements through delegated reads (GitHub, Confluence). */
+/** The port a real source implements through delegated reads (GitHub, Confluence). Only the policy broker calls it. */
 export interface SourceAuthority {
   check(principal: Principal, ref: SourceRef, purpose: Purpose): Decision;
   readonly epoch: number;
@@ -14,7 +16,8 @@ export interface SourceAuthority {
 
 interface FixturePrincipal { subject: string; groups: string[]; purposes: Purpose[] }
 interface FixtureGrant { instance: string; scope: string; groups: string[]; history?: boolean }
-export interface AuthorityConfig { tenant: string; issuer: string; principals: Record<string, FixturePrincipal>; grants: FixtureGrant[] }
+/** The issuer and audience bind tokens to this tenant; principals map immutable subjects to source groups. */
+export interface AuthorityConfig { tenant: string; issuer: string; audience: string; principals: Record<string, FixturePrincipal>; grants: FixtureGrant[] }
 
 /** Simulated source authority for synthetic fixtures; grants live outside the evidence. */
 export class FixtureAuthority implements SourceAuthority {
@@ -28,7 +31,7 @@ export class FixtureAuthority implements SourceAuthority {
   principal(name: string): Principal {
     const p = this.#cfg.principals[name];
     if (!p) throw new PublicError('UNAUTHENTICATED', 'Unknown principal');
-    return { tenant: this.#cfg.tenant, issuer: this.#cfg.issuer, subject: p.subject, handle: sha256(`${this.#cfg.issuer}|${p.subject}`).slice(7, 19) };
+    return principalOf(this.#cfg.tenant, this.#cfg.issuer, p.subject);
   }
 
   check(principal: Principal, ref: SourceRef, purpose: Purpose): Decision {
@@ -70,11 +73,11 @@ export function sourceRef(corpus: Corpus, rev: Revision): SourceRef {
  * The corpus as the principal may see it for every given purpose. Unknown decisions exclude
  * (fail closed). A claim survives only if all its evidence and all its premises survive.
  */
-export function authorizedView(corpus: Corpus, principal: Principal, authority: SourceAuthority, purposes: Purpose[]): Corpus {
+export function authorizedView(corpus: Corpus, principal: Principal, broker: PolicyBroker, purposes: Purpose[]): Corpus {
   const allowedRev = new Set(
     corpus.revisions
       .filter((r) => r.coverage !== 'unavailable' && corpus.items.find((i) => i.id === r.itemId)?.lifecycle === 'active')
-      .filter((r) => purposes.every((p) => authority.check(principal, sourceRef(corpus, r), p) === 'allow'))
+      .filter((r) => purposes.every((p) => broker.allows(principal, sourceRef(corpus, r), p)))
       .map((r) => r.id),
   );
   const spans = corpus.spans.filter((s) => allowedRev.has(s.revisionId));
@@ -104,4 +107,16 @@ export function authorizedView(corpus: Corpus, principal: Principal, authority: 
       .map((s) => ({ ...s, revisionIds: s.revisionIds.filter((r) => allowedRev.has(r)) }))
       .filter((s) => s.revisionIds.length > 0),
   };
+}
+
+/**
+ * One item's current revision by native ID. Denied and nonexistent throw the same public error;
+ * only the internal audit tells them apart (FR-007, T13).
+ */
+export function lookup(corpus: Corpus, principal: Principal, broker: PolicyBroker, instance: string, nativeId: string, purpose: Purpose): Revision {
+  const item = corpus.items.find((i) => i.instance === instance && i.nativeId === nativeId && i.lifecycle === 'active');
+  const rev = item && corpus.revisions.find((r) => r.id === item.currentRevision);
+  if (rev && broker.allows(principal, sourceRef(corpus, rev), purpose)) return rev;
+  if (!rev) broker.audit?.record({ operation: 'lookup', principal, item: `${instance}|${nativeId}`, purpose, gate: 'absent' });
+  throw new PublicError('NOT_FOUND', 'The requested item is not available to this requester.');
 }

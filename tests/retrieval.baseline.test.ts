@@ -10,6 +10,7 @@ import { ingestFixture, type FixtureRun } from '../src/demo.ts';
 import { fixturePath, loadJson } from '../src/ingest.ts';
 import { queryEvidence } from '../src/retrieval/lexical.ts';
 import { stableStringify } from '../src/util.ts';
+import { PolicyBroker } from '../src/policy/broker.ts';
 
 interface Question { id: string; type: string; principal: string; query: string; relevant: string[] }
 const { questions } = loadJson<{ questions: Question[] }>(fixturePath('checkout', 'questions.json'));
@@ -32,7 +33,7 @@ function measure(r: FixtureRun, q: Question) {
   let hits: string[] = [];
   for (let i = 0; i <= WARM; i++) {
     const t = performance.now();
-    const view = authorizedView(r.ingest.corpus, r.authority.principal(q.principal), r.authority, ['retrieve']);
+    const view = authorizedView(r.ingest.corpus, r.authority.principal(q.principal), new PolicyBroker(r.authority), ['retrieve']);
     hits = queryEvidence(view, { concern: q.id, query: q.query, limit: 10 }, { asOf: r.ingest.scenario.asOf }).hits.map((h) => keyOf(r, h.spanHandle));
     ms.push(performance.now() - t);
   }

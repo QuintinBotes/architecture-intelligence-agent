@@ -21,7 +21,7 @@ Initial test envelope: 50,000 eligible revisions per initial backfill, 5,000 wik
 | Cost = input/output tokens × approved model rates + retrieval/compute/storage; daily burn ≥80% of approved cap | Finance owner notified; at cap route to templates. Include failures, model retries, embedding/reindex work if applicable |
 | Evaluation version and critical regressions | Release owner blocks rollout, rolls back model/prompt tuple; security regressions require investigation before reopen |
 
-Structured audit fields: pseudonymous principal and item handles, tenant, request/run ID, operation, gate result, error class, timing, versions and token counts. Do not log questions, URLs with titles, snippets, SQL values, raw prompts, responses, secrets or evidence bodies by default. Restrict audit access and avoid item/subject IDs as metric labels. Dashboard: freshness, errors, revocation queue, latency, cost and eval status; test with canaries.
+Structured audit fields: pseudonymous principal and item handles, tenant, request/run ID, operation, purpose, gate result, policy epoch, error class, timing, versions and token counts (implemented as `AUDIT_FIELDS` in `src/policy/audit.ts`; handles are HMACs under a per-tenant key derived from `ARCHINTEL_AUDIT_KEY`). Do not log questions, URLs with titles, snippets, SQL values, raw prompts, responses, secrets or evidence bodies by default. Restrict audit access and avoid item/subject IDs as metric labels. Dashboard: freshness, errors, revocation queue, latency, cost and eval status; test with canaries.
 
 ## Runbooks
 

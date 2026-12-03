@@ -4,6 +4,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { Corpus } from '../model.ts';
+import type { AuditEvent } from '../policy/audit.ts';
 import { PublicError } from '../util.ts';
 import { checkTenant, derivations, validateCorpus, type Ledger, type Lineage, type RunRecord, type WriteStats } from './port.ts';
 import { col, fromRow, SCHEMA_VERSION, TABLES, table, toRow, type Table } from './schema.ts';
@@ -100,6 +101,20 @@ export class LocalLedger implements Ledger {
     db.prepare('UPDATE revision SET purged_at = ?, title = NULL WHERE tenant = ? AND id = ? AND purged_at IS NULL').run(at, tenant, revisionId);
     db.prepare(`UPDATE snapshot SET redacted_since_capture = 1 WHERE tenant = ? AND EXISTS (SELECT 1 FROM json_each(snapshot.revision_ids) WHERE value = ?)`).run(tenant, revisionId);
     db.exec('COMMIT');
+  }
+
+  async appendAudit(tenant: string, events: AuditEvent[]): Promise<void> {
+    const db = this.db(tenant);
+    const t = table('audit_event');
+    const fields = ['tenant', ...t.fields].map(col);
+    const insert = db.prepare(`INSERT INTO audit_event (${fields.join(', ')}) VALUES (${fields.map(() => '?').join(', ')})`);
+    db.exec('BEGIN');
+    try { for (const e of events) insert.run(tenant, ...(toRow(t, e as never) as never[])); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; }
+  }
+
+  async audit(tenant: string): Promise<AuditEvent[]> {
+    const rows = this.db(tenant).prepare('SELECT * FROM audit_event WHERE tenant = ? ORDER BY rowid').all(tenant) as Record<string, unknown>[];
+    return rows.map((r) => fromRow(table('audit_event'), r) as unknown as AuditEvent);
   }
 
   async close() { for (const db of this.#dbs.values()) db.close(); this.#dbs.clear(); }

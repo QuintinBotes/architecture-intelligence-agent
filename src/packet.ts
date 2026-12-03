@@ -3,6 +3,8 @@ import { compare, impact, interactionOptions, type GapRow, type OptionSet } from
 import { authorizedView, sourceRef, type SourceAuthority } from './authz.ts';
 import type { Ingest } from './ingest.ts';
 import type { Corpus, Principal, Purpose, Snapshot } from './model.ts';
+import type { AuditLog } from './policy/audit.ts';
+import { PolicyBroker } from './policy/broker.ts';
 import { PublicError, sha256, stableStringify } from './util.ts';
 import { renderFiles } from './render.ts';
 
@@ -10,6 +12,7 @@ export interface PacketRequest {
   ingest: Ingest;
   authority: SourceAuthority;
   principal: Principal;
+  audit?: AuditLog;
   constraints?: Record<string, string>;
   hooks?: { beforeFinalCheck?: () => void };
 }
@@ -72,15 +75,16 @@ export function buildPacket(req: PacketRequest, view: Corpus): Packet {
 
 /** Authorize → build → recheck before render. Recomputes from still-authorized inputs, else fails closed. */
 export function reviewPacket(req: PacketRequest): { packet: Packet; files: Record<string, string> } {
+  const broker = new PolicyBroker(req.authority, req.audit);
   for (let attempt = 0; attempt < 3; attempt++) {
-    const view = authorizedView(req.ingest.corpus, req.principal, req.authority, PURPOSES);
+    const view = authorizedView(req.ingest.corpus, req.principal, broker, PURPOSES);
     if (!view.revisions.length) throw new PublicError('POLICY_BLOCK', 'No evidence is available to this requester for export.');
     const packet = buildPacket(req, view);
     req.hooks?.beforeFinalCheck?.();
     const citedRevs = new Set([...packet.cited.map((s) => view.spans.find((x) => x.id === s)!.revisionId), ...packet.view.revisions.map((r) => r.id)]);
     const stillAllowed = [...citedRevs].every((rid) => {
       const rev = req.ingest.corpus.revisions.find((r) => r.id === rid)!;
-      return PURPOSES.every((p) => req.authority.check(req.principal, sourceRef(req.ingest.corpus, rev), p) === 'allow');
+      return PURPOSES.every((p) => broker.allows(req.principal, sourceRef(req.ingest.corpus, rev), p));
     });
     if (stillAllowed) return { packet, files: renderFiles(packet) };
   }

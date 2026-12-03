@@ -4,6 +4,7 @@
 // verified principal; without it a session sees nothing.
 import pg from 'pg';
 import type { Corpus } from '../model.ts';
+import type { AuditEvent } from '../policy/audit.ts';
 import { PublicError } from '../util.ts';
 import { checkTenant, derivations, validateCorpus, type Ledger, type Lineage, type RunRecord, type WriteStats } from './port.ts';
 import { col, fromRow, SCHEMA_VERSION, TABLES, table, toRow, type Table } from './schema.ts';
@@ -110,6 +111,17 @@ export class PgLedger implements Ledger {
       await q.query('UPDATE revision SET purged_at = $1, title = NULL WHERE id = $2 AND purged_at IS NULL', [at, revisionId]);
       await q.query('UPDATE snapshot SET redacted_since_capture = 1 WHERE revision_ids::jsonb ? $1', [revisionId]);
     });
+  }
+
+  async appendAudit(tenant: string, events: AuditEvent[]): Promise<void> {
+    const t = table('audit_event');
+    const fields = ['tenant', ...t.fields].map(col);
+    const sql = `INSERT INTO audit_event (${fields.join(', ')}) VALUES (${fields.map((_, i) => `$${i + 1}`).join(', ')})`;
+    await this.tx(tenant, async (q) => { for (const e of events) await q.query(sql, [tenant, ...toRow(t, e as never)]); });
+  }
+
+  async audit(tenant: string): Promise<AuditEvent[]> {
+    return this.tx(tenant, async (q) => (await q.query('SELECT * FROM audit_event ORDER BY seq')).rows.map((r) => fromRow(table('audit_event'), r) as unknown as AuditEvent));
   }
 
   async close() { await this.#pool.end(); }

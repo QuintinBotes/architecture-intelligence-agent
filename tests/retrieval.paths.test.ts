@@ -6,9 +6,10 @@ import { authorizedView, FixtureAuthority } from '../src/authz.ts';
 import type { Claim, ClaimKind, Corpus } from '../src/model.ts';
 import { impactPaths } from '../src/retrieval/edges.ts';
 import { hid } from '../src/util.ts';
+import { PolicyBroker } from '../src/policy/broker.ts';
 
 const authority = new FixtureAuthority({
-  tenant: 't', issuer: 'https://idp.x.test',
+  tenant: 't', issuer: 'https://idp.x.test', audience: 'archintel-review',
   principals: { u: { subject: 's-u', groups: ['eng'], purposes: ['retrieve'] }, admin: { subject: 's-a', groups: ['eng', 'sec'], purposes: ['retrieve'] } },
   grants: [{ instance: 'wiki-t', scope: 'open', groups: ['eng'] }, { instance: 'wiki-t', scope: 'secret', groups: ['sec'] }],
 });
@@ -48,7 +49,7 @@ function graph(withSecret: boolean): Corpus {
   return c;
 }
 
-const view = (who: string, withSecret = true) => authorizedView(graph(withSecret), authority.principal(who), authority, ['retrieve']);
+const view = (who: string, withSecret = true) => authorizedView(graph(withSecret), authority.principal(who), new PolicyBroker(authority), ['retrieve']);
 const ctx = { asOf: '2026-12-03T00:00:00Z' };
 const nodes = (r: ReturnType<typeof impactPaths>) => r.paths.map((p) => p.nodes.map((n) => n.split(':')[1]).join('<'));
 

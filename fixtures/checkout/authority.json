@@ -2,6 +2,7 @@
   "comment": "Fake source authority for the synthetic fixture. Grants live outside the evidence; a real deployment asks the source.",
   "tenant": "t1",
   "issuer": "https://idp.x.test",
+  "audience": "archintel-review",
   "principals": {
     "reviewer": {"subject": "sub-0001", "groups": ["eng"], "purposes": ["retrieve", "cite", "export"]},
     "sre": {"subject": "sub-0002", "groups": ["eng", "sre-private"], "purposes": ["retrieve", "cite", "export"]},

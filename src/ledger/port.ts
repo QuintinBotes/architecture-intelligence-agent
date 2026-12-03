@@ -3,6 +3,7 @@
 // (PostgreSQL with row-level security). Callers pass the tenant from a verified principal only.
 import type { Ingest } from '../ingest.ts';
 import type { Claim, Corpus } from '../model.ts';
+import type { AuditEvent } from '../policy/audit.ts';
 import { hid, PublicError } from '../util.ts';
 
 export interface WriteStats { inserted: number; skipped: number }
@@ -27,6 +28,9 @@ export interface Ledger {
   lineage(tenant: string, outputId: string): Promise<Lineage>;
   /** Security deletion marker (feature 004 builds the full purge on this). */
   markPurged(tenant: string, revisionId: string, at: string): Promise<void>;
+  /** Append-only audit trail (feature 005); events hold handles, never private text. */
+  appendAudit(tenant: string, events: AuditEvent[]): Promise<void>;
+  audit(tenant: string): Promise<AuditEvent[]>;
   close(): Promise<void>;
 }
 
