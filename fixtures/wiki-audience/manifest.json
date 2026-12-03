@@ -1,0 +1,17 @@
+{
+  "format": "archintel-wiki-export/2",
+  "instance": "wiki-b",
+  "exportedAt": "2026-12-01T00:00:00Z",
+  "complete": true,
+  "spaces": {
+    "ARC": {"audience": {"groups": ["arch"], "approvedBy": "admin-1@x.test", "approvedAt": "2026-11-30T00:00:00Z"}},
+    "OPS": {"audience": {"groups": ["ops"], "approvedBy": "admin-1@x.test", "approvedAt": "2026-11-30T00:00:00Z"}}
+  },
+  "pages": [
+    {"id": "201", "space": "ARC", "parent": "space-ARC", "versions": [
+      {"version": 1, "file": "pages/201/1.md", "authoredAt": "2026-11-01T09:00:00Z"},
+      {"version": 2, "file": "pages/201/2.md", "authoredAt": "2026-11-20T09:00:00Z"}]},
+    {"id": "202", "space": "OPS", "parent": "space-OPS", "versions": [
+      {"version": 1, "file": "pages/202/1.md", "authoredAt": "2026-11-21T09:00:00Z"}]}
+  ]
+}
