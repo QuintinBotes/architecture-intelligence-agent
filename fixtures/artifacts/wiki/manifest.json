@@ -1,0 +1,19 @@
+{
+  "format": "archintel-wiki-export/1",
+  "instance": "wiki-adr",
+  "exportedAt": "2026-12-01T00:00:00Z",
+  "complete": true,
+  "comment": "Synthetic ADR lifecycle cases (feature 009): accepted, superseded across records, proposed supersession that must not take effect, superseded-by, conflicting accepted pair, rejected, and a page version superseding an earlier accepted version.",
+  "pages": [
+    {"id": "10", "space": "ARCH", "parent": "space-ARCH", "versions": [{"version": 1, "file": "pages/10/1.md", "authoredAt": "2026-01-10T09:00:00Z"}]},
+    {"id": "11", "space": "ARCH", "parent": "space-ARCH", "versions": [{"version": 1, "file": "pages/11/1.md", "authoredAt": "2026-03-10T09:00:00Z"}]},
+    {"id": "12", "space": "ARCH", "parent": "space-ARCH", "versions": [{"version": 1, "file": "pages/12/1.md", "authoredAt": "2026-05-10T09:00:00Z"}]},
+    {"id": "13", "space": "ARCH", "parent": "space-ARCH", "versions": [{"version": 1, "file": "pages/13/1.md", "authoredAt": "2026-02-10T09:00:00Z"}]},
+    {"id": "14", "space": "ARCH", "parent": "space-ARCH", "versions": [{"version": 1, "file": "pages/14/1.md", "authoredAt": "2026-06-10T09:00:00Z"}]},
+    {"id": "15", "space": "ARCH", "parent": "space-ARCH", "versions": [{"version": 1, "file": "pages/15/1.md", "authoredAt": "2026-06-11T09:00:00Z"}]},
+    {"id": "16", "space": "ARCH", "parent": "space-ARCH", "versions": [{"version": 1, "file": "pages/16/1.md", "authoredAt": "2026-07-10T09:00:00Z"}]},
+    {"id": "17", "space": "ARCH", "parent": "space-ARCH", "versions": [
+      {"version": 1, "file": "pages/17/1.md", "authoredAt": "2026-08-10T09:00:00Z"},
+      {"version": 2, "file": "pages/17/2.md", "authoredAt": "2026-09-10T09:00:00Z"}]}
+  ]
+}

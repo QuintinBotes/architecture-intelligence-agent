@@ -26,7 +26,17 @@ export interface PmSnapshot {
   commit: string; storeFormat: string; exportSchema: string;
   adapters: { id: string; version: string }[]; files: Record<string, string>;
   symbols: PmSymbol[]; facts: PmFact[];
+  coverage: PmCoverage[]; // what Proofmesh says it did not read, or read only in part
 }
+/** reason is our class; detail is Proofmesh's own disposition detail or unresolved name, verbatim. */
+export interface PmCoverage { path: string; reason: string; detail: string }
+
+/** Reason class for a file Proofmesh did not index; unknown dispositions pass through by name. */
+export const coverageReason = (disposition: string, detail: string): string =>
+  detail.startsWith('max_file_bytes:') ? 'oversize'
+    : detail.startsWith('vendored:') ? 'vendored'
+      : disposition === 'failed' ? 'malformed'
+        : disposition === 'excluded_by_rule' ? 'excluded' : disposition;
 
 const pmEnv = (): Record<string, string> => ({
   // No tokens or user credentials reach the extractor.
@@ -124,8 +134,16 @@ export function readSnapshotExport(bytes: Buffer): PmSnapshot {
         adapter: r.adapter, adapterVersion: r.adapter_version,
       });
     }
+    const coverage: PmCoverage[] = [
+      ...(db.prepare("SELECT path, disposition, disposition_detail FROM file WHERE disposition <> 'indexed' ORDER BY path").all() as Record<string, string>[])
+        .map((r) => ({ path: r.path, reason: coverageReason(r.disposition, r.disposition_detail ?? ''), detail: r.disposition_detail ?? r.disposition })),
+      // IaC constructs Proofmesh saw but did not follow, e.g. a remote module source; never fetched.
+      ...(db.prepare(`SELECT site_path, type, detail FROM assertion WHERE resolution = 'unresolved' AND origin = 'configuration_adapter'
+          AND analysis_mode = 'no_execution' ORDER BY site_path, site_byte, type`).all() as Record<string, string>[])
+        .map((r) => ({ path: r.site_path, reason: r.type === 'depends_on' ? 'external-module' : 'unresolved-reference', detail: String(JSON.parse(r.detail ?? '{}').name ?? r.type) })),
+    ];
     return {
-      commit: manifest.commit, storeFormat: fmt, exportSchema: m[1],
+      commit: manifest.commit, storeFormat: fmt, exportSchema: m[1], coverage,
       adapters: (manifest.adapters ?? []).map((a: { id: string; version: string }) => ({ id: a.id, version: a.version })),
       files: manifest.files ?? {}, symbols: [...sym.values()], facts,
     };

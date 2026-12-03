@@ -1,0 +1,22 @@
+openapi: 3.0.3
+info:
+  title: Ledger.v1
+  version: "1"
+paths:
+  /v1/entries:
+    post:
+      operationId: addEntry
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "https://schemas.x.test/common.yaml#/components/schemas/Entry"
+      responses:
+        "201":
+          description: created
+  /v1/entries/{id}:
+    get:
+      operationId: getEntry
+      responses:
+        "200":
+          $ref: "./shared.yaml#/components/responses/Entry"
