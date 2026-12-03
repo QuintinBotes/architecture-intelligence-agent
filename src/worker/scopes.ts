@@ -1,13 +1,16 @@
 // One connector factory for `worker run` and `restore` (#55): a scope named in the --connectors file
 // syncs through its configured GitHub or Confluence connector; any other scope is a fixture scope.
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import type { AuthorityConfig } from '../authz.ts';
 import { ConfluenceConnector, oauthToken, type ConfluenceConfig } from '../connectors/confluence.ts';
 import { FixtureConnector } from '../connectors/fixture.ts';
-import { GithubApi, GithubConnector, type GithubRepo } from '../connectors/github.ts';
+import { GithubApi, GithubConnector, materialize, type GithubRepo } from '../connectors/github.ts';
 import type { Connector } from '../connectors/port.ts';
-import { loadJson, type Mappings, type Scenario } from '../ingest.ts';
-import { PublicError } from '../util.ts';
+import { baseVersions, ingest, loadJson, pageSnapshot, type Mappings, type Scenario } from '../ingest.ts';
+import { runRecord } from '../ledger/port.ts';
+import type { Corpus } from '../model.ts';
+import { hid, PublicError, sha256 } from '../util.ts';
 import { runJob, type WorkerOptions } from './worker.ts';
 
 /** Keyed by scope (the connector's instance). The token is read from the named environment variable, never the file. */
@@ -30,12 +33,47 @@ export function connectorFor(scope: string, fixture: string, work: string, confi
   throw new PublicError('CONFIG', `Unknown connector kind for scope ${scope}`);
 }
 
-/** Worker options for one scope; tenant, mappings and capture time come from the fixture directory. */
-export const scopeWorker = (fixture: string, ledger: WorkerOptions['ledger'], scope: string, work: string, o: { tombstoneLog?: string; connectors?: ConnectorConfig } = {}): WorkerOptions => ({
+/** Worker options for one scope; tenant, mappings and capture time (the scenario's asOf) come from the fixture directory unless given. */
+export const scopeWorker = (fixture: string, ledger: WorkerOptions['ledger'], scope: string, work: string,
+  o: { tombstoneLog?: string; connectors?: ConnectorConfig; tenant?: string; mappings?: string; scenario?: string } = {}): WorkerOptions => ({
   ledger, scope, connector: connectorFor(scope, fixture, work, o.connectors), tombstoneLog: o.tombstoneLog,
-  tenant: loadJson<AuthorityConfig>(join(fixture, 'authority.json')).tenant,
-  mappings: loadJson<Mappings>(join(fixture, 'mappings.json')), capturedAt: loadJson<Scenario>(join(fixture, 'scenario.json')).asOf,
+  tenant: o.tenant ?? loadJson<AuthorityConfig>(join(fixture, 'authority.json')).tenant,
+  mappings: loadJson<Mappings>(o.mappings ?? join(fixture, 'mappings.json')), capturedAt: loadJson<Scenario>(o.scenario ?? join(fixture, 'scenario.json')).asOf,
 });
+
+/**
+ * The run context review needs (#25) after a configured scope synced (#60). The scenario's GitHub baseline is
+ * materialized at the synced commit and ingested, so Proofmesh code facts come from exactly the fetched blobs;
+ * the scenario's Confluence target page version becomes the target snapshot. The context names its source by
+ * the configuration file's digest and each connector's version, never a token; whichever scope syncs last
+ * keeps the others' versions.
+ */
+export async function liveRunContext(o: WorkerOptions, config: ConnectorConfig, configFile: string, scenario: Scenario, work: string): Promise<void> {
+  const { ledger, tenant, scope } = o;
+  const prev = await ledger.run(tenant);
+  const versions = { ...prev?.versions, connectors: `${basename(configFile)} ${sha256(readFileSync(configFile))}`, [`connector:${scope}`]: o.connector.capabilities().version };
+  const c = config[scope];
+  const { baseline, target } = scenario;
+  if (c.kind === 'github' && scope === baseline.instance) {
+    if (!c.repos.some((r) => String(r.id) === baseline.repo)) throw new PublicError('CONFIG', `The scenario baseline repo must be the ID of a repository scope ${scope} selects`);
+    const path = join(work, 'baseline');
+    const m = await materialize(o.connector as GithubConnector, scope, Number(baseline.repo), path);
+    if (m.upstream !== baseline.ref) throw new PublicError('CONFIG', `The scenario baseline ref must be the commit scope ${scope} synced (${m.upstream})`);
+    const r = ingest({ git: [{ instance: scope, repo: baseline.repo, path, commits: [m.commit], as: m.upstream }], wikiExports: [], mappings: o.mappings, proofmeshDataDir: join(work, 'proofmesh'), capturedAt: o.capturedAt });
+    await ledger.write(tenant, r.corpus, runRecord({ ...r, versions: { ...versions, ...r.versions }, scenario, baselineCommit: m.upstream }));
+    return;
+  }
+  const corpus: Corpus = { items: [], revisions: [], spans: [], claims: [], entities: [], snapshots: [] };
+  if (scope === target.instance) {
+    // shortcut: Confluence pages carry no approval the connector reads, so the scenario's naming makes the target and its rows say approval "unknown"; read page status when one is supported.
+    const rev = (await ledger.corpus(tenant)).revisions.find((x) => x.id === hid('rev', scope, target.page, target.version));
+    if (rev) corpus.snapshots.push(pageSnapshot(scope, target.page, target.version, rev, 'target'));
+  }
+  await ledger.write(tenant, corpus, runRecord(prev ? { ...prev, corpus, scenario, versions } : {
+    corpus, scenario, baselineCommit: baseline.ref, versions: { ...baseVersions(o.mappings), ...versions },
+    limitations: ['Synced by the ingestion worker: no Proofmesh code facts were extracted'],
+  }));
+}
 
 /** Reconcile each scope; one that did not finish a complete listing is a failure, so restore keeps the copy fenced. */
 export async function reconcileScopes(scopes: string[], worker: (scope: string) => WorkerOptions): Promise<string[]> {
