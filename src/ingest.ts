@@ -124,6 +124,11 @@ export function ingest(input: IngestInput): IngestResult {
       const pm = extractCommit(src.path, commit, input.proofmeshDataDir, src.repo);
       versions.proofmesh = `store ${pm.storeFormat}, export ${pm.exportSchema}, adapters ${pm.adapters.map((a) => `${a.id}@${a.version}`).sort().join(' ')}`;
       importProofmesh(pm, revByPath);
+      for (const cv of pm.coverage) {
+        limitations.push(`${cv.path}@${commit.slice(0, 12)}: partial coverage (${cv.reason}: ${cv.detail})`);
+        const r = revByPath.get(cv.path);
+        if (r) r.rev.coverage = 'partial';
+      }
     }
   }
 
@@ -174,8 +179,11 @@ export function ingest(input: IngestInput): IngestResult {
       const evs = f.origin === 'contract_match' && f.target ? [...f.evidence, f.target.evidence] : f.evidence;
       const spans = evs.map((e) => spanFor(e, revByPath)).filter((s): s is Span => !!s);
       if (!spans.length) continue;
-      const kind = kindOf(f.origin, f.evidence[0].path);
+      // A manifest's workload is deployment intent whatever its file type; runtime evidence alone can say it runs.
+      const intent = f.source.kind === 'workload';
+      const kind = intent ? 'declared' : kindOf(f.origin, f.evidence[0].path);
       const lim: string[] = [];
+      if (intent) lim.push('Declared deployment intent from a manifest, not an observed deployment; environment not extracted (QuintinBotes/proofmesh#927)');
       if (kind === 'observed') lim.push('Static source evidence: production behavior unknown');
       if (f.resolution === 'ambiguous') lim.push(`Ambiguous target: ${f.candidates.length} candidates; requires review`);
       const object = f.target ? codeId(f.target) : f.resolution === 'ambiguous'
@@ -183,7 +191,7 @@ export function ingest(input: IngestInput): IngestResult {
       const cl = addClaim({
         kind, subject: codeId(f.source), predicate: f.type, object, state: 'current', env: 'source-only',
         validFrom: null, validTo: null, evidence: spans.map((s) => s.id).sort(), premises: [], limitations: lim,
-        attrs: Object.fromEntries(Object.entries({ ...f.detail, origin: f.origin, resolution: f.resolution }).map(([k, v]) => [k, String(v)])),
+        attrs: Object.fromEntries(Object.entries({ ...f.detail, origin: f.origin, resolution: f.resolution, ...(intent ? { intent: 'deployment' } : {}) }).map(([k, v]) => [k, String(v)])),
         createdBy: tool(f.adapter, f.adapterVersion),
       });
       if (f.type === 'dispatches_to' && f.detail.rule === 'http_client' && f.target) calls.push({ cl, endpoint: f.target.qualifiedName, from: f.source.path });
@@ -275,6 +283,32 @@ export function addWikiVersion(b: Builder, instance: string, v: WikiVersion, cap
   if (md.uninterpreted) {
     rev.coverage = 'partial';
   }
+  // md1 decision records: frontmatter status and supersession links are declared claims on the record.
+  const fm = md.frontmatter;
+  const ref = fm.id ?? `${instance}/${nativeId}`;
+  const fmClaim = (key: string, predicate: string, object: string) => {
+    const line = md.frontmatterLines[key];
+    if (!line) return; // key the line scan cannot place (e.g. quoted): no anchor, no claim
+    const span: Span = {
+      id: hid('span', rev.id, line), revisionId: rev.id, selector: { lines: [line, line] },
+      quoteDigest: sha256(lines[line - 1]), sourceLocator: `${rev.sourceLocator}#L${line}`,
+    };
+    if (!c.spans.some((s) => s.id === span.id)) c.spans.push(span);
+    addClaim({
+      kind: 'declared', subject: ent(`decision:${ref}`, 'decision', ref), predicate, object, state: 'current', env: 'unspecified',
+      validFrom: null, validTo: null, evidence: [span.id], premises: [], limitations: [], attrs: { approval: status }, createdBy: MD_PARSER,
+    });
+  };
+  const refs = (key: string) => (fm[key] ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  if (isDecision) {
+    if (fm.status) fmClaim('status', 'status', status);
+    for (const r of refs('supersedes')) fmClaim('supersedes', 'supersedes', ent(`decision:${r}`, 'decision', r));
+    for (const r of refs('superseded-by')) fmClaim('superseded-by', 'superseded_by', ent(`decision:${r}`, 'decision', r));
+    if (fm['supersedes-version']) fmClaim('supersedes-version', 'supersedes_version', fm['supersedes-version']);
+  }
+  // Only an accepted decision that does not declare itself superseded forms a target; supersession
+  // declared by another accepted record is applied in deriveTargetRules. Conflicting accepted records all stay.
+  if (isDecision && (status !== 'accepted' || refs('superseded-by').length)) return;
   c.snapshots.push({
     id: hid('snap', instance, nativeId, v.version), scope: `${instance}/${nativeId}`, state: isDecision ? 'target' : 'current',
     effectiveAt: v.authoredAt, revisionIds: [rev.id], label: `${instance} page ${nativeId} v${v.version}`,
@@ -306,6 +340,17 @@ export function deriveTargetRules(b: Builder) {
       createdBy: `${RULES_VERSION}/call`,
     });
   }
+  // md1/supersession: an accepted record's supersedes link removes the target snapshots of the record
+  // (or page version) it supersedes. A proposed record's link is kept as a claim and changes nothing.
+  // shortcut: only records in this builder are seen, so the worker applies it per batch; upgrade with ledger-wide rules.
+  const rev = new Map(c.revisions.map((r) => [r.id, r]));
+  const statusRevs = (subject: string) => c.claims.filter((k) => k.predicate === 'status' && k.subject === subject).flatMap((k) => rev.get(revOf(k)!) ?? []);
+  const gone = new Set<string>();
+  for (const k of c.claims.filter((x) => x.createdBy === MD_PARSER && x.attrs.approval === 'accepted')) {
+    if (k.predicate === 'supersedes') for (const r of statusRevs(k.object)) gone.add(r.id);
+    if (k.predicate === 'supersedes_version') for (const r of statusRevs(k.subject)) if (r.nativeRevision === k.object) gone.add(r.id);
+  }
+  for (let i = c.snapshots.length - 1; i >= 0; i--) if (c.snapshots[i].state === 'target' && c.snapshots[i].revisionIds.some((r) => gone.has(r))) c.snapshots.splice(i, 1);
 }
 
 export const loadJson = <T>(path: string): T => JSON.parse(readFileSync(path, 'utf8')) as T;
