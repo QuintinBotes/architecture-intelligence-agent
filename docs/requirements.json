@@ -45,6 +45,7 @@
     {
       "id": "R2", "title": "Explain what runs; observation vs declaration; runtime unknown",
       "evidence": [
+        { "file": "tests/ingest.http-host.test.ts" },
         { "file": "tests/m1.test.ts", "name": "absent runtime evidence" },
         { "file": "tests/workflows.test.ts", "name": "^ask " },
         { "file": "tests/artifacts.ingest.test.ts" }
@@ -65,9 +66,7 @@
       ],
       "blockers": [
         { "what": "Coverage reason for templated $ref (upstream Proofmesh)", "owner": "Proofmesh maintainer", "link": "https://github.com/QuintinBotes/proofmesh/issues/924" },
-        { "what": "Coverage reason for malformed $ref (upstream Proofmesh)", "owner": "Proofmesh maintainer", "link": "https://github.com/QuintinBotes/proofmesh/issues/925" },
-        { "what": "Coverage reason for remote $ref (upstream Proofmesh)", "owner": "Proofmesh maintainer", "link": "https://github.com/QuintinBotes/proofmesh/issues/926" },
-        { "what": "Source-backed catalog IDs (upstream Proofmesh)", "owner": "Proofmesh maintainer", "link": "https://github.com/QuintinBotes/proofmesh/issues/903" }
+        { "what": "Coverage reason for malformed $ref (upstream Proofmesh)", "owner": "Proofmesh maintainer", "link": "https://github.com/QuintinBotes/proofmesh/issues/925" }
       ]
     },
     {
@@ -78,7 +77,6 @@
         { "file": "tests/workflows.test.ts", "name": "^impact " }
       ],
       "blockers": [
-        { "what": "Catalog ownership facts (upstream Proofmesh)", "owner": "Proofmesh maintainer", "link": "https://github.com/QuintinBotes/proofmesh/issues/903" }
       ]
     },
     {
@@ -104,6 +102,9 @@
     {
       "id": "R7", "title": "Least privilege across all products", "permission": true,
       "evidence": [
+        { "file": "tests/purge.delete.test.ts" },
+        { "file": "tests/purge.revoke.test.ts" },
+        { "file": "tests/purge.noninterference.test.ts" },
         { "file": "tests/m1.test.ts", "name": "^authorization " },
         { "file": "tests/policy.token.test.ts" },
         { "file": "tests/policy.broker.test.ts" },
@@ -116,10 +117,7 @@
         { "file": "tests/eval.test.ts", "name": "confidentiality" }
       ],
       "blockers": [
-        { "what": "Real OIDC and live delegated source checks: M3 IAM approval", "owner": "IAM/security", "link": "https://github.com/QuintinBotes/architecture-intelligence-agent/blob/main/docs/implementation-plan.md" },
-        { "what": "ADR supersession runs before authorization", "owner": "maintainer", "link": "https://github.com/QuintinBotes/architecture-intelligence-agent/issues/50" },
-        { "what": "archintel query takes no signed token and writes no audit event", "owner": "maintainer", "link": "https://github.com/QuintinBotes/architecture-intelligence-agent/issues/39" },
-        { "what": "Revocation, deletion, lineage purge and backup fencing", "owner": "maintainer", "link": "https://github.com/QuintinBotes/architecture-intelligence-agent/issues/4" }
+        { "what": "Real OIDC and live delegated source checks: M3 IAM approval", "owner": "IAM/security", "link": "https://github.com/QuintinBotes/architecture-intelligence-agent/blob/main/docs/implementation-plan.md" }
       ]
     },
     {
@@ -130,6 +128,7 @@
     {
       "id": "R9", "title": "Bounded failure, operations and recoverability",
       "evidence": [
+        { "file": "tests/purge.restore.test.ts" },
         { "file": "tests/worker.faults.test.ts" },
         { "file": "tests/worker.retry.test.ts" },
         { "file": "tests/ops.metrics.test.ts" },
@@ -139,8 +138,8 @@
         { "file": "tests/release-report.test.ts" }
       ],
       "blockers": [
-        { "what": "Named service owner and escalation rota for a live pilot", "owner": "sponsor", "link": "https://github.com/QuintinBotes/architecture-intelligence-agent/issues/16" },
-        { "what": "Automatic tombstone replay on restore", "owner": "maintainer", "link": "https://github.com/QuintinBotes/architecture-intelligence-agent/issues/4" }
+        { "what": "Restore revalidation with the GitHub and Confluence connectors", "owner": "maintainer", "link": "https://github.com/QuintinBotes/architecture-intelligence-agent/issues/55" },
+        { "what": "Named service owner and escalation rota for a live pilot", "owner": "sponsor", "link": "https://github.com/QuintinBotes/architecture-intelligence-agent/issues/16" }
       ]
     },
     {
@@ -174,10 +173,7 @@
         { "file": "tests/synthesis.test.ts", "name": "redact|T11" }
       ],
       "blockers": [
-        { "what": "Signed data-flow review", "owner": "security, privacy, data owner", "link": "https://github.com/QuintinBotes/architecture-intelligence-agent/blob/main/docs/security-and-privacy.md" },
-        { "what": "Packet principal handle is an unkeyed hash", "owner": "maintainer", "link": "https://github.com/QuintinBotes/architecture-intelligence-agent/issues/27" },
-        { "what": "Token rejections before a tenant is known are not audited", "owner": "maintainer", "link": "https://github.com/QuintinBotes/architecture-intelligence-agent/issues/28" },
-        { "what": "Backup purge evidence (revocation and backup fencing)", "owner": "maintainer", "link": "https://github.com/QuintinBotes/architecture-intelligence-agent/issues/4" }
+        { "what": "Signed data-flow review", "owner": "security, privacy, data owner", "link": "https://github.com/QuintinBotes/architecture-intelligence-agent/blob/main/docs/security-and-privacy.md" }
       ]
     }
   ]
