@@ -88,15 +88,17 @@ test('CF-22 an edit stores every new version since the watermark; older versions
   assert.ok(srv.log.some((e) => e.url.startsWith('/wiki/api/v2/pages/2001/versions')));
 });
 
-test('CF-23 a move across allowlisted spaces is found by reconcile and hidden for a fresh permission decision (T03, T12)', async (t) => {
+test('CF-23 a move across allowlisted spaces is found by reconcile and decided afresh under the new space (T03, T12)', async (t) => {
   const { srv, wo, item, coverage } = await setup(t);
   await runWorker(wo);
+  const before = (await item('2003'))!.parents;
   srv.move('2003', '1002'); // a move does not create a version, so the incremental listing does not see it
   await runJob(wo, 'incremental');
-  assert.equal((await item('2003'))!.lifecycle, 'active');
+  assert.deepEqual((await item('2003'))!.parents, before);
   await runJob(wo, 'reconcile');
-  assert.equal((await item('2003'))!.lifecycle, 'hidden', 'never served under the old space');
-  assert.deepEqual(await coverage(), [['partial', 'moved-scope']]);
+  // The item's scope is now the new space (feature 004), so every decision is asked of it; the old space's ACLs are never reused.
+  assert.deepEqual([(await item('2003'))!.lifecycle, (await item('2003'))!.parents], ['active', ['space:1002']]);
+  assert.deepEqual(await coverage(), [['complete', null]]);
 });
 
 test('CF-21 a move out of the allowlist hides the page pending confirmation; a trashed page is deleted (T12)', async (t) => {

@@ -3,7 +3,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { addWikiVersion, builder, deriveTargetRules, fixturePath, loadJson, type Mappings } from '../src/ingest.ts';
-import { readWikiExport } from '../src/sources/wiki-export.ts';
+import { authorizedView, FixtureAuthority, supersede, type AuthorityConfig } from '../src/authz.ts';
+import type { Corpus } from '../src/model.ts';
+import { PolicyBroker } from '../src/policy/broker.ts';
+import { readWikiExport, type WikiVersion } from '../src/sources/wiki-export.ts';
+import { stableStringify } from '../src/util.ts';
 
 const load = (fixture: string) => {
   const b = builder(loadJson<Mappings>(fixturePath('checkout', 'mappings.json')));
@@ -11,6 +15,7 @@ const load = (fixture: string) => {
   for (const v of w.versions) addWikiVersion(b, w.instance, v, '2026-12-01T00:00:00Z');
   deriveTargetRules(b);
   const { c } = b;
+  supersede(c); // as authorizedView does for a requester who sees every page
   const targets = c.snapshots.filter((s) => s.state === 'target').map((s) => s.label).sort();
   const decl = (subject: string, predicate: string) => c.claims.filter((k) => k.subject === subject && k.predicate === predicate);
   return { c, targets, decl, entities: [...b.entities.values()] };
@@ -60,4 +65,27 @@ test('checkout ADR-7: the proposed v6 forms no target, the accepted v7 does and 
   assert.deepEqual(targets, ['wiki-a page 81 v7']);
   assert.deepEqual(decl('decision:wiki-a/81', 'status').map((k) => k.object).sort(), ['accepted', 'proposed']);
   assert.equal(decl('decision:wiki-a/81', 'supersedes_version')[0].object, '6');
+});
+
+// #50 (T13): supersession is applied inside the requester's authorized view, so an ADR the requester
+// cannot see, or one that was purged, changes nothing they see.
+test('a hidden or purged accepted ADR does not remove a target the requester can see (#50)', () => {
+  const authority = new FixtureAuthority(loadJson<AuthorityConfig>(fixturePath('checkout', 'authority.json')));
+  const corpus = (withAdr: boolean) => {
+    const b = builder(loadJson<Mappings>(fixturePath('checkout', 'mappings.json')));
+    const w = readWikiExport(fixturePath('checkout', 'wiki'));
+    const adr: WikiVersion = { pageId: '900', parent: 'space-SRE', version: 1, authoredAt: '2026-12-02T00:00:00Z', isCurrent: true, bytes: Buffer.from(
+      '---\ntitle: ADR-90 Settlement by queue\nstatus: accepted\nsupersedes: wiki-a/81\n---\n# ADR-90 Settlement by queue\n\n## Decision\n\nCheckout publishes SettlementRequested.\n') };
+    for (const v of withAdr ? [...w.versions, adr] : w.versions) addWikiVersion(b, w.instance, v, '2026-12-01T00:00:00Z');
+    deriveTargetRules(b);
+    return b.c;
+  };
+  const view = (c: Corpus, who: string) => authorizedView(c, authority.principal(who), new PolicyBroker(authority), ['retrieve']);
+  const targets = (v: Corpus) => v.snapshots.filter((s) => s.state === 'target').map((s) => s.label).sort();
+  const [present, absent] = [corpus(true), corpus(false)];
+  assert.equal(stableStringify(view(present, 'reviewer')), stableStringify(view(absent, 'reviewer')), 'hidden ADR present vs absent: identical view');
+  assert.deepEqual(targets(view(present, 'reviewer')), ['wiki-a page 81 v7']);
+  assert.deepEqual(targets(view(present, 'sre')), ['wiki-a page 900 v1'], 'a requester who can see the ADR sees the supersession');
+  for (const i of present.items) if (i.nativeId === '900') i.lifecycle = 'deleted';
+  assert.equal(stableStringify(view(present, 'sre')), stableStringify(view(absent, 'sre')), 'purged ADR present vs absent: identical view');
 });

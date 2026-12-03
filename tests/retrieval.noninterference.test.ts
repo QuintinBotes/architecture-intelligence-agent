@@ -12,6 +12,7 @@ import { impactPaths } from '../src/retrieval/edges.ts';
 import { queryEvidence, tokenize, type EvidenceRequest } from '../src/retrieval/lexical.ts';
 import { stableStringify } from '../src/util.ts';
 import { PolicyBroker } from '../src/policy/broker.ts';
+import { AUDIENCE, ISSUER, mint } from '../fixtures/checkout/idp/idp.ts';
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'archintel-test-'));
 const { questions } = loadJson<{ questions: { id: string; query: string }[] }>(fixturePath('checkout', 'questions.json'));
@@ -66,8 +67,8 @@ describe('queryEvidence results (T005)', () => {
   });
 
   test('restricted evidence is found only by a principal who may see it', () => {
-    assert.ok(ask(run, 'sre', { query: 'ledger-reconciler team-finance' }).hits.some((h) => h.locator.startsWith('resolver:wiki-a/99/')));
-    const r = ask(run, 'reviewer', { query: 'ledger-reconciler team-finance' });
+    assert.ok(ask(run, 'sre', { query: 'ledger-reconciler finance' }).hits.some((h) => h.locator.startsWith('resolver:wiki-a/99/')));
+    const r = ask(run, 'reviewer', { query: 'ledger-reconciler finance' });
     assert.deepEqual([r.hits, r.matched, r.truncated], [[], 0, false]);
   });
 
@@ -135,5 +136,11 @@ describe('archintel query', () => {
     const expected = queryEvidence(view(run, 'reviewer'), { concern: 'settlement interaction' }, { asOf: run.ingest.scenario.asOf });
     assert.equal(out, stableStringify(expected));
     assert.ok(expected.hits.length > 0);
+    // #39: the same answer for the reviewer's signed token, still with network and child processes denied.
+    writeFileSync(join(dir, 'token.jwt'), mint({ iss: ISSUER, aud: AUDIENCE, sub: 'sub-0001', exp: Math.floor(Date.now() / 1000) + 300 }));
+    const signed = execFileSync(process.execPath, ['--permission', `--allow-fs-read=*`, `--allow-fs-write=${dir}`,
+      join(import.meta.dirname, '..', 'src', 'cli.ts'), 'query', '--ledger', ledger, '--authority', fixturePath('checkout', 'authority.json'),
+      '--token', join(dir, 'token.jwt'), '--jwks', fixturePath('checkout', 'idp', 'jwks.json'), '--concern', 'settlement interaction'], { stdio: ['ignore', 'pipe', 'pipe'] }).toString();
+    assert.equal(signed, out);
   });
 });

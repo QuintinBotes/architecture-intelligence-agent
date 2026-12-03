@@ -7,8 +7,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
-import type { Scenario } from '../src/ingest.ts';
+import { authorizedView, FixtureAuthority, type AuthorityConfig } from '../src/authz.ts';
+import { fixturePath, loadJson, type Scenario } from '../src/ingest.ts';
 import { loadIngest } from '../src/ledger/port.ts';
+import { PolicyBroker } from '../src/policy/broker.ts';
 import { runJob, runWorker } from '../src/worker/worker.ts';
 import { page, setup, T } from './worker-helpers.ts';
 
@@ -32,7 +34,9 @@ test('an accepted ADR in a later worker batch removes the target it supersedes (
   await runWorker(o);
   await L.write(T, { items: [], revisions: [], spans: [], claims: [], entities: [], snapshots: [] },
     { id: 'run_t', scenario: {} as Scenario, versions: {}, limitations: [], baselineCommit: 'none' });
-  const targets = async () => (await loadIngest(L, T)).corpus.snapshots.filter((s) => s.state === 'target').map((s) => s.label).sort();
+  const authority = new FixtureAuthority(loadJson<AuthorityConfig>(fixturePath('checkout', 'authority.json')));
+  const view = async () => authorizedView((await loadIngest(L, T)).corpus, authority.principal('reviewer'), new PolicyBroker(authority), ['retrieve']);
+  const targets = async () => (await view()).snapshots.filter((s) => s.state === 'target').map((s) => s.label).sort();
   assert.deepEqual(await targets(), ['wiki-a page 81 v7']);
   const at = '2026-12-02T00:00:00Z';
   fx.add('wiki-a', { op: 'upsert', at, ref: page('120', 1, at) }, () => Buffer.from(

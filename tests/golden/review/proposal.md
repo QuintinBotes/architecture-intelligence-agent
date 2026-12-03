@@ -3,7 +3,7 @@
 > Status: **Draft for human review.** Generated from authorized evidence by deterministic templates; it decides nothing.
 
 - As of: 2026-12-03T00:00:00Z
-- Requester: 96d50e0270ff (pseudonymous), policy epoch 1
+- Requester: not recorded, policy epoch 1
 - Baseline: Source baseline at commit B
 - Target: Approved ADR-7 target
 
@@ -16,7 +16,6 @@ Legend: observed = seen in a source revision; declared = stated in a document or
 | checkout → settlement | changed | synchronous HTTP call inferred from source; production use unknown. [E3][E4] | asynchronous event via SettlementRequested per approved target. [E2][E5] | Candidate change in interaction, not proven noncompliance: source shows a synchronous HTTP call, the approved target specifies asynchronous event. Target date 2027-Q1 not yet due. Next: Ask the release owner to map the deployed artifact to a commit and supply an approved runtime sample for this path. |
 | Settlement.v1 route POST v1/settle | unresolved-omission | Declared in the Settlement.v1 contract at the baseline revision. [E1] | Not mentioned; no retirement decision. [no evidence] | Unresolved omission. Do not recommend removal until compatibility and observed consumers are checked. Next: Check consumers of this route with an approved runtime sample and the API owner. |
 | checkout ownership | open-question | Unknown in visible evidence. [no evidence] | No owner specified in the target. [no evidence] | Open question: no owner in visible evidence does not mean the component is unowned. Next: Ask the platform reviewer to name the owner; no team is invented. |
-| settlement ownership | open-question | Unknown in visible evidence. [no evidence] | No owner specified in the target. [no evidence] | Open question: no owner in visible evidence does not mean the component is unowned. Next: Ask the platform reviewer to name the owner; no team is invented. |
 
 ## Impact: who may be affected if the subject changes
 
