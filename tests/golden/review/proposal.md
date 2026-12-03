@@ -13,15 +13,15 @@ Legend: observed = seen in a source revision; declared = stated in a document or
 
 | Row | Class | Baseline | Target | Verdict and next action |
 |---|---|---|---|---|
-| checkout → settlement | changed | synchronous HTTP call inferred from source; production use unknown. [E3][E4] | asynchronous event via SettlementRequested per approved target. [E2][E5] | Candidate change in interaction, not proven noncompliance: source shows a synchronous HTTP call, the approved target specifies asynchronous event. Target date 2027-Q1 not yet due. Next: Ask the release owner to map the deployed artifact to a commit and supply an approved runtime sample for this path. |
-| Settlement.v1 route POST v1/settle | unresolved-omission | Declared in the Settlement.v1 contract at the baseline revision. [E1] | Not mentioned; no retirement decision. [no evidence] | Unresolved omission. Do not recommend removal until compatibility and observed consumers are checked. Next: Check consumers of this route with an approved runtime sample and the API owner. |
+| checkout → settlement | changed | synchronous HTTP call inferred from source; production use unknown. [E3][E5] | asynchronous event via SettlementRequested per approved target. [E1][E4] | Candidate change in interaction, not proven noncompliance: source shows a synchronous HTTP call, the approved target specifies asynchronous event. Target date 2027-Q1 not yet due. Next: Ask the release owner to map the deployed artifact to a commit and supply an approved runtime sample for this path. |
+| Settlement.v1 route POST v1/settle | unresolved-omission | Declared in the Settlement.v1 contract at the baseline revision. [E2] | Not mentioned; no retirement decision. [no evidence] | Unresolved omission. Do not recommend removal until compatibility and observed consumers are checked. Next: Check consumers of this route with an approved runtime sample and the API owner. |
 | checkout ownership | open-question | Unknown in visible evidence. [no evidence] | No owner specified in the target. [no evidence] | Open question: no owner in visible evidence does not mean the component is unowned. Next: Ask the platform reviewer to name the owner; no team is invented. |
 
 ## Impact: who may be affected if the subject changes
 
 Subject: Settlement.v1.
 
-- checkout → Settlement.v1 (owner of checkout: unknown in visible evidence) [E1][E4]
+- checkout → Settlement.v1 (owner of checkout: unknown in visible evidence) [E2][E3]
 
 - Coverage is limited to evidence visible to the requester, within 2 hops.
 - Static and declared evidence; runtime consumers are not observed.
@@ -89,8 +89,8 @@ checkout records the event with its state change and publishes it; settlement co
 
 ## Evidence
 
-- [E1] git-a shop:settlement/openapi.yaml @ fc595af33cf4c8876cb6c5ad7a69d5c4773b29f8 lines 7-12, quote sha256:d1dfee46cf853e5972a840e09d087a4934c7d2e2f6a5a083cc6f8c695073adfd
-- [E2] wiki-a 81 @ 7 lines 15-15 section "Decision", quote sha256:563f9a7d76836c3244924446bdab39ab1b7fc30cb7187e3ded3bbcaa0585877c
-- [E3] git-a shop:settlement/app.py @ fc595af33cf4c8876cb6c5ad7a69d5c4773b29f8 lines 8-10, quote sha256:69961074b6f44b844f8928900dc978d84e1a7d037f69e50763375de959af4b6a
-- [E4] git-a shop:checkout/pay.py @ fc595af33cf4c8876cb6c5ad7a69d5c4773b29f8 lines 10-14, quote sha256:aac641a8fda0c49c76a99b9073b4131e43b89949168b831eefa5a212c185a01b
-- [E5] wiki-a 81 @ 7 lines 16-16 section "Decision", quote sha256:d8f0c7ac7799290292f55ed8945280138dcdebac1e562e461494b38f0c5f8fa8
+- [E1] wiki-a 81 @ 7 lines 15-15 section "Decision", quote sha256:563f9a7d76836c3244924446bdab39ab1b7fc30cb7187e3ded3bbcaa0585877c
+- [E2] git-a shop:settlement/openapi.yaml @ f777fbbdb65f9df74ecb52ba9b6c5a4b2fe324ef lines 7-12, quote sha256:d1dfee46cf853e5972a840e09d087a4934c7d2e2f6a5a083cc6f8c695073adfd
+- [E3] git-a shop:checkout/pay.py @ f777fbbdb65f9df74ecb52ba9b6c5a4b2fe324ef lines 10-14, quote sha256:aac641a8fda0c49c76a99b9073b4131e43b89949168b831eefa5a212c185a01b
+- [E4] wiki-a 81 @ 7 lines 16-16 section "Decision", quote sha256:d8f0c7ac7799290292f55ed8945280138dcdebac1e562e461494b38f0c5f8fa8
+- [E5] git-a shop:settlement/app.py @ f777fbbdb65f9df74ecb52ba9b6c5a4b2fe324ef lines 8-10, quote sha256:69961074b6f44b844f8928900dc978d84e1a7d037f69e50763375de959af4b6a
