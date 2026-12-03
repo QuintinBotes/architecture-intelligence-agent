@@ -14,6 +14,7 @@ npm ci
 export ARCHINTEL_PROOFMESH=$PWD/.tools/proofmesh/packages/proofmesh/bin/proofmesh.mjs
 npm run demo                              # writes build/review/
 npm test                                  # M1 acceptance + Proofmesh contract tests
+node src/cli.ts eval run --corpus eval/corpus/v1 --split dev --out build/eval-report   # release gates on the gold corpus
 ```
 
 `npm run demo` builds a deterministic synthetic Git repository and wiki export from `fixtures/checkout`, extracts facts with Proofmesh (no execution of analyzed code), and writes, for principal `reviewer`:
@@ -30,6 +31,20 @@ Try `--principal sre` (sees a restricted note) or `--principal guest` (no export
 
 Split worker and query steps: `node src/cli.ts ingest-fixture --ledger l.json`, then `node src/cli.ts review --ledger l.json --authority fixtures/checkout/authority.json --principal reviewer --out out/`, or search authorized evidence with `node src/cli.ts query --ledger l.json --authority fixtures/checkout/authority.json --principal reviewer --concern "settlement interaction"` (query steps spawn nothing; the review step spawns nothing and runs under Node's network-denied permission model in tests).
 The query step also accepts a signed token instead of a fixture principal name: `--token <file> --jwks fixtures/checkout/idp/jwks.json` (synthetic test-only IdP, see `fixtures/checkout/idp/README.md`).
+
+## Interfaces
+
+The CLI, a local HTTP API and a read-only MCP server all call one typed service (`src/service.ts`) with five gated operations: `queryEvidence`, `impactPaths`, `compareSnapshots`, `draftPacket` and `resolveCitation`. Each takes a bearer token, which the service verifies before it reads input or opens the ledger; the principal and tenant come from that token, and a request naming a `principal` or `tenant` is refused. Every answer carries `schemaVersion`, `requestId`, `asOf`, `coverage` and `partial`.
+
+```sh
+TOKEN=$(node fixtures/checkout/idp/idp.ts sub-0001)        # TEST-ONLY synthetic IdP
+node src/cli.ts serve --ledger l --authority fixtures/checkout/authority.json --jwks fixtures/checkout/idp/jwks.json --port 7410
+curl -s -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' -d '{"concern":"settlement"}' http://127.0.0.1:7410/v1/queryEvidence
+echo "$TOKEN" > token.jwt
+node src/cli.ts mcp --ledger l --authority fixtures/checkout/authority.json --jwks fixtures/checkout/idp/jwks.json --token-file token.jwt
+```
+
+HTTP binds 127.0.0.1 only, takes JSON bodies up to 64 KiB, answers within 10 s (else `503` with `Retry-After`), sends no CORS headers, and gives one generic error shape; a hidden and a nonexistent item get the same answer. The MCP server speaks JSON-RPC 2.0 over stdio (`initialize`, `tools/list`, `tools/call`), with one read-only tool per operation; its principal is the token given at start, re-verified on every call. Operator functions (`migrate`, `ingest-fixture`, sync) have no route or tool. The Claude Code plugin in [`integrations/claude-code/`](integrations/claude-code/README.md) only starts `archintel mcp`.
 
 ## Dogfooding
 
@@ -49,6 +64,25 @@ node src/cli.ts review --ledger postgres://app@db/archintel --authority fixtures
 ```
 
 Revisions, spans and claims are immutable, and writes are idempotent. Every claim records its lineage. Set `ARCHINTEL_PG_URL` to a scratch database's superuser URL to run the server-mode tests locally; CI always runs them.
+
+## Ingestion worker
+
+The worker syncs one source scope through the connector port (`src/connectors/port.ts`) into the ledger. M2 runs it against the fixture connector (the synthetic Git repository and wiki export as a change feed); live connectors are features 007 and 008.
+
+```sh
+node src/cli.ts worker run --ledger build/ledger --scope git-a                     # backfill, then an incremental pass
+node src/cli.ts worker run --ledger build/ledger --scope wiki-a --phase reconcile  # full scoped scan
+```
+
+- Each page commits its rows, lineage, item heads, job state and cursor in one ledger transaction. If the worker is killed it resumes from the stored cursor, and replaying a page changes nothing.
+- A head only moves forward: an older revision arriving late is stored as history and never replaces a newer one.
+- Transient errors (429, timeout) are retried at most 5 times. Retries use exponential backoff with seeded jitter, honor Retry-After and stop at the job deadline. An item that still fails is quarantined on its own (handle and error class only), and coverage is published as `partial` with the reason.
+- A 403 is never retried. The item is hidden, not marked deleted. Revocations and deletes in a page are committed before any content in that page is read.
+- An expired cursor restarts from the last durable watermark (less a 2-minute overlap).
+- Reconciliation hides items missing from a **complete** scan pending confirmation. A partial or truncated scan never hides or deletes anything. Only an authoritative delete marks an item deleted.
+- A wiki rename keeps the page's identity. A Git rename becomes a `proposed` link for review. A page that moves to another scope is hidden until a fresh permission decision, because its stored parent is immutable.
+
+Worker state lives in the ledger tables `job`, `quarantine` and `coverage`.
 
 ## Deploy
 

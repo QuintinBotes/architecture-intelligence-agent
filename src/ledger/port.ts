@@ -2,9 +2,10 @@
 // run the same logical schema: LocalLedger (node:sqlite, one file per tenant) and PgLedger
 // (PostgreSQL with row-level security). Callers pass the tenant from a verified principal only.
 import type { Ingest } from '../ingest.ts';
-import type { Claim, Corpus } from '../model.ts';
+import type { Claim, Corpus, SourceItem } from '../model.ts';
 import type { AuditEvent } from '../policy/audit.ts';
 import { hid, PublicError } from '../util.ts';
+import { col, type Table } from './schema.ts';
 
 export interface WriteStats { inserted: number; skipped: number }
 export interface Derivation { inputId: string; outputId: string; transformVersion: string; runId: string }
@@ -19,9 +20,19 @@ export interface RunRecord {
   baselineCommit: string;
 }
 
+/** Item head move. A revision moves the head only forward in source order (authoredAt); without one, only lifecycle changes. */
+export interface Head { itemId: string; currentRevision?: string; lifecycle: SourceItem['lifecycle'] }
+export type StateTable = 'job' | 'quarantine' | 'coverage';
+/** What a worker page commits besides its rows: the lineage run id, head moves and worker state upserts. */
+export interface PageCommit { runId: string; heads: Head[]; state: { table: StateTable; rec: Record<string, unknown> }[] }
+
 export interface Ledger {
   /** Idempotent: records already present (same identity) are skipped, never changed. */
   write(tenant: string, corpus: Corpus, run: RunRecord): Promise<WriteStats>;
+  /** One transaction: rows (idempotent) and lineage, then head moves, then worker state upserts. All or nothing. */
+  commit(tenant: string, corpus: Corpus, page: PageCommit): Promise<WriteStats>;
+  /** Worker state rows in first-written order. */
+  state(tenant: string, table: StateTable): Promise<Record<string, unknown>[]>;
   /** The tenant's records in first-written order; purged revisions and their spans excluded. */
   corpus(tenant: string): Promise<Corpus>;
   run(tenant: string, runId?: string): Promise<RunRecord | null>;
@@ -60,6 +71,18 @@ export function derivations(c: Corpus, runId: string): Derivation[] {
   for (const k of c.claims as Claim[]) for (const i of [...k.evidence, ...k.premises]) out.push({ inputId: i, outputId: k.id, transformVersion: k.createdBy, runId });
   for (const s of c.snapshots) for (const r of s.revisionIds) out.push({ inputId: r, outputId: s.id, transformVersion: 'snapshot', runId });
   return out;
+}
+
+/** A stale (older) revision never replaces a newer head. Params: tenant, item, lifecycle, revision or null. */
+export const HEAD_SQL = `UPDATE item SET lifecycle = $3, current_revision = COALESCE(CAST($4 AS TEXT), current_revision)
+  WHERE tenant = $1 AND id = $2 AND (CAST($4 AS TEXT) IS NULL OR current_revision IS NULL OR current_revision = $4
+    OR (SELECT authored_at FROM revision r WHERE r.tenant = $1 AND r.id = $4) > (SELECT authored_at FROM revision r WHERE r.tenant = $1 AND r.id = item.current_revision))`;
+
+/** Insert a worker state row or update only its mutable fields. Params: tenant, then the table's fields. */
+export function upsertSql(t: Table): string {
+  const cols = ['tenant', ...t.fields].map(col);
+  return `INSERT INTO ${t.name} (${cols.join(', ')}) VALUES (${cols.map((_, i) => `$${i + 1}`).join(', ')})
+    ON CONFLICT (${['tenant', ...t.key].map(col).join(', ')}) DO UPDATE SET ${t.mutable.map((f) => `${col(f)} = excluded.${col(f)}`).join(', ')}`;
 }
 
 /** Rebuild an `Ingest` from the ledger for a tenant taken from a verified principal. */

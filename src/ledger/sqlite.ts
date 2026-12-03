@@ -6,8 +6,11 @@ import { DatabaseSync } from 'node:sqlite';
 import type { Corpus } from '../model.ts';
 import type { AuditEvent } from '../policy/audit.ts';
 import { PublicError } from '../util.ts';
-import { checkTenant, derivations, validateCorpus, type Ledger, type Lineage, type RunRecord, type WriteStats } from './port.ts';
+import { checkTenant, derivations, HEAD_SQL, upsertSql, validateCorpus, type Ledger, type Lineage, type PageCommit, type RunRecord, type StateTable, type WriteStats } from './port.ts';
 import { col, fromRow, SCHEMA_VERSION, TABLES, table, toRow, type Table } from './schema.ts';
+
+/** `$n` placeholders (PostgreSQL) as SQLite's numbered `?n`. */
+const positional = (sql: string) => sql.replace(/\$(\d+)/g, '?$1');
 
 export function sqliteDDL(t: Table): string[] {
   const cols = ['tenant TEXT NOT NULL', ...t.fields.map((f) => `${col(f)} ${t.bool?.includes(f) ? 'INTEGER NOT NULL DEFAULT 0' : 'TEXT'}`)];
@@ -50,6 +53,22 @@ export class LocalLedger implements Ledger {
   }
 
   async write(tenant: string, c: Corpus, run: RunRecord): Promise<WriteStats> {
+    return this.#write(tenant, c, run.id, (put) => put(table('run'), run as never));
+  }
+
+  async commit(tenant: string, c: Corpus, page: PageCommit): Promise<WriteStats> {
+    return this.#write(tenant, c, page.runId, (_, db) => {
+      for (const h of page.heads) db.prepare(positional(HEAD_SQL)).run(tenant, h.itemId, h.lifecycle, h.currentRevision ?? null);
+      for (const s of page.state) db.prepare(positional(upsertSql(table(s.table)))).run(tenant, ...(toRow(table(s.table), s.rec) as never[]));
+    });
+  }
+
+  async state(tenant: string, name: StateTable): Promise<Record<string, unknown>[]> {
+    const t = table(name);
+    return (this.db(tenant).prepare(`SELECT * FROM ${t.name} WHERE tenant = ? ORDER BY rowid`).all(tenant) as Record<string, unknown>[]).map((r) => fromRow(t, r));
+  }
+
+  #write(tenant: string, c: Corpus, runId: string, then: (put: (t: Table, rec: Record<string, unknown>) => void, db: DatabaseSync) => void): WriteStats {
     const db = this.db(tenant);
     const ids = (name: string) => new Set((db.prepare(`SELECT id FROM ${name} WHERE tenant = ?`).all(tenant) as { id: string }[]).map((r) => r.id));
     validateCorpus(c, { spans: ids('span'), claims: ids('claim') });
@@ -63,8 +82,8 @@ export class LocalLedger implements Ledger {
     db.exec('BEGIN');
     try {
       for (const t of TABLES) if (t.corpusKey) for (const rec of c[t.corpusKey]) put(t, rec as never);
-      for (const d of derivations(c, run.id)) put(table('derivation'), d as never);
-      put(table('run'), run as never);
+      for (const d of derivations(c, runId)) put(table('derivation'), d as never);
+      then(put, db);
       db.exec('COMMIT');
     } catch (e) { db.exec('ROLLBACK'); throw e; }
     return stats;

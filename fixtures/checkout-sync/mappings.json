@@ -1,0 +1,16 @@
+{
+  "comment": "Reviewer-approved entity mappings (R3). Source-backed catalog IDs replace path rules when Proofmesh emits catalog facts (QuintinBotes/proofmesh#903).",
+  "approvedBy": "architect-1",
+  "approvedAt": "2026-11-25",
+  "components": [
+    {"id": "component:checkout", "name": "checkout", "aliases": ["checkout", "Checkout"], "paths": ["checkout/"]},
+    {"id": "component:settlement", "name": "settlement", "aliases": ["settlement", "Settlement"], "paths": ["settlement/"]},
+    {"id": "component:ledger-reconciler", "name": "ledger-reconciler", "aliases": ["Ledger-reconciler", "ledger-reconciler"], "paths": []}
+  ],
+  "apis": [
+    {"id": "api:settlement-v1", "name": "Settlement.v1", "aliases": ["Settlement.v1"], "openapi": "settlement/openapi.yaml", "provider": "component:settlement"}
+  ],
+  "events": [
+    {"id": "event:SettlementRequested", "name": "SettlementRequested", "aliases": ["SettlementRequested"]}
+  ]
+}

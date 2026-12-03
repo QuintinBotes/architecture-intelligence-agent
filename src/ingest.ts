@@ -6,7 +6,8 @@ import { dateStart, extractMarkdown, MD_PARSER } from './extract/adr.ts';
 import { extractCommit, type PmEvidence, type PmSnapshot } from './extract/proofmesh.ts';
 import type { Claim, ClaimKind, Corpus, Entity, Revision, Snapshot, SourceItem, Span } from './model.ts';
 import { commitInfo, listTree, readBlob, resolveCommit } from './sources/git.ts';
-import { readWikiExport } from './sources/wiki-export.ts';
+import { AUDIENCE_PARENT } from './authz.ts';
+import { readWikiExport, type WikiVersion } from './sources/wiki-export.ts';
 import { canonicalText, hid, sha256 } from './util.ts';
 
 export const RULES_VERSION = 'rules1';
@@ -43,10 +44,10 @@ const DECLARATIVE = new Set(['.yaml', '.yml', '.json', '.tf', '.toml']);
 const mediaType = (p: string) =>
   ({ '.py': 'text/x-python', '.md': 'text/markdown', '.yaml': 'application/yaml', '.yml': 'application/yaml', '.json': 'application/json' } as Record<string, string>)[extname(p)] ?? 'text/plain';
 
-export function ingest(input: IngestInput): IngestResult {
+/** Corpus under construction, with entity and claim dedupe and reviewed alias resolution (R3). */
+export type Builder = ReturnType<typeof builder>;
+export function builder(m: Mappings) {
   const c: Corpus = { items: [], revisions: [], spans: [], claims: [], entities: [], snapshots: [] };
-  const limitations: string[] = [];
-  const versions: Record<string, string> = { rules: RULES_VERSION, markdown: MD_PARSER, mappings: `${input.mappings.approvedBy}@${input.mappings.approvedAt}` };
   const entities = new Map<string, Entity>();
   const ent = (id: string, type: string, name: string) => {
     if (!entities.has(id)) entities.set(id, { id, type, name });
@@ -60,17 +61,41 @@ export function ingest(input: IngestInput): IngestResult {
     return full;
   };
 
-  // ---- Reviewed mappings: aliases and path ownership, scoped to this tenant (R3) ----
-  const m = input.mappings;
-  const alias = new Map<string, string>();
-  for (const x of [...m.components, ...m.apis, ...m.events]) for (const a of [x.name, ...x.aliases]) alias.set(a.toLowerCase(), x.id);
+  // ---- Reviewed mappings: aliases, scoped to this tenant (R3) ----
+  const alias = new Map<string, Set<string>>();
+  for (const x of [...m.components, ...m.apis, ...m.events]) for (const a of [x.name, ...x.aliases]) alias.set(a.toLowerCase(), (alias.get(a.toLowerCase()) ?? new Set()).add(x.id));
   const typeOf = (id: string) => id.split(':')[0];
   const resolveName = (name: string): string => {
-    const id = alias.get(name.toLowerCase());
+    const ids = [...(alias.get(name.toLowerCase()) ?? [])].sort();
+    // A name two reviewed mappings claim is given to neither; it names its candidates and needs review.
+    if (ids.length > 1) return ent(`ambiguous:${ids.join('|')}`, 'ambiguous', name);
+    const id = ids[0];
     if (id) return ent(id, typeOf(id), [...m.components, ...m.apis, ...m.events].find((x) => x.id === id)!.name);
     // Unknown names stay unresolved rather than merged with a similar entity.
     return ent(`unresolved:${name}`, 'unresolved', name);
   };
+  return { c, entities, ent, addClaim, resolveName };
+}
+
+/** A Git path is an item; its identity is revision-local (renames are reviewed links, not identity). */
+export const fileItem = (instance: string, repo: string, path: string): SourceItem =>
+  ({ id: hid('item', instance, `${repo}:${path}`), instance, nativeId: `${repo}:${path}`, kind: 'file', parents: [`repo:${repo}`], lifecycle: 'active', currentRevision: null });
+export const fileRevision = (item: SourceItem, commit: string, authoredAt: string, bytes: Uint8Array, capturedAt: string): Revision => {
+  const [repo, path] = [item.nativeId.slice(0, item.nativeId.indexOf(':')), item.nativeId.slice(item.nativeId.indexOf(':') + 1)];
+  return {
+    id: hid('rev', item.instance, item.nativeId, commit), itemId: item.id, nativeRevision: commit,
+    capturedAt, authoredAt, mediaType: mediaType(path),
+    bodyDigest: sha256(bytes), parserVersion: 'git-blob1', classification: 'internal',
+    sourceLocator: `resolver:${item.instance}/${repo}/${commit}/${path}`, coverage: 'supported', title: path,
+  };
+};
+
+export function ingest(input: IngestInput): IngestResult {
+  const b = builder(input.mappings);
+  const { c, ent, addClaim } = b;
+  const limitations: string[] = [];
+  const versions: Record<string, string> = { rules: RULES_VERSION, markdown: MD_PARSER, mappings: `${input.mappings.approvedBy}@${input.mappings.approvedAt}` };
+  const m = input.mappings;
   const componentOfPath = (p: string) => m.components.find((x) => x.paths.some((pre) => p.startsWith(pre)));
 
   // ---- Git sources: inert blob reads at pinned commits; Proofmesh for code facts ----
@@ -84,18 +109,13 @@ export function ingest(input: IngestInput): IngestResult {
         const nativeId = `${src.repo}:${entry.path}`;
         let item = c.items.find((i) => i.instance === src.instance && i.nativeId === nativeId);
         if (!item) {
-          item = { id: hid('item', src.instance, nativeId), instance: src.instance, nativeId, kind: 'file', parents: [`repo:${src.repo}`], lifecycle: 'active', currentRevision: null };
+          item = fileItem(src.instance, src.repo, entry.path);
           c.items.push(item);
         }
         if (!bytes) { limitations.push(`${entry.path}@${commit.slice(0, 12)} exceeds the size cap and was not read`); continue; }
         let text: string;
         try { text = canonicalText(bytes); } catch { limitations.push(`${entry.path}@${commit.slice(0, 12)} is not UTF-8 text and was not read`); continue; }
-        const rev: Revision = {
-          id: hid('rev', src.instance, nativeId, commit), itemId: item.id, nativeRevision: commit,
-          capturedAt: input.capturedAt, authoredAt: info.authoredAt, mediaType: mediaType(entry.path),
-          bodyDigest: sha256(bytes), parserVersion: 'git-blob1', classification: 'internal',
-          sourceLocator: `resolver:${src.instance}/${src.repo}/${commit}/${entry.path}`, coverage: 'supported', title: entry.path,
-        };
+        const rev = fileRevision(item, commit, info.authoredAt, bytes, input.capturedAt);
         c.revisions.push(rev);
         item.currentRevision = rev.id; // last pinned commit wins
         revByPath.set(entry.path, { rev, text, bytes });
@@ -108,6 +128,11 @@ export function ingest(input: IngestInput): IngestResult {
       const pm = extractCommit(src.path, commit, input.proofmeshDataDir, src.repo);
       versions.proofmesh = `store ${pm.storeFormat}, export ${pm.exportSchema}, adapters ${pm.adapters.map((a) => `${a.id}@${a.version}`).sort().join(' ')}`;
       importProofmesh(pm, revByPath);
+      for (const cv of pm.coverage) {
+        limitations.push(`${cv.path}@${commit.slice(0, 12)}: partial coverage (${cv.reason}: ${cv.detail})`);
+        const r = revByPath.get(cv.path);
+        if (r) r.rev.coverage = 'partial';
+      }
     }
   }
 
@@ -158,8 +183,11 @@ export function ingest(input: IngestInput): IngestResult {
       const evs = f.origin === 'contract_match' && f.target ? [...f.evidence, f.target.evidence] : f.evidence;
       const spans = evs.map((e) => spanFor(e, revByPath)).filter((s): s is Span => !!s);
       if (!spans.length) continue;
-      const kind = kindOf(f.origin, f.evidence[0].path);
+      // A manifest's workload is deployment intent whatever its file type; runtime evidence alone can say it runs.
+      const intent = f.source.kind === 'workload';
+      const kind = intent ? 'declared' : kindOf(f.origin, f.evidence[0].path);
       const lim: string[] = [];
+      if (intent) lim.push('Declared deployment intent from a manifest, not an observed deployment; environment not extracted (QuintinBotes/proofmesh#927)');
       if (kind === 'observed') lim.push('Static source evidence: production behavior unknown');
       if (f.resolution === 'ambiguous') lim.push(`Ambiguous target: ${f.candidates.length} candidates; requires review`);
       const object = f.target ? codeId(f.target) : f.resolution === 'ambiguous'
@@ -167,7 +195,7 @@ export function ingest(input: IngestInput): IngestResult {
       const cl = addClaim({
         kind, subject: codeId(f.source), predicate: f.type, object, state: 'current', env: 'source-only',
         validFrom: null, validTo: null, evidence: spans.map((s) => s.id).sort(), premises: [], limitations: lim,
-        attrs: Object.fromEntries(Object.entries({ ...f.detail, origin: f.origin, resolution: f.resolution }).map(([k, v]) => [k, String(v)])),
+        attrs: Object.fromEntries(Object.entries({ ...f.detail, origin: f.origin, resolution: f.resolution, ...(intent ? { intent: 'deployment' } : {}) }).map(([k, v]) => [k, String(v)])),
         createdBy: tool(f.adapter, f.adapterVersion),
       });
       if (f.type === 'dispatches_to' && f.detail.rule === 'http_client' && f.target) calls.push({ cl, endpoint: f.target.qualifiedName, from: f.source.path });
@@ -207,54 +235,101 @@ export function ingest(input: IngestInput): IngestResult {
   for (const dir of input.wikiExports) {
     const w = readWikiExport(dir);
     if (!w.complete) limitations.push(`Wiki export ${w.instance} is partial; absence of a page is not evidence of deletion`);
-    for (const v of w.versions) {
-      const nativeId = v.pageId;
-      let item = c.items.find((i) => i.instance === w.instance && i.nativeId === nativeId);
-      if (!item) {
-        item = { id: hid('item', w.instance, nativeId), instance: w.instance, nativeId, kind: 'page', parents: [v.parent], lifecycle: 'active', currentRevision: null };
-        c.items.push(item);
-      }
-      const text = canonicalText(v.bytes);
-      const md = extractMarkdown(text);
-      const rev: Revision = {
-        id: hid('rev', w.instance, nativeId, v.version), itemId: item.id, nativeRevision: String(v.version), capturedAt: input.capturedAt,
-        authoredAt: v.authoredAt, mediaType: 'text/markdown', bodyDigest: sha256(v.bytes), parserVersion: MD_PARSER,
-        classification: 'internal', sourceLocator: `resolver:${w.instance}/${nativeId}/${v.version}`, coverage: 'supported', title: md.title,
-      };
-      c.revisions.push(rev);
-      if (v.isCurrent) item.currentRevision = rev.id;
-      const status = (md.frontmatter.status ?? 'unknown').toLowerCase();
-      const isDecision = md.headings.some((h) => /^decision/i.test(h.text));
-      const lines = text.split('\n');
-      for (const st of md.statements) {
-        const h = st.heading!;
-        const span: Span = {
-          id: hid('span', rev.id, st.line), revisionId: rev.id,
-          selector: { heading: h.text, occurrence: h.occurrence, lines: [st.line, st.line] },
-          quoteDigest: sha256(lines[st.line - 1]), sourceLocator: `${rev.sourceLocator}#${encodeURIComponent(h.text)}:${h.occurrence}`,
-        };
-        if (!c.spans.some((s) => s.id === span.id)) c.spans.push(span);
-        const object = st.predicate === 'owned_by' ? ent(`team:${st.object}`, 'team', st.object) : resolveName(st.object);
-        const lim: string[] = [];
-        if (object.startsWith('unresolved:') || resolveName(st.subject).startsWith('unresolved:')) lim.push('Names an entity with no reviewed mapping');
-        addClaim({
-          kind: 'declared', subject: resolveName(st.subject), predicate: st.predicate, object,
-          state: isDecision ? 'target' : 'current', env: st.env ?? 'unspecified',
-          validFrom: isDecision ? dateStart(md.targetDate) : null, validTo: null, evidence: [span.id], premises: [], limitations: lim,
-          attrs: { approval: status, ...(st.style ? { style: st.style } : {}), ...(md.targetDate ? { targetDate: md.targetDate } : {}) },
-          createdBy: MD_PARSER,
-        });
-      }
-      if (md.uninterpreted) {
-        rev.coverage = 'partial';
-      }
-      c.snapshots.push({
-        id: hid('snap', w.instance, nativeId, v.version), scope: `${w.instance}/${nativeId}`, state: isDecision ? 'target' : 'current',
-        effectiveAt: v.authoredAt, revisionIds: [rev.id], label: `${w.instance} page ${nativeId} v${v.version}`,
-      });
-    }
+    const oversize = w.versions.filter((v) => !v.bytes).length;
+    if (oversize) limitations.push(`Wiki export ${w.instance}: ${oversize} page version(s) exceed 1 MiB and were not read`);
+    if (w.versions.some((v) => v.audience?.length === 0)) limitations.push(`Wiki export ${w.instance} has pages without a governed audience; they are unavailable to shared search`);
+    for (const v of w.versions) addWikiVersion(b, w.instance, v, input.capturedAt);
   }
+  deriveTargetRules(b);
 
+  c.entities = [...b.entities.values()];
+  for (const arr of [c.items, c.revisions, c.spans, c.claims, c.entities, c.snapshots] as { id: string }[][]) arr.sort((a, b) => (a.id < b.id ? -1 : 1));
+  return { corpus: c, versions, limitations: [...new Set(limitations)].sort() };
+}
+
+/** One wiki page version: item, revision, heading-anchored spans, declared statements and snapshot. */
+export function addWikiVersion(b: Builder, instance: string, v: WikiVersion, capturedAt: string) {
+  const { c, ent, addClaim, resolveName } = b;
+  const nativeId = v.pageId;
+  let item = c.items.find((i) => i.instance === instance && i.nativeId === nativeId);
+  if (!item) {
+    // A format-2 audience rides as a second parent so it persists with the item (read in sourceRef).
+    const parents = v.audience ? [v.parent, `${AUDIENCE_PARENT}${JSON.stringify(v.audience)}`] : [v.parent];
+    item = { id: hid('item', instance, nativeId), instance: instance, nativeId, kind: 'page', parents, lifecycle: 'active', currentRevision: null };
+    c.items.push(item);
+  }
+  // Oversize: no revision; an oversize current version leaves the page without a current revision.
+  if (!v.bytes) return;
+  const text = canonicalText(v.bytes);
+  const md = extractMarkdown(text);
+  const rev: Revision = {
+    id: hid('rev', instance, nativeId, v.version), itemId: item.id, nativeRevision: String(v.version), capturedAt: capturedAt,
+    authoredAt: v.authoredAt, mediaType: 'text/markdown', bodyDigest: sha256(v.bytes), parserVersion: MD_PARSER,
+    classification: 'internal', sourceLocator: `resolver:${instance}/${nativeId}/${v.version}`, coverage: 'supported', title: md.title,
+  };
+  c.revisions.push(rev);
+  if (v.isCurrent) item.currentRevision = rev.id;
+  const status = (md.frontmatter.status ?? 'unknown').toLowerCase();
+  const isDecision = md.headings.some((h) => /^decision/i.test(h.text));
+  const lines = text.split('\n');
+  for (const st of md.statements) {
+    const h = st.heading!;
+    const span: Span = {
+      id: hid('span', rev.id, st.line), revisionId: rev.id,
+      selector: { heading: h.text, occurrence: h.occurrence, lines: [st.line, st.line] },
+      quoteDigest: sha256(lines[st.line - 1]), sourceLocator: `${rev.sourceLocator}#${encodeURIComponent(h.text)}:${h.occurrence}`,
+    };
+    if (!c.spans.some((s) => s.id === span.id)) c.spans.push(span);
+    const object = st.predicate === 'owned_by' ? ent(`team:${st.object}`, 'team', st.object) : resolveName(st.object);
+    const lim: string[] = [];
+    if (object.startsWith('unresolved:') || resolveName(st.subject).startsWith('unresolved:')) lim.push('Names an entity with no reviewed mapping');
+    if (object.startsWith('ambiguous:') || resolveName(st.subject).startsWith('ambiguous:')) lim.push('Names an entity more than one reviewed mapping claims; requires review');
+    addClaim({
+      kind: 'declared', subject: resolveName(st.subject), predicate: st.predicate, object,
+      state: isDecision ? 'target' : 'current', env: st.env ?? 'unspecified',
+      validFrom: isDecision ? dateStart(md.targetDate) : null, validTo: null, evidence: [span.id], premises: [], limitations: lim,
+      attrs: { approval: status, ...(st.style ? { style: st.style } : {}), ...(md.targetDate ? { targetDate: md.targetDate } : {}) },
+      createdBy: MD_PARSER,
+    });
+  }
+  if (md.uninterpreted) {
+    rev.coverage = 'partial';
+  }
+  // md1 decision records: frontmatter status and supersession links are declared claims on the record.
+  const fm = md.frontmatter;
+  const ref = fm.id ?? `${instance}/${nativeId}`;
+  const fmClaim = (key: string, predicate: string, object: string) => {
+    const line = md.frontmatterLines[key];
+    if (!line) return; // key the line scan cannot place (e.g. quoted): no anchor, no claim
+    const span: Span = {
+      id: hid('span', rev.id, line), revisionId: rev.id, selector: { lines: [line, line] },
+      quoteDigest: sha256(lines[line - 1]), sourceLocator: `${rev.sourceLocator}#L${line}`,
+    };
+    if (!c.spans.some((s) => s.id === span.id)) c.spans.push(span);
+    addClaim({
+      kind: 'declared', subject: ent(`decision:${ref}`, 'decision', ref), predicate, object, state: 'current', env: 'unspecified',
+      validFrom: null, validTo: null, evidence: [span.id], premises: [], limitations: [], attrs: { approval: status }, createdBy: MD_PARSER,
+    });
+  };
+  const refs = (key: string) => (fm[key] ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  if (isDecision) {
+    if (fm.status) fmClaim('status', 'status', status);
+    for (const r of refs('supersedes')) fmClaim('supersedes', 'supersedes', ent(`decision:${r}`, 'decision', r));
+    for (const r of refs('superseded-by')) fmClaim('superseded-by', 'superseded_by', ent(`decision:${r}`, 'decision', r));
+    if (fm['supersedes-version']) fmClaim('supersedes-version', 'supersedes_version', fm['supersedes-version']);
+  }
+  // Only an accepted decision that does not declare itself superseded forms a target; supersession
+  // declared by another accepted record is applied in deriveTargetRules. Conflicting accepted records all stay.
+  if (isDecision && (status !== 'accepted' || refs('superseded-by').length)) return;
+  c.snapshots.push({
+    id: hid('snap', instance, nativeId, v.version), scope: `${instance}/${nativeId}`, state: isDecision ? 'target' : 'current',
+    effectiveAt: v.authoredAt, revisionIds: [rev.id], label: `${instance} page ${nativeId} v${v.version}`,
+  });
+}
+
+/** Rules over target statements; they combine statements of one revision only, so they run per page. */
+export function deriveTargetRules(b: Builder) {
+  const { c, addClaim } = b;
   // rules1/event-hop: in a target, A publishes E and B consumes E means A interacts with B asynchronously.
   const targetClaims = c.claims.filter((k) => k.state === 'target' && k.kind === 'declared');
   const revOf = (k: Claim) => c.spans.find((s) => s.id === k.evidence[0])?.revisionId;
@@ -277,10 +352,17 @@ export function ingest(input: IngestInput): IngestResult {
       createdBy: `${RULES_VERSION}/call`,
     });
   }
-
-  c.entities = [...entities.values()];
-  for (const arr of [c.items, c.revisions, c.spans, c.claims, c.entities, c.snapshots] as { id: string }[][]) arr.sort((a, b) => (a.id < b.id ? -1 : 1));
-  return { corpus: c, versions, limitations: [...new Set(limitations)].sort() };
+  // md1/supersession: an accepted record's supersedes link removes the target snapshots of the record
+  // (or page version) it supersedes. A proposed record's link is kept as a claim and changes nothing.
+  // shortcut: only records in this builder are seen, so the worker applies it per batch; upgrade with ledger-wide rules.
+  const rev = new Map(c.revisions.map((r) => [r.id, r]));
+  const statusRevs = (subject: string) => c.claims.filter((k) => k.predicate === 'status' && k.subject === subject).flatMap((k) => rev.get(revOf(k)!) ?? []);
+  const gone = new Set<string>();
+  for (const k of c.claims.filter((x) => x.createdBy === MD_PARSER && x.attrs.approval === 'accepted')) {
+    if (k.predicate === 'supersedes') for (const r of statusRevs(k.object)) gone.add(r.id);
+    if (k.predicate === 'supersedes_version') for (const r of statusRevs(k.subject)) if (r.nativeRevision === k.object) gone.add(r.id);
+  }
+  for (let i = c.snapshots.length - 1; i >= 0; i--) if (c.snapshots[i].state === 'target' && c.snapshots[i].revisionIds.some((r) => gone.has(r))) c.snapshots.splice(i, 1);
 }
 
 export const loadJson = <T>(path: string): T => JSON.parse(readFileSync(path, 'utf8')) as T;

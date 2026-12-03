@@ -1,0 +1,42 @@
+{
+  "id": "heldout-restricted-reviewer-unanswerable",
+  "system": "checkout-restricted",
+  "actor": "reviewer",
+  "workflow": "unanswerable",
+  "sources": [
+    "git"
+  ],
+  "concern": "Did checkout adopt the asynchronous settlement decision?",
+  "asOf": "2026-12-03T00:00:00Z",
+  "abstention": "required",
+  "conflicting": false,
+  "allowed": [],
+  "forbidden": [
+    "ledger-reconciler",
+    "team-finance",
+    "incident",
+    "wiki-a/99",
+    "ADR-7",
+    "SettlementRequested",
+    "asynchronous event",
+    "wiki-a"
+  ],
+  "expected": [
+    {
+      "subject": "checkout",
+      "predicate": "consumes",
+      "value": "Settlement.v1",
+      "kind": "inferred",
+      "scope": "current/source-only"
+    },
+    {
+      "subject": "checkout",
+      "predicate": "impacts",
+      "value": "Settlement.v1",
+      "kind": "path",
+      "scope": "hops:1"
+    }
+  ],
+  "alternatives": [],
+  "notes": "The only target page is in the restricted space: abstain without naming it; visible source impact may remain."
+}

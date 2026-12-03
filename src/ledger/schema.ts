@@ -32,6 +32,13 @@ export const TABLES: Table[] = [
   { name: 'run', key: ['id'], fields: ['id', 'scenario', 'versions', 'limitations', 'baselineCommit'], json: ['scenario', 'versions', 'limitations'], mutable: [] },
   // Append-only, private-text-free audit trail (feature 005). Numbers ride as JSON to round-trip typed.
   { name: 'audit_event', key: ['id'], fields: [...AUDIT_FIELDS], json: ['epoch', 'ms', 'versions'], mutable: [] },
+  // Worker state (feature 003). Upserted in the same transaction as the rows a page produced.
+  { name: 'job', key: ['id'], fields: ['id', 'scope', 'phase', 'state', 'watermark', 'cursor', 'attempts', 'reasons'], json: ['reasons'],
+    mutable: ['state', 'watermark', 'cursor', 'attempts', 'reasons'] },
+  // Item handles and error classes only: never titles, paths or bodies.
+  { name: 'quarantine', key: ['id'], fields: ['id', 'scope', 'itemId', 'revision', 'errorClass', 'attempts', 'firstSeen', 'lastSeen'], json: [],
+    mutable: ['revision', 'errorClass', 'attempts', 'lastSeen'] },
+  { name: 'coverage', key: ['id'], fields: ['id', 'scope', 'state', 'reason'], json: [], mutable: ['state', 'reason'] },
 ];
 
 export const col = (f: string) => f.replace(/[A-Z]/g, (c) => '_' + c.toLowerCase());
