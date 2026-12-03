@@ -1,0 +1,64 @@
+# Local pilot (synthetic fixture only): PostgreSQL, a one-shot migration as the owning role, then
+# the worker and query steps as the non-owner application role. Usage (README "Deploy"):
+#   export POSTGRES_PASSWORD=… ARCHINTEL_OWNER_PASSWORD=… ARCHINTEL_APP_PASSWORD=…
+#   docker compose up --build        # review packet lands in the `archintel-data` volume
+# Egress: every service sits on an `internal` network, so nothing can reach the internet.
+# Passwords reach libpq through PGPASSWORD, never the command line.
+x-app: &app
+  build: .
+  image: archintel:local
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  networks: [backend]
+  environment: &app-env
+    PGPASSWORD: ${ARCHINTEL_APP_PASSWORD:?set ARCHINTEL_APP_PASSWORD}
+
+services:
+  db:
+    image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      ARCHINTEL_OWNER_PASSWORD: ${ARCHINTEL_OWNER_PASSWORD:?set ARCHINTEL_OWNER_PASSWORD}
+      ARCHINTEL_APP_PASSWORD: ${ARCHINTEL_APP_PASSWORD:?set ARCHINTEL_APP_PASSWORD}
+    volumes:
+      - ./deploy/postgres-init.sh:/docker-entrypoint-initdb.d/10-archintel.sh:ro
+      - pgdata:/var/lib/postgresql/data
+    networks: [backend]
+    healthcheck:
+      test: [CMD, pg_isready, -U, postgres]
+      interval: 2s
+      retries: 30
+
+  # Release step: the only service holding the owning role's credentials.
+  migrate:
+    <<: *app
+    command: [migrate, --admin-url, postgres://archintel_owner@db/archintel]
+    environment:
+      PGPASSWORD: ${ARCHINTEL_OWNER_PASSWORD:?set ARCHINTEL_OWNER_PASSWORD}
+    depends_on:
+      db: { condition: service_healthy }
+
+  # Worker step: builds and ingests the synthetic fixture (runs git and Proofmesh, networkless).
+  worker:
+    <<: *app
+    command: [ingest-fixture, --ledger, postgres://archintel_svc@db/archintel]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  # Query step: spawns nothing; writes the packet to the data volume.
+  review:
+    <<: *app
+    command: [review, --ledger, postgres://archintel_svc@db/archintel, --authority, fixtures/checkout/authority.json, --principal, reviewer, --out, /data/review]
+    volumes: [archintel-data:/data]
+    depends_on:
+      worker: { condition: service_completed_successfully }
+
+networks:
+  backend:
+    internal: true
+
+volumes:
+  pgdata:
+  archintel-data:
