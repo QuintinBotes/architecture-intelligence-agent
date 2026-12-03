@@ -19,7 +19,7 @@ description: "Task list for 002-evidence-ledger"
 
 - [x] T003 Define the `Ledger` interface in `src/ledger/port.ts` from `docs/data-and-api-contracts.md` records (ordered reads, idempotent puts)
 - [x] T004 One table definition list in `src/ledger/schema.ts`; dialect DDL generated in `sqlite.ts` (triggers) and `pg.ts` (RLS, column grants)
-- [x] T005 Write a parameterized contract suite in `tests/ledger.contract.test.ts` that runs against both implementations (fails: no implementations yet)
+- [x] T005 Write a parameterized contract suite in `tests/ledger.test.ts` that runs against both implementations (fails: no implementations yet)
 
 **Checkpoint**: contract suite exists and fails.
 
@@ -27,24 +27,24 @@ description: "Task list for 002-evidence-ledger"
 
 **Goal**: Ingest once, restart, same packet.
 
-- [x] T006 [US1] Test: duplicate `putRevision` changes zero rows; update of revision bytes is rejected (`tests/ledger.contract.test.ts`)
+- [x] T006 [US1] Test: duplicate `putRevision` changes zero rows; update of revision bytes is rejected (`tests/ledger.test.ts`)
 - [x] T007 [US1] Implement `LocalLedger` (file per tenant) in `src/ledger/sqlite.ts`
 - [x] T008 [US1] Implement `PgLedger` (transaction-scoped `SET LOCAL app.tenant`) in `src/ledger/pg.ts`
-- [x] T009 [US1] Switch `src/ingest.ts` to write through `Ledger`; keep `Corpus` as a read projection for `authorizedView`
-- [x] T010 [US1] Test: ingest → close → reopen → packet is byte-identical to the in-memory M1 packet (`tests/ledger.contract.test.ts`)
+- [x] T009 [US1] `ingestFixture` (`src/demo.ts`) and the CLI write through `Ledger` and read the corpus back; `Corpus` stays the read projection for `authorizedView`
+- [x] T010 [US1] Test: ingest → close → reopen → packet is byte-identical to the in-memory M1 packet (`tests/ledger.test.ts`)
 - [x] T011 [US1] Run `tests/m1.test.ts` and `tests/proofmesh-contract.test.ts` with `LocalLedger`; all 22 pass
 
 ## Phase 4: User Story 2 - Tenant isolation (P1)
 
 - [x] T012 [P] [US2] Second tenant with colliding native IDs, built in `tests/ledger.test.ts` from the same fixture
-- [x] T013 [US2] Test: t1 query output equals a world without t2; zero t2 rows (`tests/ledger.isolation.test.ts`)
+- [x] T013 [US2] Test: t1 query output equals a world without t2; zero t2 rows (`tests/ledger.test.ts`)
 - [x] T014 [US2] Roles and `FORCE ROW LEVEL SECURITY` policies in `pgDDL`/`migratePg` (`src/ledger/pg.ts`); app role has no ownership, `BYPASSRLS` or `DELETE`
-- [x] T015 [US2] Test bypass attempts: no tenant setting, direct `SELECT` as query role, `SET ROLE` to owner → zero rows or refusal (`tests/ledger.isolation.test.ts`)
+- [x] T015 [US2] Test bypass attempts: no tenant setting, direct `SELECT` as query role, `SET ROLE` to owner → zero rows or refusal (`tests/ledger.test.ts`)
 - [x] T016 [US2] Record the direct-index bypass review in `specs/002-evidence-ledger/bypass-review.md`
 
 ## Phase 5: User Story 3 - Snapshots and lineage (P2)
 
-- [x] T017 [US3] Test: snapshot manifest unchanged after later revisions; claim lineage returns spans, premises and transform version (`tests/ledger.contract.test.ts`)
+- [x] T017 [US3] Test: snapshot manifest unchanged after later revisions; claim lineage returns spans, premises and transform version (`tests/ledger.test.ts`)
 - [x] T018 [US3] Implement `putDerivation`/`lineage(id)` and snapshot manifests in both ledgers
 - [x] T019 [US3] Test and implement `redacted_since_capture` marking without exposing what was removed
 
