@@ -43,14 +43,26 @@ jobs:
           path: build/sbom.cdx.json
       - name: Install pinned Proofmesh
         run: ./scripts/install-proofmesh.sh
-      - name: Tests (M1 acceptance and Proofmesh contract)
-        run: ARCHINTEL_PROOFMESH=$PWD/.tools/proofmesh/packages/proofmesh/bin/proofmesh.mjs npm test
+      - name: Tests (M1 acceptance and Proofmesh contract; JUnit results for the release report)
+        run: ARCHINTEL_PROOFMESH=$PWD/.tools/proofmesh/packages/proofmesh/bin/proofmesh.mjs npm run test:report
       - name: Demo packet
         run: ARCHINTEL_PROOFMESH=$PWD/.tools/proofmesh/packages/proofmesh/bin/proofmesh.mjs npm run demo
       - name: Evaluation gates (dev split; exits non-zero when the release is blocked)
         run: ARCHINTEL_PROOFMESH=$PWD/.tools/proofmesh/packages/proofmesh/bin/proofmesh.mjs node src/cli.ts eval run --corpus eval/corpus/v1 --split dev --out build/eval-report
       - name: Deterministic packet diff against the committed golden
         run: diff -r tests/golden/review build/review
+      # Runs whenever the tests wrote results, so a failing build still gets its report (feature 017).
+      - name: Release report (generated from this build's test results)
+        if: ${{ !cancelled() && hashFiles('build/test-results.xml') != '' }}
+        run: node scripts/release-report.ts build/test-results.xml build && cat build/release-report.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        if: ${{ !cancelled() && hashFiles('build/test-results.xml') != '' }}
+        with:
+          name: release-report
+          path: |
+            build/release-report.md
+            build/release-report.json
+            build/test-results.xml
 
   container:
     runs-on: ubuntu-latest

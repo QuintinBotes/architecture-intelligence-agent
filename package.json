@@ -15,6 +15,7 @@
     "archintel": "node src/cli.ts",
     "demo": "node src/cli.ts demo --principal reviewer --out build/review",
     "test": "node --test --test-concurrency=4 'tests/**/*.test.ts'",
+    "test:report": "mkdir -p build && node --test --test-concurrency=4 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=build/test-results.xml 'tests/**/*.test.ts'",
     "typecheck": "tsc --noEmit -p ."
   },
   "devDependencies": {

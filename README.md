@@ -102,6 +102,18 @@ docker compose up --build
 
 Operations: [runbooks](docs/runbooks/README.md), backups and the restore drill (`node scripts/backup.ts drill`), the load test (`node scripts/load.ts`, writes `build/load-report.json`), and process metrics for the HTTP server (`metricsText()` in `src/ops/metrics.ts`). CI also runs a secret scan, a dependency audit, a licence allowlist and an SBOM. It diffs the demo packet against `tests/golden/review/`. After an intentional output change, regenerate the golden with `npm run demo && rm -rf tests/golden/review && cp -R build/review tests/golden/review`. No live deployment exists: a named service owner and an escalation rota are prerequisites.
 
+## Release report
+
+Requirement status is generated from the test run, not edited by hand. [`docs/requirements.json`](docs/requirements.json) maps each requirement row of [`docs/traceability.md`](docs/traceability.md) to the test files (optionally narrowed by a test-name pattern) that evidence it, with its evidence ceiling and its open blockers, each with an owner and a link. The generator reads Node's JUnit test output:
+
+```sh
+npm run test:report            # the full suite, also writing build/test-results.xml
+npm run demo                   # optional: records the demo packet's versions in the report
+node scripts/release-report.ts # → build/release-report.md and build/release-report.json
+```
+
+Each row is **failed** if any of its tests failed, **blocked** or **not started** if none passed, **partial** if it has a blocker, a `mock-only` or `partial` ceiling, a skipped test or an evidence file with no tests, and **passed** otherwise. A row built only against recorded or synthetic responses (`mock-only`) never passes. A failure in a permission row (R7, privacy) fails the release whatever else passed. Sign-offs show `not recorded` until a human adds the record link to the map. The report names the commit, Node version, pinned Proofmesh commit, fixture and corpus digests and the demo packet's versions. CI's `check` job uploads it as the `release-report` artifact and adds it to the job summary. To close a blocker, remove it from the map in a reviewed change.
+
 ## Tracking
 
 Each feature has a [Spec Kit](https://github.com/github/spec-kit) directory under `specs/NNN-name/` and GitHub issue #NNN, grouped by milestone (M1–M6). The project principles are in [`.specify/memory/constitution.md`](.specify/memory/constitution.md). M2 features (#2–#6) have `plan.md` and `tasks.md`; the other features have `spec.md` and a requirements checklist. Issues labeled `blocked` are waiting on credentials, approvals or an upstream fix, and stay unverified until it arrives.

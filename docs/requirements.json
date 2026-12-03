@@ -1,0 +1,180 @@
+{
+  "$comment": "Feature 017. Which tests evidence each requirement row of docs/traceability.md. scripts/release-report.ts derives status from the test run: a failing test fails the row; ceiling (mock-only: built only against recorded or synthetic responses; partial: part not built) and blockers cap it at partial. Close a blocker by removing it in a reviewed change. A name is a regular expression matched against 'suite > test name'.",
+  "signoffs": [
+    { "name": "Policy sign-off", "owner": "security", "record": null },
+    { "name": "Requirements matrix sign-off", "owner": "sponsor", "record": null },
+    { "name": "Proceed / buy / stop decision", "owner": "sponsor", "record": null }
+  ],
+  "requirements": [
+    {
+      "id": "R1", "title": "Multi-source, pinned, resumable import (fixture connector, ledger, worker)",
+      "evidence": [
+        { "file": "tests/m1.test.ts", "name": "^determinism" },
+        { "file": "tests/proofmesh-contract.test.ts" },
+        { "file": "tests/ledger.test.ts" },
+        { "file": "tests/worker.crash.test.ts" },
+        { "file": "tests/worker.changes.test.ts" },
+        { "file": "tests/worker.ledger.test.ts" }
+      ],
+      "blockers": [
+        { "what": "Live sync of approved sources (M3): IAM/security gate", "owner": "IAM/security", "link": "https://github.com/QuintinBotes/architecture-intelligence-agent/blob/main/docs/implementation-plan.md" },
+        { "what": "Worker-only ledgers produce no baseline", "owner": "maintainer", "link": "https://github.com/QuintinBotes/architecture-intelligence-agent/issues/51" }
+      ]
+    },
+    {
+      "id": "R1 GitHub", "title": "Read-only GitHub connector", "ceiling": "mock-only", "why": "recorded synthetic responses replayed on 127.0.0.1; never closes the live requirement",
+      "evidence": [{ "file": "tests/github.test.ts" }],
+      "blockers": [
+        { "what": "Read-only GitHub App on an approved test repository, that owner's approval, M3 IAM gate", "owner": "source owner, IAM/security", "link": "https://github.com/QuintinBotes/architecture-intelligence-agent/issues/7" }
+      ]
+    },
+    {
+      "id": "R1 Confluence", "title": "Read-only Confluence Cloud connector", "ceiling": "mock-only", "why": "synthetic v2-shaped responses from a local server",
+      "evidence": [{ "file": "tests/confluence.test.ts" }, { "file": "tests/confluence.storage.test.ts" }],
+      "blockers": [
+        { "what": "read:page:confluence grant for an approved test space, source-owner approval, M3 IAM gate", "owner": "source owner, IAM/security", "link": "https://github.com/QuintinBotes/architecture-intelligence-agent/issues/8" }
+      ]
+    },
+    {
+      "id": "R1 wiki export", "title": "Governed wiki export",
+      "evidence": [{ "file": "tests/wiki-export.test.ts" }],
+      "blockers": [
+        { "what": "Native MediaWiki adapter deferred to M6 (conditional on demand)", "owner": "sponsor", "link": "https://github.com/QuintinBotes/architecture-intelligence-agent/issues/24" }
+      ]
+    },
+    {
+      "id": "R2", "title": "Explain what runs; observation vs declaration; runtime unknown",
+      "evidence": [
+        { "file": "tests/ingest.http-host.test.ts" },
+        { "file": "tests/m1.test.ts", "name": "absent runtime evidence" },
+        { "file": "tests/workflows.test.ts", "name": "^ask " },
+        { "file": "tests/artifacts.ingest.test.ts" }
+      ],
+      "blockers": [
+        { "what": "Environment from a deployment manifest (upstream Proofmesh)", "owner": "Proofmesh maintainer", "link": "https://github.com/QuintinBotes/proofmesh/issues/927" },
+        { "what": "Architecture artifact ingestion open", "owner": "maintainer", "link": "https://github.com/QuintinBotes/architecture-intelligence-agent/issues/9" }
+      ]
+    },
+    {
+      "id": "R3", "title": "Baseline/target comparison and conflicting sources",
+      "evidence": [
+        { "file": "tests/m1.test.ts", "name": "candidate interaction change|^results follow the inputs" },
+        { "file": "tests/workflows.test.ts", "name": "^(compareSnapshots|history) " },
+        { "file": "tests/analysis.compare.test.ts" },
+        { "file": "tests/artifacts.adr.test.ts" },
+        { "file": "tests/artifacts.ingest.test.ts" }
+      ],
+      "blockers": [
+        { "what": "Coverage reason for templated $ref (upstream Proofmesh)", "owner": "Proofmesh maintainer", "link": "https://github.com/QuintinBotes/proofmesh/issues/924" },
+        { "what": "Coverage reason for malformed $ref (upstream Proofmesh)", "owner": "Proofmesh maintainer", "link": "https://github.com/QuintinBotes/proofmesh/issues/925" }
+      ]
+    },
+    {
+      "id": "R4", "title": "Dependencies and teams",
+      "evidence": [
+        { "file": "tests/m1.test.ts", "name": "two principals" },
+        { "file": "tests/retrieval.paths.test.ts" },
+        { "file": "tests/workflows.test.ts", "name": "^impact " }
+      ],
+      "blockers": [
+      ]
+    },
+    {
+      "id": "R5", "title": "Options and quality tradeoffs", "ceiling": "partial", "why": "constraints are human-classified enums; cost and latency figures for options are never computed (M4)",
+      "evidence": [{ "file": "tests/workflows.test.ts", "name": "^options " }],
+      "blockers": []
+    },
+    {
+      "id": "R6", "title": "Local proposal, ADR and editable views only; no external writes",
+      "evidence": [
+        { "file": "tests/m1.test.ts", "name": "^no external actions|overwrite|^packet content" },
+        { "file": "tests/workflows.test.ts", "name": "^(migration proposal and views|resolveCitation|CLI) " }
+      ],
+      "blockers": []
+    },
+    {
+      "id": "R6 model synthesis", "title": "Optional bounded model synthesis (egress off)", "ceiling": "mock-only", "why": "mock provider only; no live model has been called",
+      "evidence": [{ "file": "tests/synthesis.test.ts" }],
+      "blockers": [
+        { "what": "ADR-007 approval (processor, region, purpose, classification, spend cap) and an egress proxy", "owner": "security, privacy, procurement, data owner", "link": "https://github.com/QuintinBotes/architecture-intelligence-agent/issues/14" }
+      ]
+    },
+    {
+      "id": "R7", "title": "Least privilege across all products", "permission": true,
+      "evidence": [
+        { "file": "tests/purge.delete.test.ts" },
+        { "file": "tests/purge.revoke.test.ts" },
+        { "file": "tests/purge.noninterference.test.ts" },
+        { "file": "tests/m1.test.ts", "name": "^authorization " },
+        { "file": "tests/policy.token.test.ts" },
+        { "file": "tests/policy.broker.test.ts" },
+        { "file": "tests/policy.audit.test.ts" },
+        { "file": "tests/retrieval.noninterference.test.ts" },
+        { "file": "tests/workflows.test.ts", "name": "hidden|revocation|^resolveCitation " },
+        { "file": "tests/interfaces.test.ts", "name": "^(T07|T13|FR-002) " },
+        { "file": "tests/wiki-export.test.ts", "name": "^governed audience" },
+        { "file": "tests/synthesis.test.ts", "name": "^US1|revocation|T11" },
+        { "file": "tests/eval.test.ts", "name": "confidentiality" }
+      ],
+      "blockers": [
+        { "what": "Real OIDC and live delegated source checks: M3 IAM approval", "owner": "IAM/security", "link": "https://github.com/QuintinBotes/architecture-intelligence-agent/blob/main/docs/implementation-plan.md" }
+      ]
+    },
+    {
+      "id": "R8", "title": "Open-world catalog, hybrid/custom/unknown", "ceiling": "partial", "why": "no detector enabled (needs >=20 held-out predictions at >=90% precision); other starter detectors not started",
+      "evidence": [{ "file": "tests/catalog.test.ts" }],
+      "blockers": []
+    },
+    {
+      "id": "R9", "title": "Bounded failure, operations and recoverability",
+      "evidence": [
+        { "file": "tests/purge.restore.test.ts" },
+        { "file": "tests/worker.faults.test.ts" },
+        { "file": "tests/worker.retry.test.ts" },
+        { "file": "tests/ops.metrics.test.ts" },
+        { "file": "tests/ops.backup.test.ts" },
+        { "file": "tests/ops.licences.test.ts" },
+        { "file": "tests/cli.usage.test.ts" },
+        { "file": "tests/release-report.test.ts" }
+      ],
+      "blockers": [
+        { "what": "Restore revalidation with the GitHub and Confluence connectors", "owner": "maintainer", "link": "https://github.com/QuintinBotes/architecture-intelligence-agent/issues/55" },
+        { "what": "Named service owner and escalation rota for a live pilot", "owner": "sponsor", "link": "https://github.com/QuintinBotes/architecture-intelligence-agent/issues/16" }
+      ]
+    },
+    {
+      "id": "R10", "title": "Evaluated retrieval upgrades", "ceiling": "partial", "why": "BM25 baseline recorded only; the fixture questions saturate, a comparison needs the larger gold set (M4)",
+      "evidence": [{ "file": "tests/retrieval.baseline.test.ts" }],
+      "blockers": []
+    },
+    {
+      "id": "R11", "title": "Claude Code integration parity", "ceiling": "partial", "why": "SC-002 p95 under ten concurrent clients not measured; not tried in a live Claude Code session",
+      "evidence": [{ "file": "tests/interfaces.test.ts" }],
+      "blockers": []
+    },
+    {
+      "id": "Evaluation", "title": "Evaluation harness gates (013)", "ceiling": "partial", "why": "retrieval, semantic support, pattern quality, interactivity/cost and human value gates not run; pilot corpus (120 questions, 12 systems) not started",
+      "evidence": [{ "file": "tests/eval.test.ts" }],
+      "blockers": []
+    },
+    {
+      "id": "Investment", "title": "Investment and procurement (adoption decision inputs)",
+      "evidence": [],
+      "blockers": [
+        { "what": "Paired-review results and incumbent trial from the M5 pilot", "owner": "sponsor", "link": "https://github.com/QuintinBotes/architecture-intelligence-agent/blob/main/docs/implementation-plan.md" },
+        { "what": "Pilot latency and three-year cost (the load report is synthetic laptop figures)", "owner": "sponsor, procurement", "link": "https://github.com/QuintinBotes/architecture-intelligence-agent/blob/main/docs/implementation-plan.md" }
+      ]
+    },
+    {
+      "id": "Privacy", "title": "Privacy, retention and residency approval", "permission": true,
+      "evidence": [
+        { "file": "tests/policy.audit.test.ts" },
+        { "file": "tests/ops.metrics.test.ts" },
+        { "file": "tests/synthesis.test.ts", "name": "redact|T11" }
+      ],
+      "blockers": [
+        { "what": "Signed data-flow review", "owner": "security, privacy, data owner", "link": "https://github.com/QuintinBotes/architecture-intelligence-agent/blob/main/docs/security-and-privacy.md" }
+      ]
+    }
+  ]
+}
