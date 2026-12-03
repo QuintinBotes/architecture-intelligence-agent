@@ -20,6 +20,10 @@ Use this matrix as the review checklist, not evidence that any tests have alread
 
 No P0 delivery claim may be closed solely by a mock if real source behavior is part of the requirement. Mark rows not applicable, blocked, failed or passed with explanation; permission failures are never waived by good search scores.
 
+## Generated status (feature 017)
+
+The status of record for each row above is the release report CI generates from that build's test results: the `release-report` artifact of the `check` job (`build/release-report.md` and `.json`). [`requirements.json`](requirements.json) maps every row to its tests, evidence ceiling and blockers with owners; `tests/release-report.test.ts` fails if a row of the table above or a test file is missing from it. The delivery status table below is narrative and explains the evidence; where it disagrees with the generated report, the report wins.
+
 ## Delivery status (updated 2026-12-03)
 
 Build: working tree of this repository, Proofmesh `513dd697` (`0.1.0+513dd69`, store 0.21, the `scripts/install-proofmesh.sh` pin), no model, policy `FixtureAuthority`, fixture `fixtures/checkout`. Evidence: `npm test` 316/316 passing on the pinned build (PostgreSQL ledger tests included); `npm run demo` output in `build/review/`.
