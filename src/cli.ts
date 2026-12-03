@@ -1,11 +1,15 @@
 #!/usr/bin/env node
 // archintel: read-only Architecture Intelligence Agent. Errors shown here never name hidden items.
+import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { authorizedView, FixtureAuthority, type AuthorityConfig } from './authz.ts';
 import { ingestFixture, runDemo, writeOutput } from './demo.ts';
 import { loadIngest, openLedger, runRecord } from './ledger/port.ts';
 import { reviewPacket } from './packet.ts';
+import { AuditLog } from './policy/audit.ts';
+import { PolicyBroker } from './policy/broker.ts';
+import { authenticate } from './policy/identity.ts';
 import { queryEvidence } from './retrieval/lexical.ts';
 import { PublicError, stableStringify } from './util.ts';
 
@@ -14,8 +18,10 @@ const USAGE = `usage: archintel <command>
       build the synthetic fixture, ingest it and write a review packet
   ingest-fixture --ledger <dir|postgres-url> [--fixture <dir>]
       worker step only: build and ingest the fixture into a ledger (runs git and Proofmesh)
-  review --ledger <dir|postgres-url> --authority <file> --principal <name> --out <dir>
-      query step only: authorize, compare and render from a ledger; spawns no process
+  review --ledger <dir|postgres-url> --authority <file> (--token <file> --jwks <file> | --principal <name>) --out <dir>
+      query step only: authenticate, authorize, compare and render from a ledger; spawns no
+      process; appends a private-text-free audit trail (ARCHINTEL_AUDIT_KEY keys its handles).
+      --principal names a fixture principal without a token (demo and tests only)
   query --ledger <dir|postgres-url> --authority <file> --principal <name> --concern <text>
       query step only: up to 12 authorized evidence spans for a concern, as JSON; spawns no process
   migrate --admin-url <postgres-url>
@@ -47,16 +53,33 @@ async function main(argv: string[]): Promise<number> {
     return 0;
   }
   if (cmd === 'review') {
-    const v = opt(rest, ['ledger', 'authority', 'principal', 'out']);
-    if (!v.ledger || !v.authority || !v.principal || !v.out) return usage();
-    const authority = new FixtureAuthority(JSON.parse(readFileSync(v.authority, 'utf8')) as AuthorityConfig);
-    const principal = authority.principal(v.principal);
+    const v = opt(rest, ['ledger', 'authority', 'principal', 'token', 'jwks', 'out']);
+    if (!v.ledger || !v.authority || !v.out || !(v.token ? v.jwks : v.principal)) return usage();
+    const cfg = JSON.parse(readFileSync(v.authority, 'utf8')) as AuthorityConfig;
+    const authority = new FixtureAuthority(cfg);
+    // Authenticate before opening anything; the tenant comes from the issuer, never from the request.
+    const principal = v.token
+      ? authenticate(readFileSync(v.token, 'utf8').trim(), [{ issuer: cfg.issuer, tenant: cfg.tenant, audience: cfg.audience, jwks: JSON.parse(readFileSync(v.jwks!, 'utf8')) }], Date.now() / 1000)
+      : authority.principal(v.principal!);
+    // Without a configured key, handles are still pseudonymous but cannot be linked across runs.
+    const audit = new AuditLog(process.env.ARCHINTEL_AUDIT_KEY ?? randomBytes(32).toString('hex'), principal.tenant, randomUUID());
+    const started = performance.now();
+    let versions: Record<string, string> | undefined;
+    let errorClass: string | undefined;
     const ledger = await openLedger(v.ledger);
-    // The tenant comes from the verified principal, never from a request field.
-    const ingest = await loadIngest(ledger, principal.tenant).finally(() => ledger.close());
-    const { files } = reviewPacket({ ingest, authority, principal });
-    writeOutput(v.out, files);
-    process.stdout.write(`wrote ${Object.keys(files).length} files to ${v.out}\n`);
+    try {
+      const ingest = await loadIngest(ledger, principal.tenant);
+      versions = ingest.versions;
+      const { files } = reviewPacket({ ingest, authority, principal, audit });
+      writeOutput(v.out, files);
+      process.stdout.write(`wrote ${Object.keys(files).length} files to ${v.out}\n`);
+    } catch (e) {
+      errorClass = e instanceof PublicError ? e.code : 'INTERNAL';
+      throw e;
+    } finally {
+      audit.record({ operation: 'review', principal, gate: errorClass ? 'fail' : 'pass', errorClass, ms: Math.round(performance.now() - started), versions });
+      await ledger.appendAudit(principal.tenant, audit.events).finally(() => ledger.close());
+    }
     return 0;
   }
   if (cmd === 'catalog') {
@@ -74,7 +97,7 @@ async function main(argv: string[]): Promise<number> {
     const principal = authority.principal(v.principal);
     const ledger = await openLedger(v.ledger);
     const ingest = await loadIngest(ledger, principal.tenant).finally(() => ledger.close());
-    const view = authorizedView(ingest.corpus, principal, authority, ['retrieve']);
+    const view = authorizedView(ingest.corpus, principal, new PolicyBroker(authority), ['retrieve']);
     process.stdout.write(stableStringify(queryEvidence(view, { concern: v.concern }, { asOf: ingest.scenario.asOf })));
     return 0;
   }

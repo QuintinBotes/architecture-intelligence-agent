@@ -1,6 +1,7 @@
 // One logical schema for both ledger implementations. Field names are the model's camelCase;
 // columns are snake_case. Every table also has `tenant` and an insertion-order `seq`.
 import type { Corpus } from '../model.ts';
+import { AUDIT_FIELDS } from '../policy/audit.ts';
 
 export interface Table {
   name: string;
@@ -29,6 +30,8 @@ export const TABLES: Table[] = [
     json: ['revisionIds'], bool: ['redactedSinceCapture'], mutable: ['redactedSinceCapture'] },
   { name: 'derivation', key: ['inputId', 'outputId', 'transformVersion'], fields: ['inputId', 'outputId', 'transformVersion', 'runId'], json: [], mutable: [] },
   { name: 'run', key: ['id'], fields: ['id', 'scenario', 'versions', 'limitations', 'baselineCommit'], json: ['scenario', 'versions', 'limitations'], mutable: [] },
+  // Append-only, private-text-free audit trail (feature 005). Numbers ride as JSON to round-trip typed.
+  { name: 'audit_event', key: ['id'], fields: [...AUDIT_FIELDS], json: ['epoch', 'ms', 'versions'], mutable: [] },
 ];
 
 export const col = (f: string) => f.replace(/[A-Z]/g, (c) => '_' + c.toLowerCase());

@@ -11,9 +11,11 @@ import pg from 'pg';
 import { ingestFixture, type FixtureRun } from '../src/demo.ts';
 import { loadIngest, runRecord, type Ledger } from '../src/ledger/port.ts';
 import { migratePg, PgLedger } from '../src/ledger/pg.ts';
+import { TABLES } from '../src/ledger/schema.ts';
 import { LocalLedger } from '../src/ledger/sqlite.ts';
 import type { Corpus } from '../src/model.ts';
 import { reviewPacket } from '../src/packet.ts';
+import { AuditLog } from '../src/policy/audit.ts';
 import { PublicError } from '../src/util.ts';
 
 const PG = process.env.ARCHINTEL_PG_URL;
@@ -106,6 +108,19 @@ function contract(name: string, open: () => Promise<Ledger>, rawUpdate: (tenant:
       const after = c.snapshots.find((s) => s.id === snap.id)!;
       assert.equal(after.redactedSinceCapture, true);
       assert.ok(!after.revisionIds.includes(victim));
+    });
+
+    test('audit events round-trip typed, stay per tenant and cannot be changed or deleted (feature 005 FR-006)', async () => {
+      const [t, other] = [`aud-${uniq()}`, `aud-${uniq()}`];
+      const log = new AuditLog('test-key', t, `req-${uniq()}`);
+      log.record({ operation: 'decide', principal: run.authority.principal('reviewer'), item: 'wiki-a|81|7', purpose: 'export', gate: 'allow', epoch: 1 });
+      log.record({ operation: 'review', gate: 'pass', ms: 12, versions: { parser: '1' } });
+      await L.appendAudit(t, log.events);
+      assert.deepEqual(await L.audit(t), log.events);
+      assert.deepEqual(await L.audit(other), []);
+      await assert.rejects(rawUpdate(t, `UPDATE audit_event SET gate = 'deny'`));
+      await assert.rejects(rawUpdate(t, `DELETE FROM audit_event`));
+      assert.deepEqual(await L.audit(t), log.events);
     });
   });
 }
@@ -217,5 +232,12 @@ describe('postgres ledger', { skip: !PG && 'ARCHINTEL_PG_URL not set' }, () => {
       const r = (await c.query(`SELECT rolbypassrls, rolsuper FROM pg_roles WHERE rolname = current_user`)).rows[0];
       assert.deepEqual(r, { rolbypassrls: false, rolsuper: false });
     });
+  });
+
+  test('every ledger table, including ones added later such as audit_event, has forced row-level security', async () => {
+    const names = TABLES.map((t) => t.name);
+    assert.ok(names.includes('audit_event'));
+    const rows = (await admin.query(`SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname = ANY($1) AND relkind = 'r' AND relnamespace = current_schema()::regnamespace ORDER BY relname`, [names])).rows;
+    assert.deepEqual(rows, [...names].sort().map((relname) => ({ relname, relrowsecurity: true, relforcerowsecurity: true })));
   });
 });

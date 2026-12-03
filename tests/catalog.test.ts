@@ -10,6 +10,7 @@ import { authorizedView } from '../src/authz.ts';
 import { catalogReport, gatesFor, loadCatalog, loadGates, loadPacks, promotionCheck, validateCard, type GateFile } from '../src/catalog.ts';
 import { ingestFixture } from '../src/demo.ts';
 import { detect, evaluateFixtures, type Facts } from '../src/detect.ts';
+import { PolicyBroker } from '../src/policy/broker.ts';
 
 const ROOT = join(import.meta.dirname, '..');
 const PUBSUB = 'unknot/messaging.publish-subscribe';
@@ -85,7 +86,7 @@ describe('T08 / SC-001 no forced match (publish-subscribe detector)', () => {
   test('runs over the checkout authorized view: one visible subscriber, so it abstains', async () => {
     const run = await ingestFixture();
     try {
-      const view = authorizedView(run.ingest.corpus, run.authority.principal('reviewer'), run.authority, ['retrieve', 'cite']);
+      const view = authorizedView(run.ingest.corpus, run.authority.principal('reviewer'), new PolicyBroker(run.authority), ['retrieve', 'cite']);
       const d = detect(view, PUBSUB);
       assert.equal(d.result, 'abstain');
       assert.ok(d.hypotheses.every((h) => h.status === 'abstain' && h.state === 'target'));
