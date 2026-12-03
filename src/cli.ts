@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { authorizedView, FixtureAuthority, type AuthorityConfig } from './authz.ts';
 import { FixtureConnector } from './connectors/fixture.ts';
-import { ingestFixture, runDemo, writeOutput } from './demo.ts';
+import { ingestFixture, provenance, runDemo, writeOutput } from './demo.ts';
 import { fixturePath, loadJson, type Mappings, type Scenario } from './ingest.ts';
 import { loadIngest, openLedger, runRecord } from './ledger/port.ts';
 import { reviewPacket } from './packet.ts';
@@ -23,13 +23,20 @@ const USAGE = `usage: archintel <command>
       build the synthetic fixture, ingest it and write a review packet
   ingest-fixture --ledger <dir|postgres-url> [--fixture <dir>]
       worker step only: build and ingest the fixture into a ledger (runs git and Proofmesh)
-  worker run --ledger <dir|postgres-url> --scope <git-a|wiki-a> [--fixture <dir>] [--phase backfill|incremental|reconcile]
-      worker step only: sync one fixture scope through the connector port; resumes after a crash
-  review --ledger <dir|postgres-url> --authority <file> (--token <file> --jwks <file> | --principal <name>) --out <dir>
+  worker run --ledger <dir|postgres-url> --scope <git-a|wiki-a> [--fixture <dir>] [--phase backfill|incremental|reconcile] [--tombstones <file>]
+      worker step only: sync one fixture scope through the connector port; resumes after a crash.
+      An authoritative delete hides at once and appends a tombstone to the --tombstones log
+  purge --ledger <dir|purge-role-url> --tenant <id> [--tombstones <file>] [--staging <dir>]
+      purge step only: replay logged tombstones, remove everything derived from deleted items,
+      clear managed export staging, expire audit events past retention, then verify by inventory
+  restore --ledger <dir|purge-role-url> --tenant <id> --tombstones <file> --backup <id> [--staging <dir>] [--scopes <a,b>] [--fixture <dir>]
+      fence a restored copy, replay and purge, reconcile the given scopes, verify, and open only if clean
+  review --ledger <dir|postgres-url> --authority <file> (--token <file> --jwks <file> | --principal <name>) --out <dir> [--tombstones <file>]
       query step only: authenticate, authorize, compare and render from a ledger; spawns no
       process; appends a private-text-free audit trail (ARCHINTEL_AUDIT_KEY keys its handles).
+      Serves nothing while the ledger is fenced or lags the --tombstones log
       --principal names a fixture principal without a token (demo and tests only)
-  query --ledger <dir|postgres-url> --authority <file> --principal <name> --concern <text>
+  query --ledger <dir|postgres-url> --authority <file> --principal <name> --concern <text> [--tombstones <file>]
       query step only: up to 12 authorized evidence spans for a concern, as JSON; spawns no process
   migrate --admin-url <postgres-url>
       release step only: create or upgrade the server ledger schema as its owning role
@@ -40,6 +47,13 @@ const USAGE = `usage: archintel <command>
 
 const opt = (rest: string[], names: string[]) =>
   parseArgs({ args: rest, options: Object.fromEntries(names.map((n) => [n, { type: 'string' as const }])) }).values as Record<string, string | undefined>;
+
+/** Worker options for one fixture scope through the fixture connector. */
+const fixtureWorker = (fixture: string, ledger: WorkerOptions['ledger'], scope: string, work: string, tombstoneLog?: string): WorkerOptions => ({
+  ledger, scope, connector: FixtureConnector.fromFixture(fixture, work), tombstoneLog,
+  tenant: loadJson<AuthorityConfig>(join(fixture, 'authority.json')).tenant,
+  mappings: loadJson<Mappings>(join(fixture, 'mappings.json')), capturedAt: loadJson<Scenario>(join(fixture, 'scenario.json')).asOf,
+});
 
 async function main(argv: string[]): Promise<number> {
   const [cmd, ...rest] = argv;
@@ -62,7 +76,7 @@ async function main(argv: string[]): Promise<number> {
     return 0;
   }
   if (cmd === 'worker') {
-    const v = opt(rest.slice(1), ['ledger', 'scope', 'fixture', 'phase']);
+    const v = opt(rest.slice(1), ['ledger', 'scope', 'fixture', 'phase', 'tombstones']);
     if (rest[0] !== 'run' || !v.ledger || !v.scope || (v.phase && !['backfill', 'incremental', 'reconcile'].includes(v.phase))) return usage();
     const fixture = v.fixture ?? fixturePath('checkout');
     const work = mkdtempSync(join(tmpdir(), 'archintel-worker-'));
@@ -72,9 +86,7 @@ async function main(argv: string[]): Promise<number> {
     const seen = new Map<string, number>();
     try {
       const o: WorkerOptions = {
-        ledger, scope: v.scope, connector: FixtureConnector.fromFixture(fixture, work),
-        tenant: loadJson<AuthorityConfig>(join(fixture, 'authority.json')).tenant,
-        mappings: loadJson<Mappings>(join(fixture, 'mappings.json')), capturedAt: loadJson<Scenario>(join(fixture, 'scenario.json')).asOf,
+        ...fixtureWorker(fixture, ledger, v.scope, work, v.tombstones),
         checkpoint: (name) => {
           seen.set(name, (seen.get(name) ?? 0) + 1);
           if (killAt === `${name}#${seen.get(name)}`) process.exit(137);
@@ -86,8 +98,27 @@ async function main(argv: string[]): Promise<number> {
     } finally { await ledger.close(); rmSync(work, { recursive: true, force: true }); }
     return 0;
   }
+  if (cmd === 'purge' || cmd === 'restore') {
+    const v = opt(rest, ['ledger', 'tenant', 'tombstones', 'staging', 'backup', 'scopes', 'fixture']);
+    if (!v.ledger || !v.tenant || (cmd === 'restore' && (!v.tombstones || !v.backup))) return usage();
+    const { purge } = await import('./purge/purge.ts');
+    const { restore } = await import('./purge/restore.ts');
+    const ledger = await openLedger(v.ledger);
+    const work = mkdtempSync(join(tmpdir(), 'archintel-restore-'));
+    const now = new Date().toISOString();
+    try {
+      const out = cmd === 'purge'
+        ? await purge(ledger, v.tenant, { now, log: v.tombstones, staging: v.staging })
+        : await restore(ledger, v.tenant, {
+          backupId: v.backup!, log: v.tombstones!, now, staging: v.staging,
+          revalidate: async () => { for (const s of v.scopes?.split(',') ?? []) await runJob(fixtureWorker(v.fixture ?? fixturePath('checkout'), ledger, s, work), 'reconcile'); },
+        });
+      process.stdout.write(stableStringify(out));
+      return 'failures' in out && out.failures.length ? 1 : 0;
+    } finally { await ledger.close(); rmSync(work, { recursive: true, force: true }); }
+  }
   if (cmd === 'review') {
-    const v = opt(rest, ['ledger', 'authority', 'principal', 'token', 'jwks', 'out']);
+    const v = opt(rest, ['ledger', 'authority', 'principal', 'token', 'jwks', 'out', 'tombstones']);
     if (!v.ledger || !v.authority || !v.out || !(v.token ? v.jwks : v.principal)) return usage();
     const cfg = JSON.parse(readFileSync(v.authority, 'utf8')) as AuthorityConfig;
     const authority = new FixtureAuthority(cfg);
@@ -102,10 +133,10 @@ async function main(argv: string[]): Promise<number> {
     let errorClass: string | undefined;
     const ledger = await openLedger(v.ledger);
     try {
-      const ingest = await loadIngest(ledger, principal.tenant);
+      const ingest = await loadIngest(ledger, principal.tenant, undefined, v.tombstones);
       versions = ingest.versions;
-      const { files } = reviewPacket({ ingest, authority, principal, audit });
-      writeOutput(v.out, files);
+      const { packet, files } = reviewPacket({ ingest, authority, principal, audit });
+      writeOutput(v.out, files, provenance(packet));
       process.stdout.write(`wrote ${Object.keys(files).length} files to ${v.out}\n`);
     } catch (e) {
       errorClass = e instanceof PublicError ? e.code : 'INTERNAL';
@@ -125,12 +156,12 @@ async function main(argv: string[]): Promise<number> {
     return 0;
   }
   if (cmd === 'query') {
-    const v = opt(rest, ['ledger', 'authority', 'principal', 'concern']);
+    const v = opt(rest, ['ledger', 'authority', 'principal', 'concern', 'tombstones']);
     if (!v.ledger || !v.authority || !v.principal || !v.concern) return usage();
     const authority = new FixtureAuthority(JSON.parse(readFileSync(v.authority, 'utf8')) as AuthorityConfig);
     const principal = authority.principal(v.principal);
     const ledger = await openLedger(v.ledger);
-    const ingest = await loadIngest(ledger, principal.tenant).finally(() => ledger.close());
+    const ingest = await loadIngest(ledger, principal.tenant, undefined, v.tombstones).finally(() => ledger.close());
     const view = authorizedView(ingest.corpus, principal, new PolicyBroker(authority), ['retrieve']);
     process.stdout.write(stableStringify(queryEvidence(view, { concern: v.concern }, { asOf: ingest.scenario.asOf })));
     return 0;

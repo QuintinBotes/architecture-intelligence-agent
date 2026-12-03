@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { FixtureAuthority, type AuthorityConfig } from './authz.ts';
 import { fixturePath, ingest, loadJson, type Ingest, type Mappings, type Scenario } from './ingest.ts';
-import { reviewPacket, type PacketRequest } from './packet.ts';
+import { reviewPacket, type Packet, type PacketRequest } from './packet.ts';
 import { LocalLedger } from './ledger/sqlite.ts';
 import { loadIngest, runRecord, type Ledger } from './ledger/port.ts';
 import { buildFixtureRepo } from './sources/git.ts';
@@ -55,8 +55,12 @@ export async function ingestFixture(fixtureDir = fixturePath('checkout'), opts: 
   };
 }
 
+/** Which policy epoch and revisions an output was computed from, so purge and revocation can retire it (feature 004). */
+export interface Provenance { epoch: number; revisions: string[] }
+export const provenance = (p: Packet): Provenance => ({ epoch: p.policyEpoch, revisions: p.view.revisions.map((r) => r.id) });
+
 /** Write files atomically into a directory this tool owns; refuse unrelated directories. */
-export function writeOutput(out: string, files: Record<string, string>) {
+export function writeOutput(out: string, files: Record<string, string>, prov?: Provenance) {
   const dir = resolve(out);
   if (existsSync(dir) && readdirSync(dir).length && !existsSync(join(dir, MARKER))) {
     throw new PublicError('OUTPUT_REFUSED', `Refusing to write into ${out}: it exists and was not created by archintel`);
@@ -64,14 +68,14 @@ export function writeOutput(out: string, files: Record<string, string>) {
   mkdirSync(dirname(dir), { recursive: true });
   const staging = mkdtempSync(join(dirname(dir), '.archintel-staging-'));
   for (const [name, content] of Object.entries(files)) writeFileSync(join(staging, name), content, { mode: 0o600 });
-  writeFileSync(join(staging, MARKER), 'archintel review packet\n', { mode: 0o600 });
+  writeFileSync(join(staging, MARKER), prov ? JSON.stringify(prov) : 'archintel review packet\n', { mode: 0o600 });
   rmSync(dir, { recursive: true, force: true });
   renameSync(staging, dir);
 }
 
 export function runDemo(principalName: string, out: string, run: FixtureRun, hooks?: PacketRequest['hooks']): Record<string, string> {
   const principal = run.authority.principal(principalName);
-  const { files } = reviewPacket({ ingest: run.ingest, authority: run.authority, principal, hooks });
-  writeOutput(out, files);
+  const { packet, files } = reviewPacket({ ingest: run.ingest, authority: run.authority, principal, hooks });
+  writeOutput(out, files, provenance(packet));
   return files;
 }

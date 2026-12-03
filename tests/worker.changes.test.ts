@@ -6,7 +6,10 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { FixtureConnector } from '../src/connectors/fixture.ts';
 import type { ItemRef } from '../src/connectors/port.ts';
-import { fixturePath } from '../src/ingest.ts';
+import { authorizedView, FixtureAuthority, type AuthorityConfig } from '../src/authz.ts';
+import { fixturePath, loadJson } from '../src/ingest.ts';
+import { PolicyBroker } from '../src/policy/broker.ts';
+import { hid } from '../src/util.ts';
 import { runJob, runWorker } from '../src/worker/worker.ts';
 import { item, md, page, setup, T } from './worker-helpers.ts';
 
@@ -57,17 +60,25 @@ test('a Git rename is a link for review; the old path is not retired', async () 
   assert.deepEqual([link.kind, link.subject, link.object, link.attrs.review], ['proposed', moved.id, old.id, 'pending']);
 });
 
-test('a move across scopes is hidden for a fresh permission decision, never served under the old scope', async () => {
+test('a move across scopes gets a fresh permission decision under its new scope, never the old grant (feature 004)', async () => {
   const { o, L, fx } = setup();
   await runWorker(o);
+  const authority = new FixtureAuthority(loadJson<AuthorityConfig>(fixturePath('checkout', 'authority.json')));
+  const sees81 = async (who: string) => authorizedView(await L.corpus(T), authority.principal(who), new PolicyBroker(authority), ['retrieve'])
+    .revisions.some((r) => r.itemId === hid('item', 'wiki-a', '81'));
+  assert.ok(await sees81('reviewer'));
   fx.add('wiki-a', { op: 'rename', at: LATER, ref: page('81', 8, LATER, 'space-SRE'), from: page('81', 7, '2026-10-15T09:00:00Z') }, () => md('ADR-7', 'Checkout calls settlement synchronously.'));
   await runJob(o, 'incremental');
-  assert.equal((await item(L, '81')).lifecycle, 'hidden');
-  // A later edit at the new location does not bring it back under the old parent's grant.
-  fx.add('wiki-a', { op: 'upsert', at: '2026-12-03T00:00:00Z', ref: page('81', 9, '2026-12-03T00:00:00Z', 'space-SRE') }, () => md('ADR-7', 'Checkout calls settlement.'));
+  assert.deepEqual([(await item(L, '81')).lifecycle, (await item(L, '81')).parents], ['active', ['space-SRE']]);
+  // History moves with the page: no revision of it is served under the old space's grant.
+  assert.equal(await sees81('reviewer'), false);
+  assert.equal(await sees81('sre'), true);
+  assert.ok(authority.calls.some((c) => c.ref.nativeId === '81' && c.ref.scope === 'space-SRE'));
+  // A stale event from the old space never moves the scope back.
+  fx.add('wiki-a', { op: 'upsert', at: '2026-12-03T00:00:00Z', ref: page('81', 7, '2026-10-15T09:00:00Z') }, () => md('ADR-7', 'Old.'));
   await runJob(o, 'incremental');
-  assert.equal((await item(L, '81')).lifecycle, 'hidden');
-  assert.deepEqual((await L.state(T, 'coverage')).map((c) => [c.state, c.reason]), [['partial', 'moved-scope']]);
+  assert.deepEqual((await item(L, '81')).parents, ['space-SRE']);
+  assert.deepEqual((await L.state(T, 'coverage')).map((c) => c.state), ['complete']);
 });
 
 test('an authoritative delete marks the item deleted; its evidence stays for history', async () => {

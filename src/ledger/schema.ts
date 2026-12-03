@@ -13,11 +13,14 @@ export interface Table {
   bool?: string[];
   /** Fields that may change after insert; all others are immutable (enforced by trigger). */
   mutable: string[];
+  /** Written only by the purge role (feature 004); the application role may only read it. */
+  purgeOnly?: boolean;
 }
 
 export const TABLES: Table[] = [
+  // `parents` is the item's current authorization scope; it moves forward with the head (a moved page gets a fresh decision).
   { name: 'item', corpusKey: 'items', key: ['id'], unique: ['instance', 'nativeId'],
-    fields: ['id', 'instance', 'nativeId', 'kind', 'parents', 'lifecycle', 'currentRevision'], json: ['parents'], mutable: ['lifecycle', 'currentRevision'] },
+    fields: ['id', 'instance', 'nativeId', 'kind', 'parents', 'lifecycle', 'currentRevision'], json: ['parents'], mutable: ['lifecycle', 'currentRevision', 'parents'] },
   { name: 'revision', corpusKey: 'revisions', key: ['id'], unique: ['itemId', 'nativeRevision', 'parserVersion'],
     fields: ['id', 'itemId', 'nativeRevision', 'capturedAt', 'authoredAt', 'mediaType', 'bodyDigest', 'parserVersion', 'classification', 'sourceLocator', 'coverage', 'title', 'purgedAt'],
     json: [], mutable: ['purgedAt', 'title'] },
@@ -39,6 +42,11 @@ export const TABLES: Table[] = [
   { name: 'quarantine', key: ['id'], fields: ['id', 'scope', 'itemId', 'revision', 'errorClass', 'attempts', 'firstSeen', 'lastSeen'], json: [],
     mutable: ['revision', 'errorClass', 'attempts', 'lastSeen'] },
   { name: 'coverage', key: ['id'], fields: ['id', 'scope', 'state', 'reason'], json: [], mutable: ['state', 'reason'] },
+  // Feature 004. Deletion tombstones: an item handle, a reason class and two clocks, never private text. Never deleted.
+  { name: 'tombstone', key: ['id'], fields: ['id', 'itemId', 'reasonClass', 'eventAt', 'capturedAt', 'epoch'], json: ['epoch'], mutable: [] },
+  { name: 'purge_job', key: ['id'], fields: ['id', 'tombstoneId', 'state', 'stores', 'counts', 'verified', 'at'], json: ['stores', 'counts'],
+    mutable: ['state', 'stores', 'counts', 'verified', 'at'], purgeOnly: true },
+  { name: 'restore_fence', key: ['id'], fields: ['id', 'backupId', 'state', 'at'], json: [], mutable: ['state', 'at'], purgeOnly: true },
 ];
 
 export const col = (f: string) => f.replace(/[A-Z]/g, (c) => '_' + c.toLowerCase());

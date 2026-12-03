@@ -7,6 +7,7 @@ import { extractMarkdown } from '../extract/adr.ts';
 import { addWikiVersion, builder, deriveTargetRules, fileItem, fileRevision, type Mappings } from '../ingest.ts';
 import type { Head, Ledger, PageCommit } from '../ledger/port.ts';
 import type { Corpus } from '../model.ts';
+import { appendTombstones, buried, tombstoneOf, type Tombstone } from '../purge/tombstone.ts';
 import { canonicalText, hid, PublicError, sha256 } from '../util.ts';
 import { systemClock, withRetry, type Clock } from './retry.ts';
 
@@ -22,6 +23,10 @@ export interface WorkerOptions {
   jobDeadlineMs?: number; callTimeoutMs?: number; overlapMs?: number;
   /** Named step hook ('lease', 'page', 'revoked', 'staged', 'committed'); crash tests exit here. */
   checkpoint?: (name: string) => void;
+  /** Append-only tombstone log outside the ledger (feature 004); required wherever backups are restored. */
+  tombstoneLog?: string;
+  /** Current policy epoch, recorded on tombstones. */
+  epoch?: () => number;
 }
 
 const REMOVALS = new Set(['revoke', 'delete']);
@@ -67,7 +72,9 @@ export async function runJob(o: WorkerOptions, phase: Phase): Promise<Job> {
   // shortcut: reads the tenant's whole corpus once per job for stored parents and revisions; index by scope when corpora grow.
   const known = await ledger.corpus(tenant);
   const knownRevs = new Set(known.revisions.map((r) => r.id));
-  const parentOf = new Map(known.items.map((i) => [i.id, i.parents[0]]));
+  // A tombstoned item is never re-read unless the source shows a revision authored after its delete.
+  const tombs = new Map((await ledger.state(tenant, 'tombstone') as unknown as Tombstone[]).map((t) => [t.itemId, t]));
+  const isBuried = (ref: ItemRef) => buried(tombs.get(itemId(ref)), ref.authoredAt);
   const maxBytes = connector.capabilities().limits.maxBytes;
   const retry = <T>(fn: () => Promise<T>, key: string) =>
     withRetry(fn, { clock, seed: `${o.seed ?? scope}:${key}`, deadline, callTimeoutMs: o.callTimeoutMs ?? 30_000 });
@@ -109,10 +116,8 @@ export async function runJob(o: WorkerOptions, phase: Phase): Promise<Job> {
         });
       }
     }
-    heads.push({ itemId: itemId(ref), currentRevision: revId(ref), lifecycle: 'active' });
-    // Item parents are immutable: an item now under another scope is never served under the old one's grant.
-    if (!parentOf.has(itemId(ref))) parentOf.set(itemId(ref), ref.parent);
-    if (parentOf.get(itemId(ref)) !== ref.parent) { heads.push({ itemId: itemId(ref), lifecycle: 'hidden' }); reason('moved-scope'); }
+    // The head carries the revision's scope: a moved item is authorized under its new parent, never the old one's grant.
+    heads.push({ itemId: itemId(ref), currentRevision: revId(ref), lifecycle: 'active', parents: [ref.parent] });
   }
 
   await commit(empty(), [], [jobRow]);
@@ -150,7 +155,12 @@ export async function runJob(o: WorkerOptions, phase: Phase): Promise<Job> {
       // Revocations and deletes are applied first, in their own commit, before any content is read.
       const removals = changes.filter((ch) => REMOVALS.has(ch.op));
       if (removals.length) {
-        await commit(empty(), removals.map((ch) => ({ itemId: itemId(ch.ref), lifecycle: ch.op === 'delete' ? 'deleted' : 'hidden' })), []);
+        // An authoritative delete hides now and tombstones (log first, then ledger); a revoke only hides.
+        const dead = removals.filter((ch) => ch.op === 'delete').map((ch) => tombstoneOf(itemId(ch.ref), ch.at, at(), o.epoch?.() ?? null));
+        if (o.tombstoneLog) appendTombstones(o.tombstoneLog, tenant, dead);
+        for (const t of dead) tombs.set(t.itemId, t);
+        await commit(empty(), removals.map((ch) => ({ itemId: itemId(ch.ref), lifecycle: ch.op === 'delete' ? 'deleted' : 'hidden' })),
+          dead.map((rec) => ({ table: 'tombstone', rec: { ...rec } })));
         cp('revoked');
       }
       content = changes.filter((ch, i) => !REMOVALS.has(ch.op) && !changes.slice(i + 1).some((x) => REMOVALS.has(x.op) && x.ref.nativeId === ch.ref.nativeId));
@@ -159,13 +169,14 @@ export async function runJob(o: WorkerOptions, phase: Phase): Promise<Job> {
       content = [];
       for (const { ref, accessState } of page.entries as { ref: ItemRef; accessState: string }[]) {
         seen.add(itemId(ref));
+        if (isBuried(ref)) continue;
         if (accessState === 'denied') { heads.push({ itemId: itemId(ref), lifecycle: 'hidden' }); reason('forbidden'); }
-        else if (knownRevs.has(revId(ref)) && parentOf.get(itemId(ref)) === ref.parent) heads.push({ itemId: itemId(ref), currentRevision: revId(ref), lifecycle: 'active' });
+        else if (knownRevs.has(revId(ref))) heads.push({ itemId: itemId(ref), currentRevision: revId(ref), lifecycle: 'active', parents: [ref.parent] });
         else content.push({ op: 'upsert', at: ref.authoredAt, ref }); // missed change: read it now
       }
       job.watermark = page.watermark ?? job.watermark;
     }
-    for (const ch of content) await stage(ch, b, heads, state);
+    for (const ch of content) if (!isBuried(ch.ref)) await stage(ch, b, heads, state);
     deriveTargetRules(b);
     b.c.entities = [...b.entities.values()];
     const last = !page.next;

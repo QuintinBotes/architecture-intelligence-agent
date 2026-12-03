@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import type { Corpus } from '../model.ts';
 import type { AuditEvent } from '../policy/audit.ts';
 import { PublicError } from '../util.ts';
-import { checkTenant, derivations, HEAD_SQL, upsertSql, validateCorpus, type Ledger, type Lineage, type PageCommit, type RunRecord, type StateTable, type WriteStats } from './port.ts';
+import { checkTenant, derivations, HEAD_SQL, headParams, REDACT_SQL, removeSql, upsertSql, validateCorpus, type Ledger, type Lineage, type PageCommit, type Removal, type RunRecord, type WriteStats } from './port.ts';
 import { col, fromRow, SCHEMA_VERSION, TABLES, table, toRow, type Table } from './schema.ts';
 
 /** `$n` placeholders (PostgreSQL) as SQLite's numbered `?n`. */
@@ -19,7 +19,9 @@ export function sqliteDDL(t: Table): string[] {
   if (t.unique) out.push(`CREATE UNIQUE INDEX IF NOT EXISTS ${t.name}_idem ON ${t.name} (tenant, ${t.unique.map(col).join(', ')})`);
   const frozen = t.fields.filter((f) => !t.mutable.includes(f)).map(col);
   // Immutable columns: any UPDATE touching them aborts. Purge may only set the mutable markers.
-  out.push(`CREATE TRIGGER IF NOT EXISTS ${t.name}_immutable BEFORE UPDATE OF tenant, ${frozen.join(', ')} ON ${t.name}
+  // Recreated on open, so a column that became mutable (item.parents, feature 004) is writable in older files too.
+  out.push(`DROP TRIGGER IF EXISTS ${t.name}_immutable`);
+  out.push(`CREATE TRIGGER ${t.name}_immutable BEFORE UPDATE OF tenant, ${frozen.join(', ')} ON ${t.name}
     BEGIN SELECT RAISE(ABORT, 'ledger: ${t.name} is immutable'); END`);
   out.push(`CREATE TRIGGER IF NOT EXISTS ${t.name}_nodelete BEFORE DELETE ON ${t.name}
     WHEN (SELECT value FROM meta WHERE key = 'allow_delete') IS NOT '1'
@@ -57,12 +59,12 @@ export class LocalLedger implements Ledger {
 
   async commit(tenant: string, c: Corpus, page: PageCommit): Promise<WriteStats> {
     return this.#write(tenant, c, page.runId, (_, db) => {
-      for (const h of page.heads) db.prepare(positional(HEAD_SQL)).run(tenant, h.itemId, h.lifecycle, h.currentRevision ?? null);
+      for (const h of page.heads) db.prepare(positional(HEAD_SQL)).run(...(headParams(tenant, h) as never[]));
       for (const s of page.state) db.prepare(positional(upsertSql(table(s.table)))).run(tenant, ...(toRow(table(s.table), s.rec) as never[]));
     });
   }
 
-  async state(tenant: string, name: StateTable): Promise<Record<string, unknown>[]> {
+  async state(tenant: string, name: string): Promise<Record<string, unknown>[]> {
     const t = table(name);
     return (this.db(tenant).prepare(`SELECT * FROM ${t.name} WHERE tenant = ? ORDER BY rowid`).all(tenant) as Record<string, unknown>[]).map((r) => fromRow(t, r));
   }
@@ -120,6 +122,25 @@ export class LocalLedger implements Ledger {
     db.prepare('UPDATE revision SET purged_at = ?, title = NULL WHERE tenant = ? AND id = ? AND purged_at IS NULL').run(at, tenant, revisionId);
     db.prepare(`UPDATE snapshot SET redacted_since_capture = 1 WHERE tenant = ? AND EXISTS (SELECT 1 FROM json_each(snapshot.revision_ids) WHERE value = ?)`).run(tenant, revisionId);
     db.exec('COMMIT');
+  }
+
+  async remove(tenant: string, rows: Removal[], redact: string[]): Promise<Record<string, number>> {
+    const db = this.db(tenant);
+    const counts: Record<string, number> = {};
+    db.exec('BEGIN');
+    try {
+      // The delete guard opens inside this transaction only and is closed before commit: no other writer ever sees it open.
+      db.exec(`INSERT INTO meta (key, value) VALUES ('allow_delete', '1') ON CONFLICT(key) DO UPDATE SET value = '1'`);
+      for (const r of rows) {
+        const t = table(r.table);
+        const del = db.prepare(positional(removeSql(t)));
+        for (const k of r.keys) counts[t.name] = (counts[t.name] ?? 0) + Number(del.run(tenant, ...(t.key.map((f) => k[f]) as never[])).changes);
+      }
+      for (const id of redact) db.prepare(positional(REDACT_SQL)).run(tenant, id);
+      db.exec(`DELETE FROM meta WHERE key = 'allow_delete'`);
+      db.exec('COMMIT');
+    } catch (e) { db.exec('ROLLBACK'); throw e; }
+    return counts;
   }
 
   async appendAudit(tenant: string, events: AuditEvent[]): Promise<void> {
