@@ -1,0 +1,22 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: settlement
+spec:
+  type: service
+  lifecycle: production
+  owner: team-settlement
+  providesApis:
+    - settlement-v1
+---
+apiVersion: backstage.io/v1alpha1
+kind: API
+metadata:
+  name: settlement-v1
+  title: Settlement.v1
+spec:
+  type: openapi
+  lifecycle: production
+  owner: team-settlement
+  definition:
+    $text: ./openapi.yaml

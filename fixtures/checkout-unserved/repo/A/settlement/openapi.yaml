@@ -1,0 +1,12 @@
+openapi: 3.0.3
+info:
+  title: Settlement
+  version: v1
+paths:
+  /v1/settle:
+    post:
+      operationId: settle
+      summary: Settle an order synchronously.
+      responses:
+        "200":
+          description: Settled.

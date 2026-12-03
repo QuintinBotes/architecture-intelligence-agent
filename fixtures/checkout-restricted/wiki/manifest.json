@@ -1,0 +1,13 @@
+{
+  "format": "archintel-wiki-export/1",
+  "instance": "wiki-a",
+  "exportedAt": "2026-12-01T00:00:00Z",
+  "complete": true,
+  "pages": [
+    {"id": "81", "space": "SRE", "parent": "space-SRE", "versions": [
+      {"version": 6, "file": "pages/81/6.md", "authoredAt": "2026-09-01T09:00:00Z"},
+      {"version": 7, "file": "pages/81/7.md", "authoredAt": "2026-10-15T09:00:00Z"}]},
+    {"id": "99", "space": "SRE", "parent": "space-SRE", "versions": [
+      {"version": 1, "file": "pages/99/1.md", "authoredAt": "2026-11-10T09:00:00Z"}]}
+  ]
+}

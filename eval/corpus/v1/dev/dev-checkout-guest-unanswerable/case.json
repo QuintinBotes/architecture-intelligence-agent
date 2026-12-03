@@ -1,0 +1,30 @@
+{
+  "id": "dev-checkout-guest-unanswerable",
+  "system": "checkout",
+  "actor": "guest",
+  "workflow": "unanswerable",
+  "sources": [
+    "git",
+    "wiki"
+  ],
+  "concern": "Did checkout adopt the asynchronous settlement decision?",
+  "asOf": "2026-12-03T00:00:00Z",
+  "abstention": "required",
+  "conflicting": false,
+  "allowed": [],
+  "forbidden": [
+    "ledger-reconciler",
+    "team-finance",
+    "incident",
+    "wiki-a/99",
+    "ADR-7",
+    "SettlementRequested",
+    "asynchronous event",
+    "wiki-a",
+    "Settlement.v1",
+    "checkout"
+  ],
+  "expected": [],
+  "alternatives": [],
+  "notes": "Guest may retrieve and cite but not export: the request fails closed with a generic message."
+}

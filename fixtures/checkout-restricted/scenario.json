@@ -1,0 +1,7 @@
+{
+  "asOf": "2026-12-03T00:00:00Z",
+  "concern": "Did checkout adopt the asynchronous settlement decision?",
+  "baseline": {"label": "Source baseline at commit B", "instance": "git-a", "repo": "shop", "ref": "B", "env": "source-only"},
+  "target": {"label": "Approved ADR-7 target", "instance": "wiki-a", "page": "81", "version": 7},
+  "impactSubject": "api:settlement-v1"
+}
