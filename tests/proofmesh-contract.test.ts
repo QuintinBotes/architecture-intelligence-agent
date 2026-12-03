@@ -69,9 +69,13 @@ test('fixed upstream: catalog-info.yaml yields owner and providesApis at their l
   assert.ok(!s.facts.some((f) => f.type === 'owned_by' && f.source.qualifiedName === 'component:default/checkout'), 'no owner declared, none extracted');
 });
 
-// Flips when Proofmesh records the title; then name catalog entities by it and finish 009 T014 (SC-001).
-test('known gap proofmesh#940: a catalog entry\'s metadata.title is not recorded', () => {
-  assert.ok(!raw.includes('Settlement.v1'), 'settlement/catalog-info.yaml titles its API Settlement.v1');
+test('fixed upstream: a catalog entity carries its literal metadata.title and location in its signature (proofmesh#940)', () => {
+  const s = readSnapshotExport(raw);
+  const entity = (ref: string) => s.symbols.find((x) => x.qualifiedName === ref);
+  assert.match(entity('api:default/settlement-v1')?.signature ?? '', /; location: settlement; title: Settlement\.v1$/);
+  assert.match(entity('component:default/checkout')?.signature ?? '', /; location: checkout$/, 'no title written, none recorded');
+  const def = s.facts.find((f) => f.detail.rule === 'backstage_definition');
+  assert.equal(def?.targetFile, 'settlement/openapi.yaml', 'the API definition is linked to its file');
 });
 
 test('refuses an unknown export header', () => {

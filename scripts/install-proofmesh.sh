@@ -3,7 +3,7 @@
 # package registry yet (QuintinBotes/proofmesh#891), so it is built from a pinned clone.
 # Requires git, Node 22.18+ and pnpm 10 (corepack enable). Needs network access to clone and install.
 set -eu
-PIN="${PROOFMESH_COMMIT:-513dd6975be3cb4f4c1f647465272191a6d60e54}"
+PIN="${PROOFMESH_COMMIT:-6e62c51cf04e062d819b994be8a88c49828224ea}"
 REPO="${PROOFMESH_REPO:-https://github.com/QuintinBotes/proofmesh.git}"
 DEST="${PROOFMESH_DIR:-$(cd "$(dirname "$0")/.." && pwd)/.tools/proofmesh}"
 
