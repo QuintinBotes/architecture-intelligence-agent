@@ -50,12 +50,28 @@ test('the blob hash Proofmesh records equals sha256 of the bytes git stores', ()
   }
 });
 
-test('known gaps, tracked upstream: host not captured (#902), catalog facts absent (#903)', () => {
+test('fixed upstream: the HTTP call keeps its URL host (proofmesh#902)', () => {
   const s = readSnapshotExport(raw);
-  const all = JSON.stringify(s);
-  // These assertions flip when Proofmesh fixes the issues; update the importer then.
-  assert.ok(!all.includes('settlement.internal'), 'proofmesh#902 still open: host absent');
-  assert.ok(!s.facts.some((f) => f.type === 'owned_by'), 'proofmesh#903 still open: no owned_by from catalog-info');
+  const call = s.facts.find((f) => f.type === 'dispatches_to' && f.detail.rule === 'http_client');
+  assert.equal(call?.detail.url_host, 'settlement.internal');
+  assert.equal(call?.detail.url_path, '/v1/settle');
+  assert.equal(s.facts.find((f) => f.origin === 'contract_match' && f.type === 'dispatches_to')?.detail.host, 'settlement.internal');
+});
+
+test('fixed upstream: catalog-info.yaml yields owner and providesApis at their lines (proofmesh#903)', () => {
+  const s = readSnapshotExport(raw);
+  const rel = (relation: string) => s.facts.find((f) => f.detail.rule === 'backstage_relation' && f.detail.relation === relation && f.source.qualifiedName === 'component:default/settlement');
+  const owner = rel('owner');
+  assert.equal(owner?.type, 'owned_by');
+  assert.equal(owner.detail.ref, 'group:default/team-settlement');
+  assert.deepEqual([owner.evidence[0].path, owner.evidence[0].startLine], ['settlement/catalog-info.yaml', 8]);
+  assert.equal(rel('providesApis')?.target?.qualifiedName, 'api:default/settlement-v1');
+  assert.ok(!s.facts.some((f) => f.type === 'owned_by' && f.source.qualifiedName === 'component:default/checkout'), 'no owner declared, none extracted');
+});
+
+// Flips when Proofmesh records the title; then name catalog entities by it and finish 009 T014 (SC-001).
+test('known gap proofmesh#940: a catalog entry\'s metadata.title is not recorded', () => {
+  assert.ok(!raw.includes('Settlement.v1'), 'settlement/catalog-info.yaml titles its API Settlement.v1');
 });
 
 test('refuses an unknown export header', () => {

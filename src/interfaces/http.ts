@@ -11,6 +11,7 @@ export const LIMITS: HttpLimits = { maxBodyBytes: 64 * 1024, timeoutMs: 10_000 }
 
 const STATUS: Record<string, number> = {
   BAD_REQUEST: 400, UNAUTHENTICATED: 401, POLICY_BLOCK: 403, NOT_FOUND: 404, TOO_LARGE: 413, UNSUPPORTED_MEDIA_TYPE: 415, UNAVAILABLE: 503, TIMEOUT: 503,
+  SCOPE_MISMATCH: 409, AMBIGUOUS_MAPPING: 409, PARTIAL: 409, // the evidence cannot answer the comparison as asked
 };
 
 function readBody(req: IncomingMessage, max: number): Promise<string> {

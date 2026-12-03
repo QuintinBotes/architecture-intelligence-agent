@@ -10,7 +10,7 @@
       "attrs": {
         "mapping": "openapi-file"
       },
-      "createdBy": "proofmesh:build@0.3.0",
+      "createdBy": "proofmesh:build@0.3.3",
       "env": "source-only",
       "evidence": [
         "E1"
@@ -77,12 +77,13 @@
       "attrs": {
         "confidence": "1",
         "endpoint": "POST v1/settle",
+        "host": "settlement.internal",
         "origin": "contract_match",
         "path": "v1/settle",
         "resolution": "resolved",
         "rule": "http_route"
       },
-      "createdBy": "proofmesh:seams-http@1",
+      "createdBy": "proofmesh:seams-http@3",
       "env": "source-only",
       "evidence": [
         "E3",
@@ -140,7 +141,7 @@
       "kind": "inferred",
       "limitations": [
         "Inferred from static source: whether production runs this path is unknown",
-        "Extractor does not record the URL host (QuintinBotes/proofmesh#902); target identified by route contract match"
+        "Target identified by route contract match"
       ],
       "object": "settlement",
       "predicate": "interacts",
@@ -154,12 +155,16 @@
     },
     {
       "attrs": {
+        "absolute_url": "true",
         "direction": "outbound",
         "origin": "framework_adapter",
         "resolution": "resolved",
-        "rule": "http_client"
+        "rule": "http_client",
+        "url_host": "settlement.internal",
+        "url_path": "/v1/settle",
+        "url_scheme": "http"
       },
-      "createdBy": "proofmesh:python@0.3.3",
+      "createdBy": "proofmesh:python@0.3.6",
       "env": "source-only",
       "evidence": [
         "E4"
@@ -293,26 +298,6 @@
       "id": "gap_be17bbe39282bd46",
       "nextAction": "Ask the platform reviewer to name the owner; no team is invented.",
       "subject": "checkout ownership",
-      "target": {
-        "claimIds": [],
-        "evidence": [],
-        "text": "No owner specified in the target."
-      },
-      "unknowns": [
-        "Owner"
-      ],
-      "verdict": "Open question: no owner in visible evidence does not mean the component is unowned."
-    },
-    {
-      "baseline": {
-        "claimIds": [],
-        "evidence": [],
-        "text": "Unknown in visible evidence."
-      },
-      "classification": "open-question",
-      "id": "gap_f0e2dff017e74250",
-      "nextAction": "Ask the platform reviewer to name the owner; no team is invented.",
-      "subject": "settlement ownership",
       "target": {
         "claimIds": [],
         "evidence": [],

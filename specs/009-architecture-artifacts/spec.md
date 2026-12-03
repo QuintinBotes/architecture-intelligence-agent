@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-03
 
-**Status**: Draft · Partially **blocked**: catalog-declared components and ownership depend on [proofmesh#903](https://github.com/QuintinBotes/proofmesh/issues/903); cross-file HTTP host attribution on [proofmesh#902](https://github.com/QuintinBotes/proofmesh/issues/902).
+**Status**: Draft · Partially **blocked**: SC-001 (catalog in place of the reviewed mapping) on [proofmesh#940](https://github.com/QuintinBotes/proofmesh/issues/940); templated and malformed manifests and manifest environments on proofmesh#924, #925, #927.
 
 **Milestone**: M3 · **Requirements**: R1, R2, R3, R4 · **Eval cases**: T02, T03
 

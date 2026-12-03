@@ -1,7 +1,7 @@
 // Ledger port (feature 002): durable, tenant-isolated, immutable evidence. Two implementations
 // run the same logical schema: LocalLedger (node:sqlite, one file per tenant) and PgLedger
 // (PostgreSQL with row-level security). Callers pass the tenant from a verified principal only.
-import { supersede, type Ingest } from '../ingest.ts';
+import type { Ingest } from '../ingest.ts';
 import type { Claim, Corpus, SourceItem } from '../model.ts';
 import type { AuditEvent } from '../policy/audit.ts';
 import { readTombstones } from '../purge/tombstone.ts';
@@ -114,7 +114,6 @@ export async function loadIngest(ledger: Ledger, tenant: string, runId?: string,
   // Missing tenant data and forbidden data look the same to the caller.
   if (!run) throw new PublicError('POLICY_BLOCK', 'No evidence is available to this requester for export.');
   const corpus = await ledger.corpus(tenant);
-  supersede(corpus); // batches are written apart (worker pages), so supersession is applied over the whole ledger
   return { corpus, versions: run.versions, limitations: run.limitations, scenario: run.scenario, baselineCommit: run.baselineCommit };
 }
 

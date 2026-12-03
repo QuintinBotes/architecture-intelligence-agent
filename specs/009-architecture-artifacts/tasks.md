@@ -23,7 +23,7 @@ Blocked tasks stay unchecked and name the upstream issue (constitution VII).
 - [x] T005 [US2] Test then implementation: a Proofmesh `workload` fact is declared deployment intent with a limitation, never observed; no observed production claim (AS3, FR-003)
 - [ ] T006 [US2] Deployment intent carries the environment declared in the manifest — BLOCKED: proofmesh#927 (namespace not extracted; watch test flips)
 - [x] T007 [US2] OpenAPI operations as declared `exposes` claims anchored to their byte and line range, for files a reviewed mapping names (existing importer; checked in M1). Unmapped files need catalog API facts (proofmesh#903)
-- [ ] T008 [US2] OpenAPI remote/relative `$ref` reported partial — BLOCKED: proofmesh#926 (watch test)
+- [x] T008 [US2] OpenAPI remote/relative `$ref` reported partial (`external-ref` coverage, never fetched); unblocked by proofmesh#926
 
 ## Phase 3: User Story 3 - Infrastructure as code (P2)
 
@@ -34,9 +34,10 @@ Blocked tasks stay unchecked and name the upstream issue (constitution VII).
 
 ## Phase 4: User Story 1 - Declared ownership and APIs from catalogs (P1)
 
-- [ ] T013 [US1] Declared `owned_by` and `provides` from catalog entries, citing the entry — BLOCKED: proofmesh#903
-- [ ] T014 [US1] SC-001: checkout packet unchanged with components and APIs from catalog evidence instead of `mappings.json` — BLOCKED: proofmesh#903
-- [ ] T015 [US1] Duplicate catalog names → review required, no merge — BLOCKED: proofmesh#903
+- [x] T013 [US1] Declared `owned_by` and `provides` from catalog entries, citing the entry's value line (`tests/artifacts.ingest.test.ts`); unblocked by proofmesh#903
+- [ ] T014 [US1] SC-001: checkout packet unchanged with components and APIs from catalog evidence instead of `mappings.json` — BLOCKED: proofmesh#940 (`metadata.title` not recorded, so `Settlement.v1` cannot be named from the catalog; watch test in `tests/proofmesh-contract.test.ts`). Then import component locations (symbol signature) and API definition links
+- [x] T015 [US1] Duplicate catalog names → review required, no merge (`tests/artifacts.ingest.test.ts`)
+- [x] T020 HTTP contract rule with the URL host (proofmesh#902): same-route services infer an interaction only when Proofmesh narrows by a Compose service, and say so (`tests/ingest.http-host.test.ts`)
 
 ## Phase 5: Polish
 
@@ -44,6 +45,7 @@ Blocked tasks stay unchecked and name the upstream issue (constitution VII).
 - [x] T017 [P] `docs/support-matrix-artifacts.md` (FR-005)
 - [x] T018 [P] `docs/proofmesh-feedback.md` and `docs/traceability.md` R2/R3
 - [x] T019 M1 packet byte-identical; full suite and typecheck on both supported Proofmesh builds
+- [x] T021 Pin Proofmesh `513dd697` (store 0.21); M1 golden regenerated: adapter versions, the call's URL host, and settlement ownership now declared by its catalog entry
 
 ## Deferred (named, not built)
 
