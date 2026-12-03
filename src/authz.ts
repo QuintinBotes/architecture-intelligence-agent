@@ -1,6 +1,7 @@
 // Source-verified authorization (ADR-006). Every query works on an authorized view built from
 // live source decisions; hidden material is removed before any scoring, counting or traversal,
 // so outputs are computed as if it did not exist.
+import { MD_PARSER } from './extract/adr.ts';
 import type { Claim, Corpus, Decision, Principal, Purpose, Revision } from './model.ts';
 import type { PolicyBroker } from './policy/broker.ts';
 import { principalOf } from './policy/identity.ts';
@@ -119,7 +120,7 @@ export function authorizedView(corpus: Corpus, principal: Principal, broker: Pol
   const named = new Set(claims.flatMap((k) => [k.subject, k.object]));
   const revisions = corpus.revisions.filter((r) => allowedRev.has(r.id));
   const itemIds = new Set(revisions.map((r) => r.itemId));
-  return {
+  const view: Corpus = {
     items: corpus.items.filter((i) => itemIds.has(i.id)),
     revisions,
     spans,
@@ -129,6 +130,25 @@ export function authorizedView(corpus: Corpus, principal: Principal, broker: Pol
       .map((s) => ({ ...s, revisionIds: s.revisionIds.filter((r) => allowedRev.has(r)) }))
       .filter((s) => s.revisionIds.length > 0),
   };
+  supersede(view); // inside the view, so a hidden or purged superseding record changes nothing (T13, #50)
+  return view;
+}
+
+/**
+ * md1/supersession: an accepted record's supersedes link removes the target snapshots of the record
+ * (or page version) it supersedes. A proposed record's link is kept as a claim and changes nothing.
+ * Applied to an authorized view only; on a raw corpus it would let records the requester cannot see interfere.
+ */
+export function supersede(c: Corpus) {
+  const revOfSpan = new Map(c.spans.map((s) => [s.id, s.revisionId]));
+  const rev = new Map(c.revisions.map((r) => [r.id, r]));
+  const statusRevs = (subject: string) => c.claims.filter((k) => k.predicate === 'status' && k.subject === subject).flatMap((k) => rev.get(revOfSpan.get(k.evidence[0])!) ?? []);
+  const gone = new Set<string>();
+  for (const k of c.claims.filter((x) => x.createdBy === MD_PARSER && x.attrs.approval === 'accepted')) {
+    if (k.predicate === 'supersedes') for (const r of statusRevs(k.object)) gone.add(r.id);
+    if (k.predicate === 'supersedes_version') for (const r of statusRevs(k.subject)) if (r.nativeRevision === k.object) gone.add(r.id);
+  }
+  for (let i = c.snapshots.length - 1; i >= 0; i--) if (c.snapshots[i].state === 'target' && c.snapshots[i].revisionIds.some((r) => gone.has(r))) c.snapshots.splice(i, 1);
 }
 
 /**
