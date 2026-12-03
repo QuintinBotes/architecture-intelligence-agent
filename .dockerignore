@@ -1,0 +1,9 @@
+# Only what the image needs: package files, src, catalog, fixtures, vendor, the Proofmesh installer.
+*
+!package.json
+!package-lock.json
+!src/
+!catalog/
+!fixtures/
+!vendor/
+!scripts/install-proofmesh.sh

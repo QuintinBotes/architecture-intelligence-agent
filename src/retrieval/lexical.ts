@@ -9,6 +9,7 @@
 import { sourceRef } from '../authz.ts';
 import type { Corpus, Coverage, Selector } from '../model.ts';
 import { hid } from '../util.ts';
+import { timed } from '../ops/metrics.ts';
 
 export const MAX_LIMIT = 12;
 const K1 = 1.2, B = 0.75;
@@ -29,7 +30,9 @@ export const tokenize = (text: string): string[] =>
 /** Deterministic request ID unless the caller injects one. */
 export const requestId = (ctx: RequestContext, ...parts: unknown[]) => ctx.requestId ?? hid('req', ctx.asOf, ...parts);
 
-export function queryEvidence(view: Corpus, req: EvidenceRequest, ctx: RequestContext): EvidenceResult {
+export const queryEvidence = (view: Corpus, req: EvidenceRequest, ctx: RequestContext) => timed('query', () => queryEvidenceUntimed(view, req, ctx));
+
+function queryEvidenceUntimed(view: Corpus, req: EvidenceRequest, ctx: RequestContext): EvidenceResult {
   const text = req.query ?? req.concern;
   const limit = Math.min(Math.max(Math.trunc(req.limit ?? MAX_LIMIT), 1), MAX_LIMIT);
   // A denied snapshot and a nonexistent one both leave no documents.

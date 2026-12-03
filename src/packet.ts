@@ -7,6 +7,7 @@ import type { AuditLog } from './policy/audit.ts';
 import { PolicyBroker } from './policy/broker.ts';
 import { PublicError, sha256, stableStringify } from './util.ts';
 import { renderFiles } from './render.ts';
+import { countFallback, timed } from './ops/metrics.ts';
 
 export interface PacketRequest {
   ingest: Ingest;
@@ -74,9 +75,12 @@ export function buildPacket(req: PacketRequest, view: Corpus): Packet {
 }
 
 /** Authorize → build → recheck before render. Recomputes from still-authorized inputs, else fails closed. */
-export function reviewPacket(req: PacketRequest): { packet: Packet; files: Record<string, string> } {
+export const reviewPacket = (req: PacketRequest) => timed('review', () => reviewPacketUntimed(req));
+
+function reviewPacketUntimed(req: PacketRequest): { packet: Packet; files: Record<string, string> } {
   const broker = new PolicyBroker(req.authority, req.audit);
   for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt) countFallback('authz_changed');
     const view = authorizedView(req.ingest.corpus, req.principal, broker, PURPOSES);
     if (!view.revisions.length) throw new PublicError('POLICY_BLOCK', 'No evidence is available to this requester for export.');
     const packet = buildPacket(req, view);

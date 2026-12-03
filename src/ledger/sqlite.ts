@@ -36,11 +36,12 @@ export class LocalLedger implements Ledger {
     if (db) return db;
     mkdirSync(this.#dir, { recursive: true, mode: 0o700 });
     db = new DatabaseSync(join(this.#dir, `${tenant}.db`));
-    db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+    // Concurrent query processes share the file: wait (bounded) for a writer instead of failing.
+    db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
     db.exec('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)');
     const v = Number((db.prepare(`SELECT value FROM meta WHERE key = 'schema_version'`).get() as { value?: string } | undefined)?.value ?? 0);
     if (v > SCHEMA_VERSION) throw new PublicError('LEDGER_VERSION', 'Ledger was written by a newer version.');
-    db.exec('BEGIN');
+    db.exec('BEGIN IMMEDIATE'); // take the write lock up front so busy_timeout applies
     for (const t of TABLES) for (const s of sqliteDDL(t)) db.exec(s);
     db.prepare(`INSERT INTO meta (key, value) VALUES ('schema_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(String(SCHEMA_VERSION));
     db.exec('COMMIT');

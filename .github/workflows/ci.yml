@@ -2,6 +2,7 @@ name: ci
 on: [push, pull_request]
 permissions:
   contents: read
+# Third-party actions are pinned by full commit SHA; the tag is in the trailing comment.
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -15,16 +16,51 @@ jobs:
     env:
       ARCHINTEL_PG_URL: postgres://postgres:ci-only-password@localhost:5432/postgres
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0 # the secret scan reads the whole history
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 24
       - run: corepack enable
       - run: npm ci
       - run: npm run typecheck
+      - name: Secret scan (pinned gitleaks, verified checksum, full history)
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/gl.tgz" https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $RUNNER_TEMP/gl.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/gl.tgz" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" git --redact --no-banner .
+      - name: Dependency audit (runtime dependencies, high and above)
+        run: npm audit --omit=dev --audit-level=high
+      - name: Licence allowlist
+        run: node scripts/check-licences.ts
+      - name: SBOM (CycloneDX)
+        run: mkdir -p build && npm sbom --sbom-format cyclonedx --omit=dev > build/sbom.cdx.json
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: sbom
+          path: build/sbom.cdx.json
       - name: Install pinned Proofmesh
         run: ./scripts/install-proofmesh.sh
       - name: Tests (M1 acceptance and Proofmesh contract)
         run: ARCHINTEL_PROOFMESH=$PWD/.tools/proofmesh/packages/proofmesh/bin/proofmesh.mjs npm test
       - name: Demo packet
         run: ARCHINTEL_PROOFMESH=$PWD/.tools/proofmesh/packages/proofmesh/bin/proofmesh.mjs npm run demo
+      - name: Deterministic packet diff against the committed golden
+        run: diff -r tests/golden/review build/review
+
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Build image
+        run: docker build -t archintel:ci . && docker image ls archintel:ci --format 'image size {{.Size}}'
+      - name: Image runs as non-root
+        run: test "$(docker image inspect -f '{{.Config.User}}' archintel:ci)" = nonroot
+      - name: Demo in a read-only, networkless container matches the golden
+        run: |
+          mkdir -p build/container && chmod 777 build/container
+          docker run --rm --read-only --tmpfs /tmp --network none --cap-drop ALL --security-opt no-new-privileges \
+            -v "$PWD/build/container:/data" archintel:ci
+          diff -r tests/golden/review build/container/review
