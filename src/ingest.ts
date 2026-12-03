@@ -6,6 +6,7 @@ import { dateStart, extractMarkdown, MD_PARSER } from './extract/adr.ts';
 import { extractCommit, type PmEvidence, type PmSnapshot } from './extract/proofmesh.ts';
 import type { Claim, ClaimKind, Corpus, Entity, Revision, Snapshot, SourceItem, Span } from './model.ts';
 import { commitInfo, listTree, readBlob, resolveCommit } from './sources/git.ts';
+import { AUDIENCE_PARENT } from './authz.ts';
 import { readWikiExport, type WikiVersion } from './sources/wiki-export.ts';
 import { canonicalText, hid, sha256 } from './util.ts';
 
@@ -223,6 +224,9 @@ export function ingest(input: IngestInput): IngestResult {
   for (const dir of input.wikiExports) {
     const w = readWikiExport(dir);
     if (!w.complete) limitations.push(`Wiki export ${w.instance} is partial; absence of a page is not evidence of deletion`);
+    const oversize = w.versions.filter((v) => !v.bytes).length;
+    if (oversize) limitations.push(`Wiki export ${w.instance}: ${oversize} page version(s) exceed 1 MiB and were not read`);
+    if (w.versions.some((v) => v.audience?.length === 0)) limitations.push(`Wiki export ${w.instance} has pages without a governed audience; they are unavailable to shared search`);
     for (const v of w.versions) addWikiVersion(b, w.instance, v, input.capturedAt);
   }
   deriveTargetRules(b);
@@ -238,9 +242,13 @@ export function addWikiVersion(b: Builder, instance: string, v: WikiVersion, cap
   const nativeId = v.pageId;
   let item = c.items.find((i) => i.instance === instance && i.nativeId === nativeId);
   if (!item) {
-    item = { id: hid('item', instance, nativeId), instance: instance, nativeId, kind: 'page', parents: [v.parent], lifecycle: 'active', currentRevision: null };
+    // A format-2 audience rides as a second parent so it persists with the item (read in sourceRef).
+    const parents = v.audience ? [v.parent, `${AUDIENCE_PARENT}${JSON.stringify(v.audience)}`] : [v.parent];
+    item = { id: hid('item', instance, nativeId), instance: instance, nativeId, kind: 'page', parents, lifecycle: 'active', currentRevision: null };
     c.items.push(item);
   }
+  // Oversize: no revision; an oversize current version leaves the page without a current revision.
+  if (!v.bytes) return;
   const text = canonicalText(v.bytes);
   const md = extractMarkdown(text);
   const rev: Revision = {

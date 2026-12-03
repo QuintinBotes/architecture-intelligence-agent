@@ -6,7 +6,11 @@ import type { PolicyBroker } from './policy/broker.ts';
 import { principalOf } from './policy/identity.ts';
 import { PublicError } from './util.ts';
 
-export interface SourceRef { instance: string; scope: string; nativeId: string; revision: string; isCurrent: boolean }
+/** `audience`: a governed wiki export's approved groups (feature 010); [] = ungoverned, deny everyone. */
+export interface SourceRef { instance: string; scope: string; nativeId: string; revision: string; isCurrent: boolean; audience?: string[] }
+
+/** Item parent that carries a format-2 export audience; never parents[0], so a page's own parent cannot spoof it. */
+export const AUDIENCE_PARENT = 'audience:';
 
 /** The port a real source implements through delegated reads (GitHub, Confluence). Only the policy broker calls it. */
 export interface SourceAuthority {
@@ -48,6 +52,8 @@ export class FixtureAuthority implements SourceAuthority {
     const grant = this.#cfg.grants.find((g) => g.instance === ref.instance && g.scope === ref.scope && g.groups.some((x) => p.groups.includes(x)));
     if (!grant) return 'deny';
     if (!ref.isCurrent && grant.history === false) return 'deny';
+    // The source grant and the export's governed audience must both allow.
+    if (ref.audience && !ref.audience.some((g) => p.groups.includes(g))) return 'deny';
     return 'allow';
   }
 
@@ -66,7 +72,11 @@ export class FixtureAuthority implements SourceAuthority {
 export function sourceRef(corpus: Corpus, rev: Revision): SourceRef {
   const item = corpus.items.find((i) => i.id === rev.itemId)!;
   const scope = item.kind === 'file' ? item.nativeId.split(':')[0] : item.parents[0];
-  return { instance: item.instance, scope, nativeId: item.nativeId, revision: rev.nativeRevision, isCurrent: item.currentRevision === rev.id };
+  const aud = item.parents.slice(1).find((p) => p.startsWith(AUDIENCE_PARENT));
+  return {
+    instance: item.instance, scope, nativeId: item.nativeId, revision: rev.nativeRevision, isCurrent: item.currentRevision === rev.id,
+    ...(aud && { audience: JSON.parse(aud.slice(AUDIENCE_PARENT.length)) as string[] }),
+  };
 }
 
 /** Decision counts from one authorizedView call. */
