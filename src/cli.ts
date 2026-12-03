@@ -8,7 +8,7 @@ import { parseArgs } from 'node:util';
 import { authorityUnavailable, authorizedView, FixtureAuthority, type AuthorityConfig } from './authz.ts';
 import { FixtureConnector } from './connectors/fixture.ts';
 import { ingestFixture, provenance, runDemo, writeOutput } from './demo.ts';
-import { baseVersions, fixturePath, loadJson, type Ingest, type Mappings, type Scenario } from './ingest.ts';
+import { baseVersions, fixturePath, ingest, loadJson, type Ingest, type Mappings, type Scenario } from './ingest.ts';
 import { loadIngest, openLedger, runRecord } from './ledger/port.ts';
 import type { Principal } from './model.ts';
 import { reviewPacket } from './packet.ts';
@@ -150,12 +150,21 @@ async function main(argv: string[]): Promise<number> {
         },
       };
       const job = v.phase ? await runJob(o, v.phase as Phase) : await runWorker(o);
-      // The run context review needs (#25); identical for every scope, so later runs skip it. The fixture's last commit is B.
-      const corpus = { items: [], revisions: [], spans: [], claims: [], entities: [], snapshots: [] };
-      await ledger.write(o.tenant, corpus, runRecord({
-        corpus, scenario, baselineCommit: resolveCommit(join(work, scenario.baseline.repo), 'HEAD'), versions: baseVersions(o.mappings),
-        limitations: ['Synced by the ingestion worker: no Proofmesh code facts were extracted'],
-      }));
+      // The run context review needs (#25). The fixture's last commit is B.
+      const { instance, repo } = scenario.baseline;
+      const baselineCommit = resolveCommit(join(work, repo), 'HEAD');
+      if (v.scope === instance && job.state === 'done') {
+        // The baseline snapshot and Proofmesh code facts at the pinned commit, exactly as ingest-fixture builds them (#51).
+        // Rows the worker already holds are skipped; this run context is the latest whichever scope syncs next.
+        const r = ingest({ git: [{ instance, repo, path: join(work, repo), commits: [baselineCommit] }], wikiExports: [], mappings: o.mappings, proofmeshDataDir: join(work, 'proofmesh'), capturedAt: o.capturedAt });
+        await ledger.write(o.tenant, r.corpus, runRecord({ ...r, scenario, baselineCommit }));
+      } else if (!(await ledger.run(o.tenant))) {
+        const corpus = { items: [], revisions: [], spans: [], claims: [], entities: [], snapshots: [] };
+        await ledger.write(o.tenant, corpus, runRecord({
+          corpus, scenario, baselineCommit, versions: baseVersions(o.mappings),
+          limitations: ['Synced by the ingestion worker: no Proofmesh code facts were extracted'],
+        }));
+      }
       const cov = (await ledger.state(o.tenant, 'coverage')).find((c) => c.scope === v.scope);
       process.stdout.write(`scope ${v.scope}: ${job.phase} ${job.state}, coverage ${cov?.state ?? 'unknown'}${cov?.reason ? ` (${cov.reason})` : ''}\n`);
     } finally { await ledger.close(); rmSync(work, { recursive: true, force: true }); }

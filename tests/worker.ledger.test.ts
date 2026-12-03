@@ -2,7 +2,7 @@
 // supersession declared in a later worker batch is applied against the ledger state.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtempSync, readdirSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -18,15 +18,25 @@ const CLI = join(import.meta.dirname, '..', 'src', 'cli.ts');
 const run = promisify(execFile);
 const cli = (...args: string[]) => run(process.execPath, [CLI, ...args]);
 
-test('review runs on a ledger populated only by the worker (#25)', async () => {
+test('review on a ledger populated only by the worker matches ingest-fixture: baseline and code facts (#25, #51)', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'archintel-wl-'));
-  const ledger = join(dir, 'ledger');
-  await cli('worker', 'run', '--ledger', ledger, '--scope', 'git-a');
-  await cli('worker', 'run', '--ledger', ledger, '--scope', 'wiki-a');
-  const out = join(dir, 'out');
-  const { stdout } = await cli('review', '--ledger', ledger, '--authority', join(import.meta.dirname, '..', 'fixtures', 'checkout', 'authority.json'), '--principal', 'reviewer', '--out', out);
-  assert.match(stdout, /^wrote \d+ files/);
-  assert.ok(readdirSync(out).length > 1);
+  const authority = join(import.meta.dirname, '..', 'fixtures', 'checkout', 'authority.json');
+  const review = async (ledger: string, out: string) => {
+    const { stdout } = await cli('review', '--ledger', ledger, '--authority', authority, '--principal', 'reviewer', '--out', out);
+    assert.match(stdout, /^wrote \d+ files/);
+    return Object.fromEntries(readdirSync(out).filter((f) => f.endsWith('.json')).map((f) => [f, JSON.parse(readFileSync(join(out, f), 'utf8'))]));
+  };
+  const worker = join(dir, 'worker');
+  // Wiki first and last: the git scope's run context must hold whichever scope syncs last.
+  for (const scope of ['wiki-a', 'git-a', 'wiki-a']) await cli('worker', 'run', '--ledger', worker, '--scope', scope);
+  await cli('ingest-fixture', '--ledger', join(dir, 'fixture'));
+  const [w, f] = [await review(worker, join(dir, 'w')), await review(join(dir, 'fixture'), join(dir, 'f'))];
+  assert.equal(w['gaps.json'].abstained, null);
+  // Claims list in ledger write order, and the worker's view also holds earlier revisions (so inputDigest differs).
+  const byId = (g: { claims: { id: string }[] }) => ({ ...g, claims: [...g.claims].sort((a, b) => a.id.localeCompare(b.id)) });
+  assert.deepEqual(byId(w['gaps.json']), byId(f['gaps.json']));
+  assert.deepEqual(w['citations.json'], f['citations.json']);
+  assert.deepEqual(w['manifest.json'].versions, f['manifest.json'].versions);
 });
 
 test('an accepted ADR in a later worker batch removes the target it supersedes (#42)', async () => {

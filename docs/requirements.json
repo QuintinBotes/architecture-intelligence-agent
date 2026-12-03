@@ -17,8 +17,7 @@
         { "file": "tests/worker.ledger.test.ts" }
       ],
       "blockers": [
-        { "what": "Live sync of approved sources (M3): IAM/security gate", "owner": "IAM/security", "link": "https://github.com/QuintinBotes/architecture-intelligence-agent/blob/main/docs/implementation-plan.md" },
-        { "what": "Worker-only ledgers produce no baseline", "owner": "maintainer", "link": "https://github.com/QuintinBotes/architecture-intelligence-agent/issues/51" }
+        { "what": "Live sync of approved sources (M3): IAM/security gate", "owner": "IAM/security", "link": "https://github.com/QuintinBotes/architecture-intelligence-agent/blob/main/docs/implementation-plan.md" }
       ]
     },
     {
