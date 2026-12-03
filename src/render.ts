@@ -46,7 +46,7 @@ function mermaid(c: Ctx, which: 'baseline' | 'target'): string {
   const snap = which === 'baseline' ? p.baseline : p.target;
   const head = [
     `%% view: ${which} | concern: ${safe(p.concern)}`,
-    `%% snapshot: ${snap ? safe(snap.label) + ' (' + snap.id + ')' : 'unavailable'} | as of: ${p.asOf} | requester: ${p.principal}`,
+    `%% snapshot: ${snap ? safe(snap.label) + ' (' + snap.id + ')' : 'unavailable'} | as of: ${p.asOf} | requester: ${p.principal ?? 'none'}`,
     `%% legend: ${LEGEND}`,
     'flowchart LR',
   ];
@@ -94,7 +94,7 @@ function proposal(c: Ctx): string {
   const out: string[] = [];
   out.push(`# Proposal draft: ${md(p.concern)}`, '');
   out.push('> Status: **Draft for human review.** Generated from authorized evidence by deterministic templates; it decides nothing.', '');
-  out.push(`- As of: ${p.asOf}`, `- Requester: ${p.principal} (pseudonymous), policy epoch ${p.policyEpoch}`,
+  out.push(`- As of: ${p.asOf}`, `- Requester: ${p.principal ? `${p.principal} (pseudonymous)` : 'not recorded'}, policy epoch ${p.policyEpoch}`,
     `- Baseline: ${p.baseline ? md(p.baseline.label) : 'unavailable'}`, `- Target: ${p.target ? md(p.target.label) : 'unavailable'}`, '');
   out.push(`Legend: ${LEGEND}.`, '');
   out.push('## Gap ledger', '');

@@ -15,7 +15,7 @@ import { TABLES } from '../src/ledger/schema.ts';
 import { LocalLedger } from '../src/ledger/sqlite.ts';
 import type { Corpus } from '../src/model.ts';
 import { reviewPacket } from '../src/packet.ts';
-import { AuditLog } from '../src/policy/audit.ts';
+import { AuditLog, SYSTEM_PARTITION } from '../src/policy/audit.ts';
 import { PublicError } from '../src/util.ts';
 import { runWorker } from '../src/worker/worker.ts';
 import { setup, snapshot } from './worker-helpers.ts';
@@ -168,6 +168,18 @@ function contract(name: string, open: () => Promise<Ledger>, rawUpdate: (tenant:
       await assert.rejects(rawUpdate(t, `UPDATE audit_event SET gate = 'deny'`));
       await assert.rejects(rawUpdate(t, `DELETE FROM audit_event`));
       assert.deepEqual(await L.audit(t), log.events);
+    });
+
+    test('rejected tokens go to a partition no tenant can be named, which holds audit events only (#28)', async () => {
+      const before = (await L.audit(SYSTEM_PARTITION)).length;
+      const log = new AuditLog('test-key', SYSTEM_PARTITION, `req-${uniq()}`);
+      log.record({ operation: 'authenticate', gate: 'fail', errorClass: 'TOKEN_SIGNATURE', ms: 1 });
+      await L.appendAudit(SYSTEM_PARTITION, log.events);
+      assert.deepEqual((await L.audit(SYSTEM_PARTITION)).slice(before), log.events);
+      const badTenant = (e: unknown) => e instanceof PublicError && e.code === 'BAD_TENANT';
+      await assert.rejects(L.write(SYSTEM_PARTITION, run.produced.corpus, runRecord(run.produced)), badTenant);
+      await assert.rejects(L.corpus(SYSTEM_PARTITION), badTenant);
+      await assert.rejects(L.run(SYSTEM_PARTITION), badTenant);
     });
   });
 }

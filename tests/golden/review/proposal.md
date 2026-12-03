@@ -3,7 +3,7 @@
 > Status: **Draft for human review.** Generated from authorized evidence by deterministic templates; it decides nothing.
 
 - As of: 2026-12-03T00:00:00Z
-- Requester: 96d50e0270ff (pseudonymous), policy epoch 1
+- Requester: not recorded, policy epoch 1
 - Baseline: Source baseline at commit B
 - Target: Approved ADR-7 target
 
