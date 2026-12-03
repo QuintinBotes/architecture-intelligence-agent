@@ -38,11 +38,24 @@ export function compare(view: Corpus, baseline: Snapshot, target: Snapshot, asOf
   const B = claimsIn(view, baseline), T = claimsIn(view, target);
   const rows: GapRow[] = [];
   const tDecl = T.filter((k) => k.kind === 'declared');
-  const approval = tDecl[0]?.attrs.approval ?? 'unknown';
-  const approved = approval === 'accepted' || approval === 'approved';
-  const due = tDecl.find((k) => k.validFrom)?.validFrom ?? null;
-  const dueText = !due ? 'No target date in visible evidence.' : due > asOf ? `Target date ${tDecl.find((k) => k.attrs.targetDate)?.attrs.targetDate} not yet due.` : 'Target date has passed.';
-  const targetText = approved ? 'approved target' : `target with approval status "${approval}" (not an approved decision)`;
+  const byId = new Map(view.claims.map((k) => [k.id, k]));
+  // Status and dates come from the declared statement a target claim rests on: itself or its first premise.
+  const stated = (k: Claim): Claim => { const p = k.kind === 'declared' ? undefined : byId.get(k.premises[0] ?? ''); return p ? stated(p) : k; };
+  const targetText = (k: Claim) => {
+    const approval = stated(k).attrs.approval ?? 'unknown';
+    return approval === 'accepted' || approval === 'approved' ? 'approved target' : `target with approval status "${approval}" (not an approved decision)`;
+  };
+  const dueText = (k: Claim) => {
+    const s = stated(k);
+    return !s.validFrom ? 'No target date in visible evidence.' : s.validFrom > asOf ? `Target date ${s.attrs.targetDate} not yet due.` : 'Target date has passed.';
+  };
+  // Compare style families (sync-http is a sync call); raw styles stay in the row text.
+  const fam = (st: string | undefined) => (st ?? '').split('-')[0];
+  const terms = (k: Claim) => { const s = stated(k); return [fam(k.attrs.style), s.attrs.approval, s.attrs.targetDate, s.validFrom].join('|'); };
+  const DISPUTED = {
+    classification: 'disputed' as const, nextAction: 'Ask the target owner which statement is intended.',
+    verdict: 'Requires review: the target states conflicting interaction styles, approval statuses or target dates for this pair. All statements are kept; none is chosen.',
+  };
   const scope = new Set(T.filter((k) => k.predicate === 'interacts').flatMap((k) => [k.subject, k.object]));
 
   const pairKey = (k: Claim) => `${k.subject}->${k.object}`;
@@ -54,20 +67,19 @@ export function compare(view: Corpus, baseline: Snapshot, target: Snapshot, asOf
     const [from, to] = p.split('->');
     const subject = `${name(view, from)} → ${name(view, to)}`;
     const bText = b.length ? `${b.map((k) => styleText(k.attrs.style)).join('; ')} inferred from source; production use unknown.` : 'Not present in visible baseline evidence.';
-    const tText = t.length ? `${t.map((k) => styleText(k.attrs.style) + (k.attrs.via ? ` via ${name(view, k.attrs.via)}` : '')).join('; ')} per ${targetText}.` : 'Not mentioned in target.';
+    const tText = t.length ? `${t.map((k) => `${styleText(k.attrs.style)}${k.attrs.via ? ` via ${name(view, k.attrs.via)}` : ''} per ${targetText(k)}`).join('; ')}.` : 'Not mentioned in target.';
     const unknowns = ['Production behavior: no approved runtime observation in visible evidence'];
+    const conflict = new Set(t.map(terms)).size > 1;
     if (b.length && t.length) {
-      // Compare style families (sync-http is a sync call); raw styles stay in the row text.
-      const fam = (st: string | undefined) => (st ?? '').split('-')[0];
       const same = b.some((x) => t.some((y) => fam(x.attrs.style) === fam(y.attrs.style) && fam(x.attrs.style) !== 'unspecified'));
       rows.push({
         id: hid('gap', p, 'interaction'), subject, classification: same ? 'retained' : 'changed',
         interaction: { from: name(view, from), to: name(view, to), baselineStyle: b[0].attrs.style, targetStyle: t[0].attrs.style, via: t[0].attrs.via && name(view, t[0].attrs.via) },
         baseline: { text: bText, claimIds: b.map((k) => k.id) }, target: { text: tText, claimIds: t.map((k) => k.id) },
         verdict: same ? 'Baseline source matches the target interaction style.'
-          : `Candidate change in interaction, not proven noncompliance: source shows a ${styleText(b[0].attrs.style)}, the ${targetText} specifies ${styleText(t[0].attrs.style)}. ${dueText}`,
+          : `Candidate change in interaction, not proven noncompliance: source shows a ${styleText(b[0].attrs.style)}, the ${targetText(t[0])} specifies ${styleText(t[0].attrs.style)}. ${dueText(t[0])}`,
         nextAction: 'Ask the release owner to map the deployed artifact to a commit and supply an approved runtime sample for this path.',
-        unknowns,
+        unknowns, ...(conflict ? DISPUTED : {}),
       });
     } else if (b.length) {
       if (!scope.has(from) && !scope.has(to)) continue;
@@ -84,6 +96,7 @@ export function compare(view: Corpus, baseline: Snapshot, target: Snapshot, asOf
         id: hid('gap', p, 'interaction'), subject, classification: 'added-to-target',
         baseline: { text: bText, claimIds: [] }, target: { text: tText, claimIds: t.map((k) => k.id) },
         verdict: 'Desired in the target; absence from visible source does not prove it is absent today.', nextAction: 'Confirm no existing implementation outside the visible scope.', unknowns,
+        ...(conflict ? DISPUTED : {}),
       });
     }
   }
