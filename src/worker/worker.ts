@@ -83,7 +83,8 @@ export async function runJob(o: WorkerOptions, phase: Phase): Promise<Job> {
       // 403 or ambiguous 404: hide and invalidate, never label deleted, never retry with other credentials.
       if (e.errorClass === 'forbidden' || e.errorClass === 'not-found') heads.push({ itemId: itemId(ref), lifecycle: 'hidden' });
       else state.push(quarantine(itemId(ref), ref.revision, e.errorClass, e.attempts));
-      return reason(e.errorClass);
+      // Unsupported inputs are listed in quarantine but are not a gap in the scan (spec 007 US1).
+      return e.errorClass === 'unsupported' ? undefined : reason(e.errorClass);
     }
     if (!bytes || bytes.length > maxBytes) { state.push(quarantine(itemId(ref), ref.revision, 'oversize', 1)); return reason('oversize'); }
     try { const text = canonicalText(bytes); if (ref.kind === 'page') extractMarkdown(text); } catch {
@@ -169,8 +170,9 @@ export async function runJob(o: WorkerOptions, phase: Phase): Promise<Job> {
     deriveTargetRules(b);
     b.c.entities = [...b.entities.values()];
     const last = !page.next;
-    if (last && phase === 'reconcile' && !job.reasons.length) {
-      // Missing from a complete scan: hidden pending confirmation; only an authoritative delete tombstones.
+    if (last && phase === 'reconcile' && !job.reasons.includes('truncated')) {
+      // Missing from a complete listing: hidden pending confirmation; only an authoritative delete tombstones.
+      // An item that failed to read (oversize, quarantined) does not make the listing incomplete.
       for (const it of known.items) if (it.instance === scope && it.lifecycle === 'active' && !seen.has(it.id)) {
         heads.push({ itemId: it.id, lifecycle: 'hidden' });
         state.push(quarantine(it.id, '', 'missing', 0));
