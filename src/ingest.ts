@@ -62,11 +62,14 @@ export function builder(m: Mappings) {
   };
 
   // ---- Reviewed mappings: aliases, scoped to this tenant (R3) ----
-  const alias = new Map<string, string>();
-  for (const x of [...m.components, ...m.apis, ...m.events]) for (const a of [x.name, ...x.aliases]) alias.set(a.toLowerCase(), x.id);
+  const alias = new Map<string, Set<string>>();
+  for (const x of [...m.components, ...m.apis, ...m.events]) for (const a of [x.name, ...x.aliases]) alias.set(a.toLowerCase(), (alias.get(a.toLowerCase()) ?? new Set()).add(x.id));
   const typeOf = (id: string) => id.split(':')[0];
   const resolveName = (name: string): string => {
-    const id = alias.get(name.toLowerCase());
+    const ids = [...(alias.get(name.toLowerCase()) ?? [])].sort();
+    // A name two reviewed mappings claim is given to neither; it names its candidates and needs review.
+    if (ids.length > 1) return ent(`ambiguous:${ids.join('|')}`, 'ambiguous', name);
+    const id = ids[0];
     if (id) return ent(id, typeOf(id), [...m.components, ...m.apis, ...m.events].find((x) => x.id === id)!.name);
     // Unknown names stay unresolved rather than merged with a similar entity.
     return ent(`unresolved:${name}`, 'unresolved', name);
@@ -272,6 +275,7 @@ export function addWikiVersion(b: Builder, instance: string, v: WikiVersion, cap
     const object = st.predicate === 'owned_by' ? ent(`team:${st.object}`, 'team', st.object) : resolveName(st.object);
     const lim: string[] = [];
     if (object.startsWith('unresolved:') || resolveName(st.subject).startsWith('unresolved:')) lim.push('Names an entity with no reviewed mapping');
+    if (object.startsWith('ambiguous:') || resolveName(st.subject).startsWith('ambiguous:')) lim.push('Names an entity more than one reviewed mapping claims; requires review');
     addClaim({
       kind: 'declared', subject: resolveName(st.subject), predicate: st.predicate, object,
       state: isDecision ? 'target' : 'current', env: st.env ?? 'unspecified',

@@ -31,6 +31,15 @@ const USAGE = `usage: archintel <command>
       --principal names a fixture principal without a token (demo and tests only)
   query --ledger <dir|postgres-url> --authority <file> --principal <name> --concern <text>
       query step only: up to 12 authorized evidence spans for a concern, as JSON; spawns no process
+  workflow <ask|compare|impact|options|history|migrate|views|cite> --ledger <dir|postgres-url> --authority <file>
+      (--token <file> --jwks <file> | --principal <name>) [--out <dir>] plus, per workflow:
+      ask --question <text> | impact --entity <id> | history --as-of <iso> | views --scope <entity>
+      compare|options|migrate --scope <entity> [--baseline <snap> --target <snap> --mapping-version <v>]
+      options [--loss-tolerance zero|bounded] [--latency-budget can-wait-for-dependency|cannot-wait-for-dependency]
+              [--team-capacity can-operate-broker|cannot-operate-broker]
+      cite --handle <span> --purpose <retrieve|cite|export>
+      query step only: template-only review workflows on the authorized view, rechecked before
+      output; JSON on stdout, or files under --out for migrate and views; spawns no process
   migrate --admin-url <postgres-url>
       release step only: create or upgrade the server ledger schema as its owning role
   catalog report [--format json|md]
@@ -112,6 +121,40 @@ async function main(argv: string[]): Promise<number> {
       throw e;
     } finally {
       audit.record({ operation: 'review', principal, gate: errorClass ? 'fail' : 'pass', errorClass, ms: Math.round(performance.now() - started), versions });
+      await ledger.appendAudit(principal.tenant, audit.events).finally(() => ledger.close());
+    }
+    return 0;
+  }
+  if (cmd === 'workflow') {
+    const [sub, ...r] = rest;
+    const { runWorkflow, WORKFLOW_ARGS } = await import('./workflows/index.ts');
+    const v = opt(r, ['ledger', 'authority', 'principal', 'token', 'jwks', 'out', ...WORKFLOW_ARGS]);
+    if (!v.ledger || !v.authority || !(v.token ? v.jwks : v.principal)) return usage();
+    const cfg = JSON.parse(readFileSync(v.authority, 'utf8')) as AuthorityConfig;
+    const authority = new FixtureAuthority(cfg);
+    // Authenticate as `review` does: principal, then tenant from the issuer, then the ledger.
+    const principal = v.token
+      ? authenticate(readFileSync(v.token, 'utf8').trim(), [{ issuer: cfg.issuer, tenant: cfg.tenant, audience: cfg.audience, jwks: JSON.parse(readFileSync(v.jwks!, 'utf8')) }], Date.now() / 1000)
+      : authority.principal(v.principal!);
+    const audit = new AuditLog(process.env.ARCHINTEL_AUDIT_KEY ?? randomBytes(32).toString('hex'), principal.tenant, randomUUID());
+    const started = performance.now();
+    let versions: Record<string, string> | undefined;
+    let errorClass: string | undefined;
+    const ledger = await openLedger(v.ledger);
+    try {
+      const ingest = await loadIngest(ledger, principal.tenant);
+      versions = ingest.versions;
+      const result = runWorkflow(sub, v, { ingest, authority, principal, audit }) as { files?: Record<string, string> } | null;
+      if (!result) { errorClass = 'USAGE'; return usage(); }
+      if (v.out && result.files) {
+        writeOutput(v.out, result.files);
+        process.stdout.write(`wrote ${Object.keys(result.files).length} files to ${v.out}\n`);
+      } else process.stdout.write(stableStringify(result));
+    } catch (e) {
+      errorClass = e instanceof PublicError ? e.code : 'INTERNAL';
+      throw e;
+    } finally {
+      audit.record({ operation: 'workflow', principal, gate: errorClass ? 'fail' : 'pass', errorClass, ms: Math.round(performance.now() - started), versions });
       await ledger.appendAudit(principal.tenant, audit.events).finally(() => ledger.close());
     }
     return 0;
