@@ -66,13 +66,14 @@ interface Request { ingest: Ingest; authority: FixtureAuthority; principal: Prin
 async function audited(v: Args, operation: AuditEvent['operation'], body: (r: Request) => number | void): Promise<number> {
   const cfg = JSON.parse(readFileSync(v.authority!, 'utf8')) as AuthorityConfig;
   const authority = new FixtureAuthority(cfg);
-  // Without a configured key, handles are still pseudonymous but cannot be linked across runs.
-  const key = process.env.ARCHINTEL_AUDIT_KEY ?? randomBytes(32).toString('hex');
+  // Without a configured key, handles are still pseudonymous but cannot be linked across runs, and packets name no requester.
+  const configured = process.env.ARCHINTEL_AUDIT_KEY;
+  const key = configured ?? randomBytes(32).toString('hex');
   const principal = v.token
     ? await authenticateAudited(readFileSync(v.token, 'utf8').trim(), [{ issuer: cfg.issuer, tenant: cfg.tenant, audience: cfg.audience, jwks: JSON.parse(readFileSync(v.jwks!, 'utf8')) }],
       Date.now() / 1000, key, appendRejection(v.ledger!))
     : authority.principal(v.principal!);
-  const audit = new AuditLog(key, principal.tenant, randomUUID());
+  const audit = new AuditLog(key, principal.tenant, randomUUID(), undefined, configured !== undefined);
   const started = performance.now();
   let versions: Record<string, string> | undefined;
   let errorClass: string | undefined;

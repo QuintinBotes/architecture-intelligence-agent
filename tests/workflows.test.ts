@@ -12,7 +12,6 @@ import { PublicError, stableStringify } from '../src/util.ts';
 import { compareOptions, compareSnapshots, migrationProposal, type CompareRequest } from '../src/workflows/compare.ts';
 import { ask, historyAsOf, impactOf, resolveCitation, type WorkflowContext } from '../src/workflows/run.ts';
 import { c4Views } from '../src/workflows/views.ts';
-import { AuditLog } from '../src/policy/audit.ts';
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'archintel-wf-'));
 const ctx = (r: FixtureRun, who: string, extra: Partial<WorkflowContext> = {}): WorkflowContext =>
@@ -279,14 +278,12 @@ describe('CLI', () => {
     const cli = join(import.meta.dirname, '..', 'src', 'cli.ts');
     execFileSync(process.execPath, [cli, 'ingest-fixture', '--ledger', ledger], { stdio: ['ignore', 'pipe', 'pipe'] });
     const wf = (...args: string[]) => execFileSync(process.execPath, ['--permission', '--allow-fs-read=*', `--allow-fs-write=${dir}`, cli, 'workflow', ...args,
-      '--ledger', ledger, '--authority', fixturePath('checkout', 'authority.json'), '--principal', 'reviewer'], { encoding: 'utf8', env: { ...process.env, ARCHINTEL_AUDIT_KEY: 'pinned-key' } });
+      '--ledger', ledger, '--authority', fixturePath('checkout', 'authority.json'), '--principal', 'reviewer'], { encoding: 'utf8' });
     const q = 'What runs checkout in production today?';
     assert.equal(wf('ask', '--question', q), stableStringify(ask(ctx(run, 'reviewer'), { question: q })));
     assert.equal(wf('compare', '--scope', 'component:checkout'), stableStringify(compareSnapshots(ctx(run, 'reviewer'), req(run))));
     const out = join(dir, 'views');
     wf('views', '--scope', 'component:checkout', '--out', out);
-    // The requester handle is keyed (#27), so the comparison pins the key.
-    const audit = new AuditLog('pinned-key', run.tenant, 'r');
-    assert.equal(readFileSync(join(out, 'context.mmd'), 'utf8'), c4Views(ctx(run, 'reviewer', { audit }), { scope: 'component:checkout' }).files['context.mmd']);
+    assert.equal(readFileSync(join(out, 'context.mmd'), 'utf8'), c4Views(ctx(run, 'reviewer'), { scope: 'component:checkout' }).files['context.mmd']);
   });
 });

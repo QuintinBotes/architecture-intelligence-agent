@@ -27,8 +27,8 @@ const cfg = () => JSON.parse(readFileSync(AUTHORITY_FILE, 'utf8')) as AuthorityC
 const now = () => Math.floor(Date.now() / 1000);
 const token = (sub: string, over: Record<string, unknown> = {}) => mint({ iss: ISSUER, aud: AUDIENCE, sub, iat: now(), exp: now() + 300, ...over });
 const T1: IssuerTrust = { issuer: ISSUER, tenant: 't1', audience: AUDIENCE, jwks: JSON.parse(readFileSync(JWKS_FILE, 'utf8')) };
-// The packet's requester handle is keyed (#27): a pinned key keeps CLI runs comparable.
-const cli = (args: string[]) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env: { ...process.env, ARCHINTEL_AUDIT_KEY: 'pinned-key' } });
+const { ARCHINTEL_AUDIT_KEY: _unset, ...noKey } = process.env; // no configured audit key: a random one per run
+const cli = (args: string[]) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env: noKey });
 const reason = (r: string) => (e: unknown) => e instanceof PublicError && e.code === 'UNAUTHENTICATED' && (e as { reason?: string }).reason === r;
 
 let run: FixtureRun;
@@ -92,6 +92,26 @@ describe('US1 verified principal, mapped identity', () => {
     const r = cli([...base, '--token', join(dir, 'token.jwt'), '--jwks', JWKS_FILE, '--out', join(dir, 'b')]);
     assert.equal(r.status, 0, r.stderr);
     for (const name of ['gaps.json', 'proposal.md', 'citations.json']) assert.equal(readFileSync(join(dir, 'b', name), 'utf8'), readFileSync(join(dir, 'a', name), 'utf8'), name);
+  });
+
+  test('determinism (#27): without a configured audit key, two CLI reviews write identical bytes and name no requester', async () => {
+    const dir = tmp();
+    const ledger = join(dir, 'ledger');
+    const L = new LocalLedger(ledger);
+    await L.write('t1', run.produced.corpus, runRecord(run.produced));
+    await L.close();
+    writeFileSync(join(dir, 'token.jwt'), token('sub-0001'));
+    const read = (out: string) => Object.fromEntries(readdirSync(join(dir, out)).map((n) => [n, readFileSync(join(dir, out, n), 'utf8')]));
+    for (const out of ['a', 'b']) {
+      const r = cli(['review', '--ledger', ledger, '--authority', AUTHORITY_FILE, '--token', join(dir, 'token.jwt'), '--jwks', JWKS_FILE, '--out', join(dir, out)]);
+      assert.equal(r.status, 0, r.stderr);
+    }
+    assert.deepEqual(read('b'), read('a'));
+    assert.equal(JSON.parse(read('a')['manifest.json']).requester, null);
+    // The audit trail still records both requests, under per-run keys: unlinkable, so different handles.
+    const reviews = (await new LocalLedger(ledger).audit('t1')).filter((e) => e.operation === 'review');
+    assert.equal(reviews.length, 2);
+    assert.notEqual(reviews[0].principal, reviews[1].principal);
   });
 });
 

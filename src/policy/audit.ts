@@ -45,16 +45,24 @@ export class AuditLog {
   readonly #key: Buffer;
   readonly #requestId: string;
   readonly #now: () => Date;
-  constructor(masterKey: string, tenant: string, requestId: string, now = () => new Date()) {
+  readonly #configured: boolean;
+  /** `configured`: false when `masterKey` is a random per-run key, so its handles do not belong in output. */
+  constructor(masterKey: string, tenant: string, requestId: string, now = () => new Date(), configured = true) {
     this.#key = createHmac('sha256', masterKey).update(`tenant|${tenant}`).digest();
     this.#requestId = requestId;
     this.#now = now;
+    this.#configured = configured;
   }
 
   #handle(kind: string, value: string) { return createHmac('sha256', this.#key).update(`${kind}|${value}`).digest('hex').slice(0, 24); }
 
-  /** The requester's keyed handle, as every event records it; packets name the requester by it too (#27). */
   principalHandle(p: Principal) { return this.#handle('principal', `${p.issuer}|${p.subject}`); }
+
+  /**
+   * The requester as packets and views name it (#27): the audit's keyed handle, and only under a configured
+   * deployment key. With a random per-run key, null, so output stays byte-identical across runs.
+   */
+  requesterHandle(p: Principal) { return this.#configured ? this.principalHandle(p) : null; }
 
   record(e: AuditInput) {
     const at = this.#now();

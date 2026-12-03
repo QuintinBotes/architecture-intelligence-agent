@@ -8,7 +8,6 @@ import { after, before, describe, test } from 'node:test';
 import { ingestFixture, runDemo, type FixtureRun } from '../src/demo.ts';
 import { fixturePath } from '../src/ingest.ts';
 import { reviewPacket } from '../src/packet.ts';
-import { AuditLog } from '../src/policy/audit.ts';
 import { commandLog, PublicError, sha256 } from '../src/util.ts';
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'archintel-test-'));
@@ -175,9 +174,8 @@ describe('no external actions', () => {
     // --permission without --allow-net or --allow-child-process: any network use or spawn throws.
     execFileSync(process.execPath, ['--permission', `--allow-fs-read=*`, `--allow-fs-write=${dir}`,
       join(import.meta.dirname, '..', 'src', 'cli.ts'), 'review', '--ledger', ledger,
-      '--authority', fixturePath('checkout', 'authority.json'), '--principal', 'reviewer', '--out', out], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ARCHINTEL_AUDIT_KEY: 'pinned-key' } });
-    // The requester handle is keyed (#27), so the comparison pins the key.
-    const expected = reviewPacket({ ingest: run.ingest, authority: run.authority, principal: run.authority.principal('reviewer'), audit: new AuditLog('pinned-key', run.tenant, 'r') }).files;
+      '--authority', fixturePath('checkout', 'authority.json'), '--principal', 'reviewer', '--out', out], { stdio: ['ignore', 'pipe', 'pipe'] });
+    const expected = files(run, 'reviewer');
     for (const [name, content] of Object.entries(expected)) assert.equal(readFileSync(join(out, name), 'utf8'), content, name);
   });
 });

@@ -152,6 +152,8 @@ describe('US3 audit without private text', () => {
     assert.equal(packet('k1').packet.principal, a.packet.principal, 'stable under a pinned key');
     for (const other of [packet('k2'), packet('k1', 't2')]) assert.notEqual(other.packet.principal, a.packet.principal);
     assert.equal(packet().packet.principal, null, 'no audit trail, no requester handle');
+    const random = new AuditLog('per-run-random', 't1', 'r', undefined, false);
+    assert.equal(reviewPacket({ ingest: produced, authority, principal: authority.principal('reviewer'), audit: random }).packet.principal, null, 'no configured key, no requester handle');
     for (const p of [a, packet()]) assert.ok(!Object.values(p.files).join('\n').includes(UNKEYED));
     // End to end: the CLI packet's requester is its review event's principal.
     const manifest = JSON.parse(readFileSync(join(dir, 'out0', 'manifest.json'), 'utf8'));
