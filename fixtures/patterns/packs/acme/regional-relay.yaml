@@ -1,0 +1,30 @@
+schema_version: "1.0"
+id: edge.regional-relay
+name: "Regional relay"
+category: infrastructure
+problem: "Sites with intermittent links must keep operating and forward data when the cloud is unreachable."
+forces:
+  - "Local autonomy versus central consistency."
+applicability_signals:
+  - { id: site-traffic-routed-through-relay, description: "Site traffic is routed through a designated regional relay" }
+required_evidence:
+  - "Routing configuration naming the relay"
+preconditions:
+  - { id: relay-has-owner, description: "The relay has an operating owner" }
+contraindications:
+  - { id: links-always-available, description: "Links are reliably available; direct-to-cloud is simpler", hard: true }
+benefits:
+  - "Sites keep working through cloud outages"
+liabilities:
+  - "Another tier to operate"
+introduced_complexity:
+  - "Store-and-forward queues per region"
+architecture_invariants:
+  - "Relays never originate business decisions."
+transformations:
+  - "Introduce one relay for one region behind the existing uplink."
+proof_obligations: [integration, human-review]
+rollback_strategies: [revert]
+composes_with: []
+conflicts_with: []
+version: 1.0.0

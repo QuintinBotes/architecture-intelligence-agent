@@ -1,0 +1,16 @@
+{
+  "kind": "positive",
+  "description": "One producer, two independent subscriber components on the same event.",
+  "expect": { "result": "match", "hypotheses": ["current event:order-placed match"] },
+  "entities": [
+    { "id": "component:orders", "type": "component", "name": "orders" },
+    { "id": "component:billing", "type": "component", "name": "billing" },
+    { "id": "component:shipping", "type": "component", "name": "shipping" },
+    { "id": "event:order-placed", "type": "event", "name": "OrderPlaced" }
+  ],
+  "claims": [
+    { "id": "k1", "subject": "component:orders", "predicate": "publishes", "object": "event:order-placed", "state": "current", "attrs": { "style": "async-event" } },
+    { "id": "k2", "subject": "component:billing", "predicate": "consumes", "object": "event:order-placed", "state": "current", "attrs": {} },
+    { "id": "k3", "subject": "component:shipping", "predicate": "consumes", "object": "event:order-placed", "state": "current", "attrs": {} }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "kind": "unseen-naming",
+  "description": "Fan-out structure under names that say nothing about messaging.",
+  "expect": { "result": "match", "hypotheses": ["current x:blip match"] },
+  "entities": [
+    { "id": "component:zq-7", "type": "component", "name": "zq-7" },
+    { "id": "component:nimbus", "type": "component", "name": "nimbus" },
+    { "id": "component:quokka", "type": "component", "name": "quokka" },
+    { "id": "x:blip", "type": "x", "name": "blip" }
+  ],
+  "claims": [
+    { "id": "k1", "subject": "component:zq-7", "predicate": "publishes", "object": "x:blip", "state": "current", "attrs": {} },
+    { "id": "k2", "subject": "component:nimbus", "predicate": "consumes", "object": "x:blip", "state": "current", "attrs": {} },
+    { "id": "k3", "subject": "component:quokka", "predicate": "consumes", "object": "x:blip", "state": "current", "attrs": {} }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "kind": "insufficient",
+  "description": "A published event with no visible subscriber, and a work queue whose only consumer is one component (competing consumers).",
+  "expect": { "result": "abstain", "hypotheses": ["current event:invoice-due abstain", "current event:report-jobs abstain"] },
+  "entities": [
+    { "id": "component:invoicing", "type": "component", "name": "invoicing" },
+    { "id": "component:reports", "type": "component", "name": "reports" },
+    { "id": "component:report-worker", "type": "component", "name": "report-worker" },
+    { "id": "event:invoice-due", "type": "event", "name": "InvoiceDue" },
+    { "id": "event:report-jobs", "type": "event", "name": "ReportJobs" }
+  ],
+  "claims": [
+    { "id": "k1", "subject": "component:invoicing", "predicate": "publishes", "object": "event:invoice-due", "state": "current", "attrs": {} },
+    { "id": "k2", "subject": "component:reports", "predicate": "publishes", "object": "event:report-jobs", "state": "current", "attrs": {} },
+    { "id": "k3", "subject": "component:report-worker", "predicate": "consumes", "object": "event:report-jobs", "state": "current", "attrs": { "instance": "w1" } },
+    { "id": "k4", "subject": "component:report-worker", "predicate": "consumes", "object": "event:report-jobs", "state": "current", "attrs": { "instance": "w2" } }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "kind": "unknown",
+  "description": "Only ownership facts, under a messaging-sounding name: no interaction structure to classify.",
+  "expect": { "result": "abstain", "hypotheses": [] },
+  "entities": [
+    { "id": "component:pubsub-gateway", "type": "component", "name": "PubSubGateway" },
+    { "id": "team:core", "type": "team", "name": "core" }
+  ],
+  "claims": [
+    { "id": "k1", "subject": "component:pubsub-gateway", "predicate": "owned_by", "object": "team:core", "state": "current", "attrs": {} }
+  ]
+}
