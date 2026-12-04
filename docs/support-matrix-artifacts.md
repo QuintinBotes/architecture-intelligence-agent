@@ -5,7 +5,7 @@ records are parsed here (md2, `src/extract/adr.ts`; md2 is md1 plus sequence dia
 (ADR-011, constitution VII) and only imported here. No artifact is templated, evaluated, planned,
 fetched or executed. A "blocked" row would have a watch test that fails when the upstream fix ships; none is blocked now.
 
-Checked against Proofmesh `0.1.0+6e62c51`, store format 0.21 (`scripts/install-proofmesh.sh` pin).
+Checked against Proofmesh `0.1.0+3bb152f`, store format 0.21 (`scripts/install-proofmesh.sh` pin).
 
 | Artifact / construct | Status | How | Evidence anchor | Test |
 |---|---|---|---|---|

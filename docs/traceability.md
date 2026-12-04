@@ -26,7 +26,7 @@ The status of record for each row above is the release report CI generates from 
 
 ## Delivery status (updated 2026-12-03)
 
-Build: working tree of this repository, Proofmesh `6e62c51c` (`0.1.0+6e62c51`, store 0.21, the `scripts/install-proofmesh.sh` pin), no model, policy `FixtureAuthority`, fixture `fixtures/checkout`. Evidence: `npm test` 363/363 passing on the pinned build (PostgreSQL ledger tests included); `npm run demo` output in `build/review/`.
+Build: working tree of this repository, Proofmesh `3bb152fb` (`0.1.0+3bb152f`, store 0.21, the `scripts/install-proofmesh.sh` pin), no model, policy `FixtureAuthority`, fixture `fixtures/checkout`. Evidence: `npm test` 363/363 passing on the pinned build (PostgreSQL ledger tests included); `npm run demo` output in `build/review/`.
 
 | Requirement | Status | Evidence or blocker |
 |---|---|---|
