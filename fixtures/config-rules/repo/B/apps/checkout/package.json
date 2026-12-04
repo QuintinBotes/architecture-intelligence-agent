@@ -1,0 +1,7 @@
+{
+  "name": "checkout",
+  "private": true,
+  "federation": {
+    "name": "checkout"
+  }
+}

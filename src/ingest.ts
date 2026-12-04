@@ -379,15 +379,18 @@ export function addWikiVersion(b: Builder, instance: string, v: WikiVersion, cap
       quoteDigest: sha256(lines[st.line - 1]), sourceLocator: `${rev.sourceLocator}#${encodeURIComponent(h.text)}:${h.occurrence}`,
     };
     b.addSpan(span);
-    const object = st.predicate === 'owned_by' ? ent(`team:${st.object}`, 'team', st.object) : resolveName(st.object);
+    // A configuration rule (#92) names a repository path or glob and a literal key or package, never a mapped entity.
+    const config = st.predicate === 'declares-key' || st.predicate === 'shares';
+    const subject = config ? ent(`path:${st.subject}`, 'path', st.subject) : resolveName(st.subject);
+    const object = config ? st.object : st.predicate === 'owned_by' ? ent(`team:${st.object}`, 'team', st.object) : resolveName(st.object);
     const lim: string[] = [];
-    if (object.startsWith('unresolved:') || resolveName(st.subject).startsWith('unresolved:')) lim.push('Names an entity with no reviewed mapping');
-    if (object.startsWith('ambiguous:') || resolveName(st.subject).startsWith('ambiguous:')) lim.push('Names an entity more than one reviewed mapping claims; requires review');
+    if (object.startsWith('unresolved:') || subject.startsWith('unresolved:')) lim.push('Names an entity with no reviewed mapping');
+    if (object.startsWith('ambiguous:') || subject.startsWith('ambiguous:')) lim.push('Names an entity more than one reviewed mapping claims; requires review');
     addClaim({
-      kind: 'declared', subject: resolveName(st.subject), predicate: st.predicate, object,
+      kind: 'declared', subject, predicate: st.predicate, object,
       state: isDecision ? 'target' : 'current', env: st.env ?? 'unspecified',
       validFrom: isDecision ? dateStart(md.targetDate) : null, validTo: null, evidence: [span.id], premises: [], limitations: lim,
-      attrs: { approval: status, ...(st.style ? { style: st.style } : {}), ...(md.targetDate ? { targetDate: md.targetDate } : {}) },
+      attrs: { approval: status, ...(st.style ? { style: st.style } : {}), ...st.settings, ...(md.targetDate ? { targetDate: md.targetDate } : {}) },
       createdBy: MD_PARSER,
     });
   }
