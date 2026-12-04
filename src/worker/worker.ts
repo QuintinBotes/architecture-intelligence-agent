@@ -103,13 +103,13 @@ export async function runJob(o: WorkerOptions, phase: Phase): Promise<Job> {
     } else {
       const sep = ref.nativeId.indexOf(':');
       const it = fileItem(ref.instance, ref.nativeId.slice(0, sep), ref.nativeId.slice(sep + 1));
-      if (!b.c.items.some((i) => i.id === it.id)) b.c.items.push(it);
+      b.itemFor(it.instance, it.nativeId, () => it);
       const rev = fileRevision(it, ref.revision, ref.authoredAt, bytes, o.capturedAt);
       b.c.revisions.push(rev);
       if (ch.op === 'rename' && ch.from && ch.from.nativeId !== ref.nativeId) {
         // A Git rename is a heuristic link for review, not a shared identity; the old path is not retired.
         const span = { id: hid('span', rev.id, 'whole'), revisionId: rev.id, selector: { bytes: [0, bytes.length] as [number, number] }, quoteDigest: sha256(bytes), sourceLocator: rev.sourceLocator };
-        b.c.spans.push(span);
+        b.addSpan(span);
         b.addClaim({
           kind: 'proposed', subject: it.id, predicate: 'renamed-from', object: itemId(ch.from), state: 'current', env: 'source-only', validFrom: null, validTo: null,
           evidence: [span.id], premises: [], limitations: ['Git paths are revision-local: a rename is a link to review, not proof of one identity'],

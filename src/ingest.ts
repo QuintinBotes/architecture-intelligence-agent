@@ -67,6 +67,17 @@ export function builder(m: Mappings) {
     if (!claimIds.has(id)) { claimIds.add(id); c.claims.push(full); }
     return full;
   };
+  // Indexed, not scanned: a large repository has hundreds of thousands of spans and items (#77).
+  const spanIds = new Set<string>();
+  const addSpan = (s: Span) => { if (!spanIds.has(s.id)) { spanIds.add(s.id); c.spans.push(s); } };
+  const itemIndex = new Map<string, SourceItem>();
+  /** The item with this source identity, created by `make` the first time. */
+  const itemFor = (instance: string, nativeId: string, make: () => SourceItem): SourceItem => {
+    const k = `${instance}\0${nativeId}`;
+    let it = itemIndex.get(k);
+    if (!it) { it = make(); itemIndex.set(k, it); c.items.push(it); }
+    return it;
+  };
 
   // ---- Reviewed mappings: aliases, scoped to this tenant (R3) ----
   const alias = new Map<string, Set<string>>();
@@ -83,7 +94,7 @@ export function builder(m: Mappings) {
     // Unknown names stay unresolved rather than merged with a similar entity.
     return ent(`unresolved:${name}`, 'unresolved', name);
   };
-  return { c, entities, ent, addClaim, resolveName, idsOf, addAliases };
+  return { c, entities, ent, addClaim, addSpan, itemFor, resolveName, idsOf, addAliases };
 }
 
 /** A Git path is an item; its identity is revision-local (renames are reviewed links, not identity). */
@@ -118,11 +129,7 @@ export function ingest(input: IngestInput): IngestResult {
       for (const entry of listTree(src.path, commit)) {
         const bytes = readBlob(src.path, entry.blob, entry.size);
         const nativeId = `${src.repo}:${entry.path}`;
-        let item = c.items.find((i) => i.instance === src.instance && i.nativeId === nativeId);
-        if (!item) {
-          item = fileItem(src.instance, src.repo, entry.path);
-          c.items.push(item);
-        }
+        const item = b.itemFor(src.instance, nativeId, () => fileItem(src.instance, src.repo, entry.path));
         if (!bytes) { limitations.push(`${entry.path}@${native.slice(0, 12)} exceeds the size cap and was not read`); continue; }
         let text: string;
         try { text = canonicalText(bytes); } catch { limitations.push(`${entry.path}@${native.slice(0, 12)} is not UTF-8 text and was not read`); continue; }
@@ -161,7 +168,7 @@ export function ingest(input: IngestInput): IngestResult {
       revisionId: r.rev.id, selector: { lines: [ev.startLine, ev.endLine], bytes: [ev.startByte, ev.endByte] },
       quoteDigest: sha256(quote), sourceLocator: `${r.rev.sourceLocator}#L${ev.startLine}-L${ev.endLine}`,
     };
-    if (!c.spans.some((s) => s.id === span.id)) c.spans.push(span);
+    b.addSpan(span);
     return span;
   }
 
@@ -320,13 +327,11 @@ export function ingest(input: IngestInput): IngestResult {
 export function addWikiVersion(b: Builder, instance: string, v: WikiVersion, capturedAt: string): string[] {
   const { c, ent, addClaim, resolveName } = b;
   const nativeId = v.pageId;
-  let item = c.items.find((i) => i.instance === instance && i.nativeId === nativeId);
-  if (!item) {
+  const item = b.itemFor(instance, nativeId, () => {
     // A format-2 audience rides as a second parent so it persists with the item (read in sourceRef).
     const parents = v.audience ? [v.parent, `${AUDIENCE_PARENT}${JSON.stringify(v.audience)}`] : [v.parent];
-    item = { id: hid('item', instance, nativeId), instance: instance, nativeId, kind: 'page', parents, lifecycle: 'active', currentRevision: null };
-    c.items.push(item);
-  }
+    return { id: hid('item', instance, nativeId), instance: instance, nativeId, kind: 'page', parents, lifecycle: 'active', currentRevision: null };
+  });
   // Oversize: no revision; an oversize current version leaves the page without a current revision.
   if (!v.bytes) return [];
   const text = canonicalText(v.bytes);
@@ -348,7 +353,7 @@ export function addWikiVersion(b: Builder, instance: string, v: WikiVersion, cap
       selector: { heading: h.text, occurrence: h.occurrence, lines: [st.line, st.line] },
       quoteDigest: sha256(lines[st.line - 1]), sourceLocator: `${rev.sourceLocator}#${encodeURIComponent(h.text)}:${h.occurrence}`,
     };
-    if (!c.spans.some((s) => s.id === span.id)) c.spans.push(span);
+    b.addSpan(span);
     const object = st.predicate === 'owned_by' ? ent(`team:${st.object}`, 'team', st.object) : resolveName(st.object);
     const lim: string[] = [];
     if (object.startsWith('unresolved:') || resolveName(st.subject).startsWith('unresolved:')) lim.push('Names an entity with no reviewed mapping');
@@ -373,7 +378,7 @@ export function addWikiVersion(b: Builder, instance: string, v: WikiVersion, cap
       id: hid('span', rev.id, line), revisionId: rev.id, selector: { lines: [line, line] },
       quoteDigest: sha256(lines[line - 1]), sourceLocator: `${rev.sourceLocator}#L${line}`,
     };
-    if (!c.spans.some((s) => s.id === span.id)) c.spans.push(span);
+    b.addSpan(span);
     addClaim({
       kind: 'declared', subject: ent(`decision:${ref}`, 'decision', ref), predicate, object, state: 'current', env: 'unspecified',
       validFrom: null, validTo: null, evidence: [span.id], premises: [], limitations: [], attrs: { approval: status }, createdBy: MD_PARSER,
