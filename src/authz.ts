@@ -135,7 +135,7 @@ export function authorizedView(corpus: Corpus, principal: Principal, broker: Pol
 }
 
 /**
- * md1/supersession: an accepted record's supersedes link removes the target snapshots of the record
+ * md2/supersession: an accepted record's supersedes link removes the target snapshots of the record
  * (or page version) it supersedes. A proposed record's link is kept as a claim and changes nothing.
  * Applied to an authorized view only; on a raw corpus it would let records the requester cannot see interfere.
  */
