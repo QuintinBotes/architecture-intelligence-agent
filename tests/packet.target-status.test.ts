@@ -69,3 +69,50 @@ describe('unaccepted target decision (#69)', () => {
     }
   });
 });
+
+// Issue #80: a target page that is no decision record, or a decision stating nothing comparable, says so instead of an empty gap table.
+const NOT_DECISION = 'The target page is not a decision record (no Decision section); no comparison was made.';
+const EMPTY_TARGET = 'The target states nothing this version can compare; no gaps were derived.';
+const notDecision = (d: string) => editFile(join(d, 'wiki/pages/81/7.md'), (s) => s.replace('## Decision', '## Context'));
+const TABLE = /\| Row \| Class \|/;
+
+describe('target that yields no comparable statement (#80)', () => {
+  test('a visible target page with no Decision section: the packet and the workflows say why', async () => {
+    const r = await ingestFixture(variant(notDecision));
+    try {
+      const { packet: p, files } = packet(r, 'reviewer');
+      assert.equal(p.abstained, NOT_DECISION);
+      assert.ok(files['proposal.md'].includes(`**Abstained:** ${NOT_DECISION}`));
+      assert.doesNotMatch(files['proposal.md'], TABLE);
+      for (const sub of WORKFLOWS) assert.deepEqual(workflow(r, 'reviewer', sub), { code: 'NOT_FOUND', message: NOT_DECISION }, sub);
+    } finally { await r.cleanup(); }
+  });
+
+  test('an accepted decision with no comparable statement: no empty table, the workflows say the same', async () => {
+    const r = await ingestFixture(variant((d) => editFile(join(d, 'wiki/pages/81/7.md'), (s) => s
+      .replace('In production, checkout publishes SettlementRequested asynchronously.\nSettlement consumes SettlementRequested.\n', 'Checkout is owned by payments.\n'))));
+    try {
+      const { packet: p, files } = packet(r, 'reviewer');
+      assert.ok(p.target, 'the target formed');
+      assert.equal(p.abstained, EMPTY_TARGET);
+      assert.deepEqual(p.gaps, []);
+      assert.ok(files['proposal.md'].includes(`**Abstained:** ${EMPTY_TARGET}`));
+      assert.doesNotMatch(files['proposal.md'], TABLE);
+      for (const sub of WORKFLOWS) assert.deepEqual(workflow(r, 'reviewer', sub), { code: 'SCOPE_MISMATCH', message: EMPTY_TARGET }, sub);
+    } finally { await r.cleanup(); }
+  });
+
+  test('noninterference: a denied non-decision target page and an absent one give identical output', async () => {
+    const d = await ingestFixture(variant((x) => { notDecision(x); editFile(join(x, 'wiki/manifest.json'), (s) => s.replace('"parent": "space-PAY"', '"parent": "space-SRE"')); }));
+    try {
+      assert.equal(packet(d, 'sre').packet.abstained, NOT_DECISION, 'the denied page is present for a requester with the grant');
+      const dp = packet(d, 'reviewer'), ap = packet(absent, 'reviewer');
+      assert.equal(dp.packet.abstained, GENERIC_PACKET);
+      assert.deepEqual(dp.files, ap.files);
+      for (const sub of WORKFLOWS) {
+        assert.deepEqual(workflow(d, 'reviewer', sub), { code: 'NOT_FOUND', message: GENERIC_SNAPSHOT }, sub);
+        assert.equal(stableStringify(workflow(d, 'reviewer', sub)), stableStringify(workflow(absent, 'reviewer', sub)), sub);
+      }
+    } finally { await d.cleanup(); }
+  });
+});

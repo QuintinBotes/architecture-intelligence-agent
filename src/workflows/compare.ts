@@ -2,7 +2,7 @@
 // All wrap the M1 analysis (compare, interactionOptions).
 import { claimsIn, compare, interactionOptions, type GapRow, type Option } from '../analysis.ts';
 import type { Claim, Corpus } from '../model.ts';
-import { targetNotFormed } from '../packet.ts';
+import { EMPTY_TARGET, targetNotFormed } from '../packet.ts';
 import type { Envelope } from '../retrieval/lexical.ts';
 import { findById, hid, PublicError } from '../util.ts';
 import { authorized, DRAFT, envelope, inert, nameOf, READ, spanIndex, type WorkflowContext } from './run.ts';
@@ -38,6 +38,7 @@ function compareView(ctx: WorkflowContext, view: Corpus, req: CompareRequest): C
   }
   const scope = resolveScope(view, req.scope);
   const B = claimsIn(view, b), T = claimsIn(view, t);
+  if (!T.some((k) => k.predicate === 'interacts')) throw new PublicError('SCOPE_MISMATCH', EMPTY_TARGET); // nothing compare() can use (#80)
   const mentions = (ks: Claim[]) => new Set(ks.flatMap((k) => [k.subject, k.object]).flatMap((e) => [e, ...expand(e)]));
   if (!mentions(B).has(scope) || !mentions(T).has(scope)) throw SCOPE_MISMATCH();
   // Coverage is relative to the requester: only visible revisions are judged, so no hidden count shows.
