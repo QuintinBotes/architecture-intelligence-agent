@@ -7,7 +7,7 @@ import type { Corpus } from '../model.ts';
 import type { AuditEvent } from '../policy/audit.ts';
 import { PublicError } from '../util.ts';
 import { checkTenant, derivations, HEAD_SQL, headParams, REDACT_SQL, removeSql, storedRun, upsertSql, validateCorpus, type Ledger, type Lineage, type PageCommit, type Removal, type RunRecord, type WriteStats } from './port.ts';
-import { col, fromRow, SCHEMA_VERSION, TABLES, table, toRow, type Table } from './schema.ts';
+import { col, corpusReader, fromRow, SCHEMA_VERSION, SPAN_SQL, TABLES, table, toRow, type Table } from './schema.ts';
 
 /** `$n` placeholders (PostgreSQL) as SQLite's numbered `?n`. */
 const positional = (sql: string) => sql.replace(/\$(\d+)/g, '?$1');
@@ -99,20 +99,22 @@ export class LocalLedger implements Ledger {
   async corpus(tenant: string): Promise<Corpus> {
     const db = this.db(tenant);
     // Rows stream one at a time, so the peak is one copy of the corpus rather than raw rows plus records (#94).
+    const record = corpusReader();
     const read = (t: Table, where = '', keep: (r: Record<string, unknown>) => boolean = () => true) => {
       const out: Record<string, unknown>[] = [];
-      for (const row of db.prepare(`SELECT * FROM ${t.name} WHERE tenant = ? ${where} ORDER BY rowid`).iterate(tenant)) {
-        const r = fromRow(t, row as Record<string, unknown>);
+      const sql = t.name === 'span' ? `${SPAN_SQL} WHERE s.tenant = ? ORDER BY s.rowid` : `SELECT * FROM ${t.name} WHERE tenant = ? ${where} ORDER BY rowid`;
+      for (const row of db.prepare(sql).iterate(tenant)) {
+        const r = record(t, row as Record<string, unknown>);
         if (keep(r)) out.push(r);
       }
       return out;
     };
     const revisions = read(table('revision'), 'AND purged_at IS NULL');
     const live = new Set(revisions.map((r) => r.id));
+    const items = read(table('item')), spans = read(table('span'), '', (s) => live.has(s.revisionId as string));
+    const entities = read(table('entity')); // before claims, so claims share the entity ID strings
     return {
-      items: read(table('item')), revisions,
-      spans: read(table('span'), '', (s) => live.has(s.revisionId as string)),
-      claims: read(table('claim')), entities: read(table('entity')),
+      items, revisions, spans, claims: read(table('claim')), entities,
       snapshots: read(table('snapshot')).map((s) => ({ ...s, revisionIds: (s.revisionIds as string[]).filter((r) => live.has(r)) })),
     } as unknown as Corpus;
   }

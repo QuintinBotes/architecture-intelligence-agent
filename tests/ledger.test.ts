@@ -49,6 +49,21 @@ function contract(name: string, open: () => Promise<Ledger>, rawUpdate: (tenant:
       assert.equal(ing.baselineCommit, run.produced.baselineCommit);
     });
 
+    test('corpus reads share repeated values and keep every span locator exact, derived or not (#95)', async () => {
+      const t = `share-${uniq()}`;
+      const c = structuredClone(run.produced.corpus);
+      const [s0, s1] = c.spans;
+      const rev = c.revisions.find((r) => r.id === s0.revisionId)!;
+      // A locator equal to its revision's, and one that does not start with it, round-trip unchanged.
+      c.spans.push({ ...s0, id: 'span_whole', sourceLocator: rev.sourceLocator }, { ...s1, id: 'span_other', sourceLocator: 'resolver:elsewhere#L1' });
+      await L.write(t, c, runRecord(run.produced));
+      const back = await L.corpus(t);
+      assert.deepEqual(back, c);
+      const [a, b] = back.claims.filter((k) => k.premises.length === 0);
+      assert.equal(a.premises, b.premises); // one shared, frozen value
+      assert.ok(Object.isFrozen(a.premises));
+    });
+
     test('run limitations keep their scope through the ledger; plain-string ones from before scoping are withheld (#76)', async () => {
       const page99 = run.produced.corpus.items.find((i) => i.nativeId === '99')!.id;
       const scoped = { ...run.produced, limitations: [{ text: 'resolver:wiki-a/99/1: hidden detail', about: page99 }, { text: 'Run-wide note' }] };
