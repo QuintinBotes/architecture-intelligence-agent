@@ -2,7 +2,7 @@
 // of a visible current claim, so every node and edge resolves to evidence; labels are inert text.
 import type { Claim } from '../model.ts';
 import type { Envelope } from '../retrieval/lexical.ts';
-import { byKey, sha256 } from '../util.ts';
+import { findById, byKey, sha256 } from '../util.ts';
 import { authorized, DRAFT, envelope, inert, nameOf, spanIndex, type WorkflowContext } from './run.ts';
 
 const PREDICATES = new Set(['interacts', 'consumes', 'publishes', 'calls', 'exposes']);
@@ -22,7 +22,7 @@ export function c4Views(ctx: WorkflowContext, req: { scope: string }): Views {
     const context = touching(new Set([req.scope]));
     const container = touching(new Set(context.flatMap((k) => [k.subject, k.object])));
     const nid = (id: string) => 'n' + sha256(id).slice(7, 15);
-    const typeOf = (id: string) => view.entities.find((e) => e.id === id)?.type ?? id.split(':')[0];
+    const typeOf = (id: string) => findById(view.entities, id)?.type ?? id.split(':')[0];
     const mermaid = (title: string, edges: Claim[]) => {
       const nodes = [...new Set(edges.flatMap((k) => [k.subject, k.object]))].sort();
       return [

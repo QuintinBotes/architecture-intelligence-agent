@@ -6,7 +6,7 @@ import type { Purpose } from '../model.ts';
 import { reviewPacket, type Packet, type PacketRequest } from '../packet.ts';
 import { PolicyBroker } from '../policy/broker.ts';
 import { renderFiles } from '../render.ts';
-import { PublicError, sha256, stableStringify } from '../util.ts';
+import { findById, PublicError, sha256, stableStringify } from '../util.ts';
 import { egressGate, redact } from './egress.ts';
 import { HttpsProvider, PROMPT_VERSION, type Approval, type ProviderPort, type ProviderRequest } from './provider.ts';
 import { validateSynthesis, type Synthesis } from './validate.ts';
@@ -60,8 +60,8 @@ export async function reviewWithSynthesis(req: PacketRequest, opts: SynthesisOpt
   const result = await synthesize(req, out.packet, broker, opts);
   // Recheck before returning (constitution III); on change recompute from still-authorized inputs.
   const v = out.packet.view;
-  const revs = new Set([...out.packet.cited.map((s) => v.spans.find((x) => x.id === s)!.revisionId), ...v.revisions.map((r) => r.id)]);
-  const still = [...revs].every((rid) => PURPOSES.every((p) => broker.allows(req.principal, sourceRef(v, v.revisions.find((r) => r.id === rid)!), p)));
+  const revs = new Set([...out.packet.cited.map((s) => findById(v.spans, s)!.revisionId), ...v.revisions.map((r) => r.id)]);
+  const still = [...revs].every((rid) => PURPOSES.every((p) => broker.allows(req.principal, sourceRef(v, findById(v.revisions, rid)!), p)));
   return still ? attach(out.packet, result) : attach(reviewPacket(req).packet, fallback('AUTHORIZATION_CHANGED'));
 }
 

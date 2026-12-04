@@ -8,6 +8,7 @@ import type { Packet } from '../packet.ts';
 import type { PolicyBroker } from '../policy/broker.ts';
 import { approvalErrors, type Approval, type ProviderPort } from './provider.ts';
 import type { HandleFacts } from './validate.ts';
+import { findById } from '../util.ts';
 
 // shortcut: pattern redaction misses novel secret formats (docs/security-and-privacy.md: detector misses restrict scope); add the intake scanner's rules when it exists.
 const SECRETS = [
@@ -45,8 +46,8 @@ export function egressGate(g: GateInput): Gate {
   let withheld = 0;
   g.packet.cited.forEach((sid, i) => {
     const handle = `E${i + 1}`; // the handles of citations.json (render.ts)
-    const span = v.spans.find((s) => s.id === sid)!;
-    const rev = v.revisions.find((r) => r.id === span.revisionId)!;
+    const span = findById(v.spans, sid)!;
+    const rev = findById(v.revisions, span.revisionId)!;
     if (!a.classifications.includes(rev.classification) || !g.broker.allows(g.principal, sourceRef(v, rev), 'send-to-approved-model')) { withheld++; return; }
     const claims = v.claims.filter((k) => k.evidence.includes(sid));
     if (claims.some((k) => k.kind === 'observed')) facts.observed.add(handle);

@@ -4,7 +4,7 @@ import { claimsIn, compare, interactionOptions, type GapRow, type Option } from 
 import type { Claim, Corpus } from '../model.ts';
 import { EMPTY_TARGET, targetNotFormed } from '../packet.ts';
 import type { Envelope } from '../retrieval/lexical.ts';
-import { hid, PublicError } from '../util.ts';
+import { findById, hid, PublicError } from '../util.ts';
 import { authorized, DRAFT, envelope, inert, nameOf, READ, spanIndex, type WorkflowContext } from './run.ts';
 
 export interface CompareRequest { baselineId: string; targetId: string; scope: string; mappingVersion: string }
@@ -27,7 +27,7 @@ function resolveScope(view: Corpus, scope: string): string {
 
 function compareView(ctx: WorkflowContext, view: Corpus, req: CompareRequest): Comparison {
   const snap = (id: string, why: string | null = null) => {
-    const s = view.snapshots.find((x) => x.id === id);
+    const s = findById(view.snapshots, id);
     if (!s) throw new PublicError('NOT_FOUND', why ?? 'The requested snapshot is not available to this requester.');
     return s;
   };
@@ -193,7 +193,7 @@ export function migrationProposal(ctx: WorkflowContext, req: CompareRequest): Pr
       phase('Retirement decision', is('changed', 'unresolved-omission', 'explicitly-retired').map((r) => step(r, 'decide whether to retire the baseline behavior only after runtime evidence shows no remaining consumers; keep it until then.'))),
     ];
     const cited = [...new Set(phases.flatMap((p) => p.steps.flatMap((s) => s.evidence)))].sort();
-    const label = (id: string) => inert(view.snapshots.find((s) => s.id === id)!.label);
+    const label = (id: string) => inert(findById(view.snapshots, id)!.label);
     const md = [
       '---', 'status: proposed', `date: ${ctx.ingest.scenario.asOf.slice(0, 10)}`, '---', '',
       `# Migration proposal: ${inert(nameOf(view, cmp.scope))}`, '',
@@ -203,7 +203,7 @@ export function migrationProposal(ctx: WorkflowContext, req: CompareRequest): Pr
       ...phases.flatMap((p, i) => [`## ${i + 1}. ${p.name} (Proposed)`, '', ...p.steps.map((s) => `- ${inert(s.text)}${s.evidence.length ? ' ' + s.evidence.map((e) => `[${e}]`).join('') : ''}`), '']),
       '## Evidence', '', 'Handles resolve with `archintel workflow cite --handle <handle> --purpose cite`.', '',
       ...cited.map((sid) => {
-        const s = view.spans.find((x) => x.id === sid)!, r = view.revisions.find((x) => x.id === s.revisionId)!, it = view.items.find((x) => x.id === r.itemId)!;
+        const s = findById(view.spans, sid)!, r = findById(view.revisions, s.revisionId)!, it = findById(view.items, r.itemId)!;
         return `- [${sid}] ${inert(it.instance)} ${inert(it.nativeId)} @ ${inert(r.nativeRevision)}${s.selector.heading ? ` section ${inert(s.selector.heading)}` : ''}, quote ${s.quoteDigest}`;
       }), '',
     ].join('\n');
