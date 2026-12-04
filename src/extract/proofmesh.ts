@@ -2,8 +2,8 @@
 // data directory; this module reads its documented snapshot export and refuses anything it has
 // not been tested against. Proofmesh is never used for query-time search or traversal.
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash, randomBytes } from 'node:crypto';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, rmSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { commandLog, PublicError } from '../util.ts';
@@ -72,13 +72,21 @@ function pm(dataDir: string, args: string[]): string {
 
 /** Index one pinned commit and return its parsed export. The working tree is not read. */
 export function extractCommit(repoPath: string, commit: string, dataDir: string, name: string): PmSnapshot {
-  const snap = readSnapshotExport(exportCommit(repoPath, commit, dataDir, name));
+  const out = exportCommitFile(repoPath, commit, dataDir, name);
+  let snap: PmSnapshot;
+  try { snap = readSnapshotExport(out); } finally { rmSync(out, { force: true }); }
   if (snap.commit !== commit) throw new PublicError('EXTRACTOR_MISMATCH', 'Proofmesh exported a different commit than requested');
   return snap;
 }
 
 /** Index one pinned commit and return the raw snapshot export bytes. */
 export function exportCommit(repoPath: string, commit: string, dataDir: string, name: string): Buffer {
+  const out = exportCommitFile(repoPath, commit, dataDir, name);
+  try { return readFileSync(out); } finally { rmSync(out, { force: true }); }
+}
+
+/** Index one pinned commit and write its snapshot export to a file; the caller removes it. */
+function exportCommitFile(repoPath: string, commit: string, dataDir: string, name: string): string {
   if (!existsSync(join(dataDir, 'catalog.db'))) {
     mkdirSync(dataDir, { recursive: true });
     pm(dataDir, ['init']);
@@ -89,27 +97,48 @@ export function exportCommit(repoPath: string, commit: string, dataDir: string, 
   const out = join(dataDir, `export-${commit}.pmsnap`);
   rmSync(out, { force: true });
   pm(dataDir, ['snapshot', 'export', name, '--out', out]);
-  const bytes = readFileSync(out);
-  rmSync(out, { force: true });
-  return bytes;
+  return out;
 }
 
-/** Parse `proofmesh-snapshot <v>\n<manifest json>\n<store bytes><replay objects...>` and read the sealed store. */
-export function readSnapshotExport(bytes: Buffer): PmSnapshot {
-  const nl1 = bytes.indexOf(10), nl2 = bytes.indexOf(10, nl1 + 1);
-  const header = bytes.subarray(0, nl1).toString();
-  const m = /^proofmesh-snapshot (\S+)$/.exec(header);
-  if (!m || !SUPPORTED_EXPORT_SCHEMAS.includes(m[1])) throw new PublicError('EXTRACTOR_FORMAT', `Unsupported Proofmesh export header: ${header.slice(0, 40)}`);
-  const manifest = JSON.parse(bytes.subarray(nl1 + 1, nl2).toString());
-  const store = bytes.subarray(nl2 + 1, nl2 + 1 + Number(manifest.store?.bytes ?? 0));
-  const digest = createHash('sha256').update(store).digest('hex');
-  if (digest !== manifest.store?.sha256) throw new PublicError('EXTRACTOR_INTEGRITY', 'Proofmesh store digest does not match its manifest');
-  if (manifest.snapshot?.analysis_mode !== 'no_execution') throw new PublicError('EXTRACTOR_TRUST', 'Refusing a Proofmesh snapshot not built in no_execution mode');
+const CHUNK = 8 << 20;
 
-  const tmp = join(process.env.TMPDIR ?? '/tmp', `archintel-pm-${process.pid}-${digest.slice(0, 12)}.sqlite`);
-  writeFileSync(tmp, store, { mode: 0o600 });
-  const db = new DatabaseSync(tmp, { readOnly: true });
+/**
+ * Parse `proofmesh-snapshot <v>\n<manifest json>\n<store bytes><replay objects...>` and read the sealed store.
+ * `src` is the export's bytes or its path; a path is read in chunks, so an export may exceed what one Buffer holds (#66).
+ */
+export function readSnapshotExport(src: Buffer | string): PmSnapshot {
+  const fd = typeof src === 'string' ? openSync(src, 'r') : null;
+  const at = (pos: number, len: number): Buffer => {
+    if (fd === null) return (src as Buffer).subarray(pos, pos + len);
+    const b = Buffer.allocUnsafe(len);
+    return b.subarray(0, readSync(fd, b, 0, len, pos));
+  };
+  const line = (pos: number): Buffer => { // the bytes from pos up to the next newline
+    const parts: Buffer[] = [];
+    for (let p = pos; ; p += CHUNK) {
+      const c = at(p, CHUNK), i = c.indexOf(10);
+      if (i >= 0) return Buffer.concat([...parts, c.subarray(0, i)]);
+      if (c.length < CHUNK) throw new PublicError('EXTRACTOR_FORMAT', 'Truncated Proofmesh export');
+      parts.push(c);
+    }
+  };
+  const tmp = join(process.env.TMPDIR ?? '/tmp', `archintel-pm-${process.pid}-${randomBytes(6).toString('hex')}.sqlite`);
+  let db: DatabaseSync | undefined;
   try {
+    const head = line(0), header = head.toString();
+    const m = /^proofmesh-snapshot (\S+)$/.exec(header);
+    if (!m || !SUPPORTED_EXPORT_SCHEMAS.includes(m[1])) throw new PublicError('EXTRACTOR_FORMAT', `Unsupported Proofmesh export header: ${header.slice(0, 40)}`);
+    const mf = line(head.length + 1);
+    const manifest = JSON.parse(mf.toString());
+    // Copy only the store's byte range to the temp file, hashing as it goes; replay objects are never read.
+    const base = head.length + mf.length + 2, want = Number(manifest.store?.bytes ?? 0), hash = createHash('sha256');
+    const out = openSync(tmp, 'w', 0o600);
+    try {
+      for (let p = 0, c: Buffer; p < want && (c = at(base + p, Math.min(CHUNK, want - p))).length; p += c.length) { hash.update(c); writeSync(out, c); }
+    } finally { closeSync(out); }
+    if (hash.digest('hex') !== manifest.store?.sha256) throw new PublicError('EXTRACTOR_INTEGRITY', 'Proofmesh store digest does not match its manifest');
+    if (manifest.snapshot?.analysis_mode !== 'no_execution') throw new PublicError('EXTRACTOR_TRUST', 'Refusing a Proofmesh snapshot not built in no_execution mode');
+    db = new DatabaseSync(tmp, { readOnly: true });
     const fmt = (db.prepare("SELECT value FROM meta WHERE key = 'format_version'").get() as { value?: string } | undefined)?.value
       ?? manifest.snapshot.format_version;
     if (!SUPPORTED_STORE_FORMATS.includes(fmt)) throw new PublicError('EXTRACTOR_FORMAT', `Unsupported Proofmesh store format ${fmt}`);
@@ -165,7 +194,8 @@ export function readSnapshotExport(bytes: Buffer): PmSnapshot {
       files: manifest.files ?? {}, symbols: [...sym.values()], facts,
     };
   } finally {
-    db.close();
+    db?.close();
     rmSync(tmp, { force: true });
+    if (fd !== null) closeSync(fd);
   }
 }

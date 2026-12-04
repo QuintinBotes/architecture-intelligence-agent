@@ -2,7 +2,7 @@
 // prove the importer reads what it needs and refuses what it was not tested against.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -76,6 +76,14 @@ test('fixed upstream: a catalog entity carries its literal metadata.title and lo
   assert.match(entity('component:default/checkout')?.signature ?? '', /; location: checkout$/, 'no title written, none recorded');
   const def = s.facts.find((f) => f.detail.rule === 'backstage_definition');
   assert.equal(def?.targetFile, 'settlement/openapi.yaml', 'the API definition is linked to its file');
+});
+
+test('reads an export from its path in chunks: same snapshot, a manifest line longer than a chunk, truncation refused (#66)', () => {
+  const p = parts(raw), file = join(work, 'export.pmsnap');
+  writeFileSync(file, rebuild(p.header, { ...p.manifest, padding: 'x'.repeat(9 << 20) }, p.rest));
+  assert.deepEqual(readSnapshotExport(file), readSnapshotExport(raw));
+  writeFileSync(file, raw.subarray(0, raw.indexOf(10) + 100));
+  assert.throws(() => readSnapshotExport(file), (e: unknown) => e instanceof PublicError && e.code === 'EXTRACTOR_FORMAT');
 });
 
 test('refuses an unknown export header', () => {
