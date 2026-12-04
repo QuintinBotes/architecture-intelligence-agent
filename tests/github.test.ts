@@ -16,6 +16,8 @@ import { PolicyBroker } from '../src/policy/broker.ts';
 import { principalOf } from '../src/policy/identity.ts';
 import { git } from '../src/sources/git.ts';
 import { runJob, type WorkerOptions } from '../src/worker/worker.ts';
+import type { Ingest } from '../src/ingest.ts';
+import { authorized, type WorkflowContext } from '../src/workflows/run.ts';
 import { A, api, B, connector, R, recorded, replayServer, shop, TOKEN, type Replay } from './github-server.ts';
 import { fakeClock, snapshot, T } from './worker-helpers.ts';
 
@@ -146,12 +148,12 @@ test('delegated access: only callers GitHub grants read see the repository; ever
   const asks = () => srv.requests.filter((r) => r.path === PERM).length;
   const ref = { instance: SCOPE, scope: '1001', nativeId: '1001:src/pay.py', revision: A, isCurrent: true };
 
-  // Within one request (a view and its recheck) every file shares one answer (#43).
+  // Within one request every file of the repository shares one answer (#43).
   const request = new PolicyBroker(authority);
   assert.equal(await visible(reader, request), SUPPORTED_A.length, 'decided live on the first check');
   assert.equal(asks(), 1, 'one request for the whole view, not one per file');
   assert.equal(await visible(reader, request), SUPPORTED_A.length);
-  assert.equal(asks(), 1, 'the recheck in the same request reuses it');
+  assert.equal(asks(), 1, 'a second view in the same request reuses it');
   assert.equal(await visible(outsider), 0, 'permission none → deny');
   assert.equal(await visible(stranger), 0, 'no GitHub identity → deny');
   assert.equal(await authority.check(reader, { ...ref, scope: '9999', nativeId: '9999:a.py' }, 'retrieve', {}), 'unknown', 'an unselected repository is never asked');
@@ -181,6 +183,17 @@ test('delegated access: only callers GitHub grants read see the repository; ever
   srv.set(`GET ${PERM}`, { status: 200, hang: true });
   const slow = new GithubAuthority({ instance: SCOPE, repos: [shop(A)], api: api(srv, { timeoutMs: 200 }), users });
   assert.equal(await slow.check(reader, ref, 'retrieve', {}), 'unknown');
+}));
+
+test('spec 007 US3 AS2: access removed between the view and the final check is denied by that request\'s recheck; the output is recomputed without it', () => withServer(async (srv) => {
+  const { o, L } = worker(connector(srv, A));
+  await runJob(o, 'backfill');
+  const authority = new GithubAuthority({ instance: SCOPE, repos: [shop(A)], api: api(srv), users: [{ issuer: ISSUER, subject: 'sub-reader', login: 'reader-x', id: 501 }] });
+  const ingest = { corpus: await L.corpus(T) } as unknown as Ingest;
+  const items = (hooks?: WorkflowContext['hooks']) => authorized({ ingest, authority, principal: principalOf(T, ISSUER, 'sub-reader'), hooks }, ['retrieve', 'cite'], (v) => v.items.length);
+  assert.equal(await items(), SUPPORTED_A.length);
+  const revoke = () => srv.set(`GET ${R}/collaborators/reader-x/permission`, { status: 200, body: { permission: 'none', user: { login: 'reader-x', id: 501 } } });
+  assert.equal(await items({ beforeFinalCheck: revoke }), 0, 'removed mid-request: withheld from this request\'s output');
 }));
 
 test('rate limits map to the retry contract; 403 is final and never retried', async () => {

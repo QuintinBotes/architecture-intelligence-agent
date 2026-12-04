@@ -112,10 +112,17 @@ export function sourceRef(corpus: Corpus, rev: Revision): SourceRef {
   };
 }
 
-/** Every ref allowed for every purpose, checked in order up to the first refusal; serial, because a recheck follows a view whose decisions live authorities still hold. */
+/**
+ * The final check before output: every ref allowed for every purpose. It runs in its own request scope,
+ * so access removed since the view was built is denied here (spec 007 US3 AS2); no check starts after a refusal.
+ */
 export async function allowsAll(broker: PolicyBroker, principal: Principal, refs: SourceRef[], purposes: Purpose[]): Promise<boolean> {
-  for (const ref of refs) for (const p of purposes) if (!await broker.allows(principal, ref, p)) return false;
-  return true;
+  const recheck = broker.fresh();
+  let ok = true;
+  await mapLimit(refs, AUTHZ_CONCURRENCY, async (ref) => {
+    for (const p of purposes) if (ok && !await recheck.allows(principal, ref, p)) ok = false;
+  });
+  return ok;
 }
 
 /** Revisions checked at once: live authorities cache per scope or coalesce, so a small bound keeps cache misses from flooding the source. */

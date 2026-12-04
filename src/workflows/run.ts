@@ -22,9 +22,9 @@ export const DRAFT: Purpose[] = ['retrieve', 'cite', 'export'];
 
 /** Build from the authorized view, then recheck every view revision; recompute on change, else fail closed. */
 export async function authorized<T>(ctx: WorkflowContext, purposes: Purpose[], build: (view: Corpus) => T): Promise<T> {
-  const broker = new PolicyBroker(ctx.authority, ctx.audit);
   const { corpus } = ctx.ingest;
   for (let attempt = 0; attempt < 3; attempt++) {
+    const broker = new PolicyBroker(ctx.authority, ctx.audit); // per attempt: a recompute asks the source again
     const view = await authorizedView(corpus, ctx.principal, broker, purposes);
     const out = build(view);
     ctx.hooks?.beforeFinalCheck?.();

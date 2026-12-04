@@ -26,6 +26,9 @@ export class PolicyBroker {
     return { result, epoch };
   }
 
+  /** The same authority and audit in a new request scope, so live authorities ask the source again. */
+  fresh() { return new PolicyBroker(this.#authority, this.audit); }
+
   async allows(principal: Principal, ref: SourceRef, purpose: Purpose): Promise<boolean> {
     return (await this.decide(principal, ref, purpose)).result === 'allow';
   }

@@ -109,8 +109,8 @@ export function buildPacket(req: PacketRequest, view: Corpus): Packet {
 export const reviewPacket = (req: PacketRequest) => timed('review', () => reviewPacketUntimed(req));
 
 async function reviewPacketUntimed(req: PacketRequest): Promise<{ packet: Packet; files: Record<string, string> }> {
-  const broker = new PolicyBroker(req.authority, req.audit);
   for (let attempt = 0; attempt < 3; attempt++) {
+    const broker = new PolicyBroker(req.authority, req.audit); // per attempt: a recompute asks the source again
     if (attempt) countFallback('authz_changed');
     const view = await authorizedView(req.ingest.corpus, req.principal, broker, PURPOSES);
     if (!view.revisions.length) throw new PublicError('POLICY_BLOCK', 'No evidence is available to this requester for export.');

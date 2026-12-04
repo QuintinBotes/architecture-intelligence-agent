@@ -33,7 +33,7 @@ site, tenant or token is used. Live tasks are **BLOCKED** and stay unchecked.
 ## Phase 4: User Story 2 - Inherited restrictions (P1)
 
 - [x] T013 [US2] Test: nested page under a restricted parent denied by the user's own delegated read (US2-1, T07)
-- [x] T014 [US2] Test: restriction added between requests is denied in the next request (#43; a view and its recheck share one read); group removed from a space removes its content (US2-2)
+- [x] T014 [US2] Test: restriction added mid-request is seen by the recheck before output, and one added between requests is denied in the next (#43); group removed from a space removes its content (US2-2)
 - [x] T015 [US2] Test: outage, missing user token, unverified ref and expired decision are `unknown`; purpose policy denies; moved page denied
 - [x] T016 [US2] Implement `ConfluenceAuthority` (`SourceAuthority`) in `src/connectors/confluence.ts`
 

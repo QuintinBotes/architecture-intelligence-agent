@@ -26,7 +26,7 @@ coverage rules (below).
 |---|---|---|
 | I Read-only | `ReadOnlyHttp` accepts GET/HEAD only and is tested to send nothing else; token minting (a POST) is outside the connector; App permissions Contents+Metadata read on selected repos | Pass |
 | II Evidence first | Revision = commit, bytes verified against the Git blob SHA; excluded inputs listed; truncation is partial, never complete | Pass |
-| III Authorize first | Per-caller permission from GitHub; asked once per request, so a later request never reuses a grant; a failed answer is unknown (fail closed) | Pass (synthetic); live **blocked** |
+| III Authorize first | Per-caller permission from GitHub; asked once per request, so a later request never reuses a grant; the final check before output asks again, so removal mid-request is caught; a failed answer is unknown (fail closed) | Pass (synthetic); live **blocked** |
 | IV No egress | Tests reach only 127.0.0.1; no model involved | Pass |
 | V Deterministic | Pinned commits, cursors carry their commit and `since`, stable sort by (time, ID, revision); pinned replay test | Pass |
 | VI Test first | Tests per support-matrix row; mocks never close the live requirement (traceability says blocked) | Pass |
@@ -62,7 +62,7 @@ docs/support-matrix-github.md
 - **Code facts**: `materialize()` writes fetched blobs with `git hash-object -w --no-filters`, builds a tree through a private index and `commit-tree` (nothing checked out), then `extractCommit` runs Proofmesh in `no_execution` mode.
 - **Worker coverage rules changed** (shared file): an `unsupported` read is quarantined without making coverage partial (spec US1 AS1 separates "marked unsupported" from "partial tree"); reconcile's missing-item hiding now requires only a complete listing (`truncated` absent), because one oversize or quarantined item said nothing about whether others still exist and previously blocked hiding deleted paths for the whole scope.
 
-- **Async authority port (#43)**: `SourceAuthority.check` returns a promise and takes the request, so the authority asks GitHub itself instead of answering `unknown`; concurrent checks in one request share the pending answer, so one view asks once per repository. Decisions are request-scoped: a view and its recheck share one answer, a later request asks again (spec 005: no cached positive grant is reused across requests). Failures and timeouts are still `unknown`. Earlier, the port was synchronous and anything not pre-fetched by `refresh` (now removed) was `unknown`.
+- **Async authority port (#43)**: `SourceAuthority.check` returns a promise and takes the request, so the authority asks GitHub itself instead of answering `unknown`; concurrent checks in one request share the pending answer, so one view asks once per repository. Decisions are request-scoped: a later request asks again (spec 005: no cached positive grant is reused across requests), and the final check before output runs in its own scope, so access removed mid-request is denied there (US3 AS2). Failures and timeouts are still `unknown`. Earlier, the port was synchronous and anything not pre-fetched by `refresh` (now removed) was `unknown`.
 
 ## Complexity Tracking
 

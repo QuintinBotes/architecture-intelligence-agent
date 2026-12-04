@@ -38,7 +38,7 @@ description: "Task list for 007-github-connector"
 
 ## Phase 5: User Story 3 - Delegated access (P1)
 
-- [x] T017 [US3] Test: reader allowed, `none` denied, unmapped denied; one request per repository for a view and its recheck; removal between two requests denied in the second; failure, timeout and user-ID mismatch unknown; an answer older than 30 s asked again (#43)
+- [x] T017 [US3] Test: reader allowed, `none` denied, unmapped denied; one request per repository per view; removal between the view and the final check withheld from that request's output (US3 AS2); removal between two requests denied in the second; failure, timeout and user-ID mismatch unknown; an answer older than 30 s asked again (#43)
 - [x] T018 [US3] Implement `GithubAuthority` (collaborator permission endpoint, request-scoped decisions, epoch bump on change)
 
 ## Phase 6: Bounded failure and read-only proof

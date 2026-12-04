@@ -20,6 +20,8 @@ import { principalOf } from '../src/policy/identity.ts';
 import { sha256 } from '../src/util.ts';
 import { connectorFor, scopeWorker } from '../src/worker/scopes.ts';
 import { runJob, runWorker, type WorkerOptions } from '../src/worker/worker.ts';
+import type { Ingest } from '../src/ingest.ts';
+import { authorized, type WorkflowContext } from '../src/workflows/run.ts';
 import { lookup } from './confluence-server.ts';
 import { CRAWLER, startMediaWiki } from './mediawiki-server.ts';
 import { fakeClock, T } from './worker-helpers.ts';
@@ -225,6 +227,14 @@ test('MW-09 a suppressed or deleted old revision is denied even though the curre
   assert.ok(srv.log.some((e) => e.token === 'synthetic-user-alice' && /revids=5006&rvprop=ids%7Ccontent/.test(e.url)), 'decided by its own read as alice');
   srv.hide(5006, 'text');
   assert.ok(!(await revisionsFor('alice')).includes('3001@5006'), 'deleted text without suppression is denied too');
+});
+
+test('spec 007 US3 AS2: a revision suppressed between the view and the final check is withheld from that request\'s output', async (t) => {
+  const { srv, auth, corpus } = await authority(t);
+  const ingest = { corpus } as unknown as Ingest;
+  const revs = (hooks?: WorkflowContext['hooks']) => authorized({ ingest, authority: auth, principal: who('alice'), hooks }, ['retrieve'], (v) => v.revisions.map((r) => r.nativeRevision));
+  assert.ok((await revs()).includes('5006'));
+  assert.ok(!(await revs({ beforeFinalCheck: () => srv.hide(5006, 'suppressed') })).includes('5006'));
 });
 
 test('MW-10 unknown fails closed; no read right denies; moved or deleted pages are denied until a fresh sync', async (t) => {

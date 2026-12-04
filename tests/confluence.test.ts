@@ -16,6 +16,8 @@ import { PolicyBroker } from '../src/policy/broker.ts';
 import { principalOf } from '../src/policy/identity.ts';
 import { sha256 } from '../src/util.ts';
 import { runJob, runWorker, type WorkerOptions } from '../src/worker/worker.ts';
+import type { Ingest } from '../src/ingest.ts';
+import { authorized, type WorkflowContext } from '../src/workflows/run.ts';
 import { CRAWLER, lookup, startConfluence } from './confluence-server.ts';
 import { fakeClock, snapshot, T } from './worker-helpers.ts';
 
@@ -300,6 +302,14 @@ test('a restriction added between requests: the next request reads again and is 
   for (const r of r2001) assert.equal(await auth.check(who('alice'), r, 'retrieve', {}), 'deny');
 });
 
+test('spec 007 US3 AS2 / T12: a restriction added between the view and the final check is withheld from that request\'s output', async (t) => {
+  const { srv, auth, corpus } = await authority(t);
+  const ingest = { corpus } as unknown as Ingest;
+  const pages = (hooks?: WorkflowContext['hooks']) => authorized({ ingest, authority: auth, principal: who('alice'), hooks }, ['retrieve'], (v) => v.items.map((i) => i.nativeId).sort());
+  assert.deepEqual(await pages(), ['2001', '2101']);
+  assert.deepEqual(await pages({ beforeFinalCheck: () => srv.restrict('2001', ['sre']) }), ['2101'], 'the recheck read 2001 again and was denied');
+});
+
 test('a group removed from a space removes that space\'s content on the next query (US2-2)', async (t) => {
   const { srv, pagesFor } = await authority(t);
   srv.removeGroup('1002', 'arch-readers');
@@ -324,7 +334,7 @@ test('#43: each request reads as the user once per page; within it the answer is
   const n = reads();
   assert.ok(n > 0);
   assert.deepEqual(await pagesFor('bob', request), ['2001', '2002', '2003', '2101']);
-  assert.equal(reads(), n, 'the recheck in the same request reuses the reads');
+  assert.equal(reads(), n, 'a second view in the same request reuses the reads');
   assert.deepEqual(await pagesFor('bob'), ['2001', '2002', '2003', '2101']);
   assert.equal(reads(), 2 * n, 'a later request reads again');
   tick(1001);
