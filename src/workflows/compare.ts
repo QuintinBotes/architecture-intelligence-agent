@@ -2,6 +2,7 @@
 // All wrap the M1 analysis (compare, interactionOptions).
 import { claimsIn, compare, interactionOptions, type GapRow, type Option } from '../analysis.ts';
 import type { Claim, Corpus } from '../model.ts';
+import { targetNotFormed } from '../packet.ts';
 import type { Envelope } from '../retrieval/lexical.ts';
 import { hid, PublicError } from '../util.ts';
 import { authorized, DRAFT, envelope, inert, nameOf, READ, spanIndex, type WorkflowContext } from './run.ts';
@@ -25,12 +26,13 @@ function resolveScope(view: Corpus, scope: string): string {
 }
 
 function compareView(ctx: WorkflowContext, view: Corpus, req: CompareRequest): Comparison {
-  const snap = (id: string) => {
+  const snap = (id: string, why: string | null = null) => {
     const s = view.snapshots.find((x) => x.id === id);
-    if (!s) throw new PublicError('NOT_FOUND', 'The requested snapshot is not available to this requester.');
+    if (!s) throw new PublicError('NOT_FOUND', why ?? 'The requested snapshot is not available to this requester.');
     return s;
   };
-  const b = snap(req.baselineId), t = snap(req.targetId);
+  // No target ID: the scenario's target formed no snapshot; a page the requester can read says why.
+  const b = snap(req.baselineId), t = snap(req.targetId, req.targetId ? null : targetNotFormed(ctx.ingest, view));
   if (req.mappingVersion !== ctx.ingest.versions.mappings) {
     throw new PublicError('AMBIGUOUS_MAPPING', 'The evidence was resolved under a different mapping version than requested; it was not compared.');
   }

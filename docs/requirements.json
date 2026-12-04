@@ -58,6 +58,7 @@
       "evidence": [
         { "file": "tests/m1.test.ts", "name": "candidate interaction change|^results follow the inputs" },
         { "file": "tests/workflows.test.ts", "name": "^(compareSnapshots|history) " },
+        { "file": "tests/packet.target-status.test.ts" },
         { "file": "tests/analysis.compare.test.ts" },
         { "file": "tests/artifacts.adr.test.ts" },
         { "file": "tests/artifacts.ingest.test.ts" },

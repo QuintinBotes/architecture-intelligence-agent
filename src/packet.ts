@@ -49,11 +49,25 @@ export function scenarioSnapshots(ingest: Ingest, view: Corpus): { baseline: Sna
   };
 }
 
+/** Why the scenario's target page, readable in this view, formed no target; null when it is not readable or nothing says why. */
+export function targetNotFormed(ingest: Ingest, view: Corpus): string | null {
+  const { instance, page, version } = ingest.scenario.target;
+  const item = view.items.find((i) => i.instance === instance && i.nativeId === page);
+  const rev = item && view.revisions.find((r) => r.itemId === item.id && r.nativeRevision === String(version));
+  if (!rev) return null; // denied and absent look the same
+  const spans = new Set(view.spans.filter((s) => s.revisionId === rev.id).map((s) => s.id));
+  const own = view.claims.filter((k) => k.evidence.some((e) => spans.has(e)));
+  const status = own.find((k) => k.predicate === 'status')?.object;
+  if (status && status !== 'accepted') return `The target decision is ${status}, not accepted; no comparison was made.`;
+  return own.some((k) => k.predicate === 'superseded_by') ? 'The target decision declares itself superseded; no comparison was made.' : null;
+}
+
 export function buildPacket(req: PacketRequest, view: Corpus): Packet {
   const { scenario, versions } = req.ingest;
   const { baseline, target } = scenarioSnapshots(req.ingest, view);
-  // Missing and forbidden look the same: a generic reason, no names.
-  const abstained = !baseline || !target ? 'Comparable baseline and target evidence is not available to this requester.' : null;
+  // Missing and forbidden look the same: a generic reason, no names. A readable target page may say why it is no target.
+  const abstained = !baseline || !target
+    ? (!target && targetNotFormed(req.ingest, view)) || 'Comparable baseline and target evidence is not available to this requester.' : null;
   const gaps = abstained ? [] : compare(view, baseline!, target!, scenario.asOf);
   const imp = impact(view, scenario.impactSubject, 2);
   const options = interactionOptions(gaps, req.constraints ?? {});

@@ -1,0 +1,71 @@
+// Issue #69: a target decision the requester can read but that formed no target says why;
+// a denied or absent target page keeps the generic reason, and the two cannot be told apart.
+import assert from 'node:assert/strict';
+import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, describe, test } from 'node:test';
+import { ingestFixture, type FixtureRun } from '../src/demo.ts';
+import { fixturePath } from '../src/ingest.ts';
+import { reviewPacket } from '../src/packet.ts';
+import { stableStringify } from '../src/util.ts';
+import { runWorkflow } from '../src/workflows/index.ts';
+
+const GENERIC_PACKET = 'Comparable baseline and target evidence is not available to this requester.';
+const GENERIC_SNAPSHOT = 'The requested snapshot is not available to this requester.';
+const PROPOSED = 'The target decision is proposed, not accepted; no comparison was made.';
+
+const editFile = (p: string, f: (s: string) => string) => writeFileSync(p, f(readFileSync(p, 'utf8')));
+/** A copy of the checkout fixture with the target page (81 v7) edited. */
+const variant = (edit: (dir: string) => void) => {
+  const dir = join(mkdtempSync(join(tmpdir(), 'archintel-target-')), 'fx');
+  cpSync(fixturePath('checkout'), dir, { recursive: true });
+  edit(dir);
+  return dir;
+};
+const proposed = (d: string) => editFile(join(d, 'wiki/pages/81/7.md'), (s) => s.replace('status: accepted', 'status: proposed'));
+const packet = (r: FixtureRun, who: string) => reviewPacket({ ingest: r.ingest, authority: r.authority, principal: r.authority.principal(who) });
+/** The workflow's result, or its error, as the CLI dispatches it with operator defaults. */
+const workflow = (r: FixtureRun, who: string, sub: string) => {
+  try { return runWorkflow(sub, { scope: 'component:checkout' }, { ingest: r.ingest, authority: r.authority, principal: r.authority.principal(who) }); }
+  catch (e) { return { code: (e as { code?: string }).code, message: (e as Error).message }; }
+};
+const WORKFLOWS = ['compare', 'options', 'migrate'];
+
+let visible: FixtureRun, denied: FixtureRun, absent: FixtureRun;
+before(async () => {
+  const dir = variant(proposed);
+  // The same proposed page, moved where the reviewer has no grant.
+  const deniedDir = variant((d) => { proposed(d); editFile(join(d, 'wiki/manifest.json'), (s) => s.replace('"parent": "space-PAY"', '"parent": "space-SRE"')); });
+  [visible, denied, absent] = await Promise.all([ingestFixture(dir), ingestFixture(deniedDir), ingestFixture(dir, { omitPages: ['81'] })]);
+});
+after(async () => { await Promise.all([visible, denied, absent].map((r) => r.cleanup())); });
+
+describe('unaccepted target decision (#69)', () => {
+  test('a visible proposed target: the packet and compare, options and migrate say why', () => {
+    const { packet: p, files } = packet(visible, 'reviewer');
+    assert.equal(p.abstained, PROPOSED);
+    assert.equal(JSON.parse(files['gaps.json']).abstained, PROPOSED);
+    for (const sub of WORKFLOWS) assert.deepEqual(workflow(visible, 'reviewer', sub), { code: 'NOT_FOUND', message: PROPOSED }, sub);
+  });
+
+  test('a target that declares itself superseded says so', async () => {
+    const r = await ingestFixture(variant((d) => editFile(join(d, 'wiki/pages/81/7.md'), (s) => s.replace('status: accepted', 'status: accepted\nsuperseded-by: ADR-8'))));
+    try {
+      const why = 'The target decision declares itself superseded; no comparison was made.';
+      assert.equal(packet(r, 'reviewer').packet.abstained, why);
+      assert.deepEqual(workflow(r, 'reviewer', 'compare'), { code: 'NOT_FOUND', message: why });
+    } finally { await r.cleanup(); }
+  });
+
+  test('noninterference: a denied target page and an absent one give identical output', () => {
+    assert.equal(packet(denied, 'sre').packet.abstained, PROPOSED, 'the denied page is present for a requester with the grant');
+    const d = packet(denied, 'reviewer'), a = packet(absent, 'reviewer');
+    assert.equal(d.packet.abstained, GENERIC_PACKET);
+    assert.deepEqual(d.files, a.files);
+    for (const sub of WORKFLOWS) {
+      assert.deepEqual(workflow(denied, 'reviewer', sub), { code: 'NOT_FOUND', message: GENERIC_SNAPSHOT }, sub);
+      assert.equal(stableStringify(workflow(denied, 'reviewer', sub)), stableStringify(workflow(absent, 'reviewer', sub)), sub);
+    }
+  });
+});
