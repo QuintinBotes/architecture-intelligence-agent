@@ -2,7 +2,7 @@
 
 Findings from using Proofmesh as the code-fact extractor (ADR-011). Extraction gaps are fixed in Proofmesh, not worked around here; requirements that depend on them stay blocked until the issue closes. Each finding is filed in the Proofmesh repository with a reproduction.
 
-Build under test: Proofmesh `0.1.0+6e62c51` (`--version`), built by `scripts/install-proofmesh.sh` at `6e62c51cf04e`: store format 0.21, export 0.2 (build adapter 0.3.7), Node 26.13.1, macOS. PM-1 to PM-11 were found at `75319ada`, PM-12 at `513dd697`, PM-13 at `6e62c51c`.
+Build under test: Proofmesh `0.1.0+3bb152f` (`--version`), built by `scripts/install-proofmesh.sh` at `3bb152fb98dd`: store format 0.21, export 0.2 (build adapter 0.3.10), Node 26.13.1, macOS. PM-1 to PM-11 were found at `75319ada`, PM-12 at `513dd697`, PM-13 and PM-14 at `6e62c51c`.
 
 | # | Issue | Finding | Blocks here |
 |---|---|---|---|
@@ -18,6 +18,7 @@ Build under test: Proofmesh `0.1.0+6e62c51` (`--version`), built by `scripts/ins
 | PM-11 | [#927](https://github.com/QuintinBotes/proofmesh/issues/927) | Kubernetes workload facts omit `metadata.namespace`. | **Fixed** at `6e62c51c`: `k8s_image` carries `namespace`; it is the environment of the declared deployment intent (009 T006). |
 | PM-12 | [#940](https://github.com/QuintinBotes/proofmesh/issues/940) | Backstage `metadata.title` is not recorded, so a catalog entry cannot be found by its display name (`Settlement.v1`). | **Fixed** at `6e62c51c`: the title is the signature's `title` field; catalog Components and APIs no reviewed mapping names become mappings, and the checkout packet is byte-identical (SC-001, 009 T014). |
 | PM-13 | [#963](https://github.com/QuintinBotes/proofmesh/issues/963) | Backstage signature fields are joined with `; ` unescaped, so a value holding `; ` (or `title: ` inside `spec.lifecycle`) makes the title and location ambiguous. | Nothing blocked: plain values read correctly; a title or location with `; ` in it is read wrongly until fixed. |
+| PM-14 | [#984](https://github.com/QuintinBotes/proofmesh/issues/984) | `index --rev` hashed and addressed eol-converted files (`.gitattributes eol=crlf`), not the commit's blobs, so every evidence hash for those files failed the pinned-blob check. | **Fixed** at `30ebf504` (pin `3bb152fb`, #86): blob bytes are indexed. Before the fix, ingest dropped those files' evidence and, since #68, marks them partial. |
 
 Observed working as intended: `--rev` indexes a commit without reading the working tree; `analysis_mode` is `no_execution`; evidence carries line and byte ranges plus blob sha256 and extractor version; OpenAPI paths and Flask routes are linked by `contract_match`; k8s Deployment image digests are captured; colliding routes are reported `ambiguous` with candidates rather than guessed.
 
