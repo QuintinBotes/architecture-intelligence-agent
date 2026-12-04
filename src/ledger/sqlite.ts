@@ -98,12 +98,20 @@ export class LocalLedger implements Ledger {
 
   async corpus(tenant: string): Promise<Corpus> {
     const db = this.db(tenant);
-    const read = (t: Table, where = '') => (db.prepare(`SELECT * FROM ${t.name} WHERE tenant = ? ${where} ORDER BY rowid`).all(tenant) as Record<string, unknown>[]).map((r) => fromRow(t, r));
+    // Rows stream one at a time, so the peak is one copy of the corpus rather than raw rows plus records (#94).
+    const read = (t: Table, where = '', keep: (r: Record<string, unknown>) => boolean = () => true) => {
+      const out: Record<string, unknown>[] = [];
+      for (const row of db.prepare(`SELECT * FROM ${t.name} WHERE tenant = ? ${where} ORDER BY rowid`).iterate(tenant)) {
+        const r = fromRow(t, row as Record<string, unknown>);
+        if (keep(r)) out.push(r);
+      }
+      return out;
+    };
     const revisions = read(table('revision'), 'AND purged_at IS NULL');
     const live = new Set(revisions.map((r) => r.id));
     return {
       items: read(table('item')), revisions,
-      spans: read(table('span')).filter((s) => live.has(s.revisionId as string)),
+      spans: read(table('span'), '', (s) => live.has(s.revisionId as string)),
       claims: read(table('claim')), entities: read(table('entity')),
       snapshots: read(table('snapshot')).map((s) => ({ ...s, revisionIds: (s.revisionIds as string[]).filter((r) => live.has(r)) })),
     } as unknown as Corpus;

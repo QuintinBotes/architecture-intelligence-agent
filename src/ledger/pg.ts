@@ -14,6 +14,7 @@ import { LINEAGE_SQL, lineageOf, type LineageRow } from './sqlite.ts';
 
 export const APP_ROLE = 'archintel_app';
 export const PURGE_ROLE = 'archintel_purge';
+const PAGE = 10_000; // rows per corpus read page (#94)
 /** Stores a purge may delete from. Tombstones, runs and worker job state are never deleted. */
 export const PURGE_DELETES = ['item', 'revision', 'span', 'claim', 'entity', 'snapshot', 'derivation', 'quarantine', 'audit_event'];
 
@@ -116,12 +117,20 @@ export class PgLedger implements Ledger {
 
   async corpus(tenant: string): Promise<Corpus> {
     return this.tx(tenant, async (q) => {
-      const read = async (t: Table, where = '') => (await q.query(`SELECT * FROM ${t.name} ${where} ORDER BY seq`)).rows.map((r) => fromRow(t, r));
-      const revisions = await read(table('revision'), 'WHERE purged_at IS NULL');
+      // Keyset pages on seq, so only one page of raw rows is held beside the records (#94).
+      const read = async (t: Table, where = '', keep: (r: Record<string, unknown>) => boolean = () => true) => {
+        const out: Record<string, unknown>[] = [];
+        for (let last = 0, rows: Record<string, unknown>[]; ; last = Number(rows.at(-1)!.seq)) {
+          rows = (await q.query(`SELECT * FROM ${t.name} WHERE seq > $1 ${where} ORDER BY seq LIMIT ${PAGE}`, [last])).rows;
+          for (const row of rows) { const r = fromRow(t, row); if (keep(r)) out.push(r); }
+          if (rows.length < PAGE) return out;
+        }
+      };
+      const revisions = await read(table('revision'), 'AND purged_at IS NULL');
       const live = new Set(revisions.map((r) => r.id));
       return {
         items: await read(table('item')), revisions,
-        spans: (await read(table('span'))).filter((s) => live.has(s.revisionId as string)),
+        spans: await read(table('span'), '', (s) => live.has(s.revisionId as string)),
         claims: await read(table('claim')), entities: await read(table('entity')),
         snapshots: (await read(table('snapshot'))).map((s) => ({ ...s, revisionIds: (s.revisionIds as string[]).filter((r) => live.has(r)) })),
       } as unknown as Corpus;
