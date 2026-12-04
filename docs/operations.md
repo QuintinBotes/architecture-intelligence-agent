@@ -14,6 +14,8 @@ Initial test envelope: 50,000 eligible revisions per initial backfill, 5,000 wik
 
 Each Proofmesh command is bounded at 10 minutes (`ARCHINTEL_PROOFMESH_TIMEOUT_MS` overrides it). Indexing a large repository can take longer: a run past the limit fails as `EXTRACTOR_TIMEOUT`, naming the limit; raise it for that repository rather than retrying (#62).
 
+`scripts/install-proofmesh.sh` builds the TypeScript and syntax adapters. For .NET repositories run it with `PROOFMESH_ADAPTERS=csharp`, which also builds the C# adapter and needs the .NET 10 SDK. Without that adapter C# files are read at the syntax tier only: no resolved calls, types or framework wiring. Each such file shows `partial coverage (adapter_unavailable: adapter_unavailable:csharp)` in the run's limitations, and its revision's coverage is `partial` (#64).
+
 | Indicator and provisional alert | Action / owner |
 |---|---|
 | Oldest scheduled change, p50/p95 event-to-index lag; p95 >30 min for two intervals | Connector on-call separates backfill from live queue, lowers concurrency on 429 and prioritizes revocations |
