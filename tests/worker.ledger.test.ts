@@ -12,7 +12,7 @@ import { fixturePath, loadJson, type Scenario } from '../src/ingest.ts';
 import { loadIngest } from '../src/ledger/port.ts';
 import { PolicyBroker } from '../src/policy/broker.ts';
 import { runJob, runWorker } from '../src/worker/worker.ts';
-import { page, setup, T } from './worker-helpers.ts';
+import { md, page, setup, T } from './worker-helpers.ts';
 
 const CLI = join(import.meta.dirname, '..', 'src', 'cli.ts');
 const run = promisify(execFile);
@@ -53,4 +53,18 @@ test('an accepted ADR in a later worker batch removes the target it supersedes (
     '---\ntitle: ADR-12 Settlement by queue\nstatus: accepted\nsupersedes: wiki-a/81\n---\n# ADR-12 Settlement by queue\n\n## Decision\n\nCheckout publishes SettlementRequested.\n'));
   await runJob(o, 'incremental');
   assert.deepEqual(await targets(), ['wiki-a page 120 v1']);
+});
+
+test('the worker keeps the md2 limitations of pages it reads, scoped to the page revision (#76)', async () => {
+  const { o, L, fx } = setup();
+  await runWorker(o);
+  await L.write(T, { items: [], revisions: [], spans: [], claims: [], entities: [], snapshots: [] },
+    { id: 'run_t', scenario: {} as Scenario, versions: {}, limitations: [], baselineCommit: 'none' });
+  const at = '2026-12-02T00:00:00Z';
+  fx.add('wiki-a', { op: 'upsert', at, ref: page('121', 1, at) }, () => md('ADR-13 Rollout', 'The rollout pace is still debated.'));
+  const job = await runJob(o, 'incremental');
+  const rev = (await L.corpus(T)).revisions.find((r) => r.sourceLocator === 'resolver:wiki-a/121/1')!;
+  const kept = [{ text: 'resolver:wiki-a/121/1: 1 sentence in "Decision" was not interpreted (md2)', about: rev.id }];
+  assert.deepEqual(job.limitations, kept);
+  assert.deepEqual((await L.run(T))!.limitations, kept, 'joined to the latest run record');
 });

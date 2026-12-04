@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { authorityUnavailable, authorizedView, FixtureAuthority, type AuthorityConfig } from './authz.ts';
 import { ingestFixture, provenance, runDemo, writeOutput } from './demo.ts';
-import { baseVersions, fixturePath, ingest, loadJson, type Ingest, type Scenario } from './ingest.ts';
+import { baseVersions, fixturePath, ingest, loadJson, uniqueLimitations, type Ingest, type Scenario } from './ingest.ts';
 import { loadIngest, openLedger, runRecord } from './ledger/port.ts';
 import type { Principal } from './model.ts';
 import { reviewPacket } from './packet.ts';
@@ -150,7 +150,7 @@ async function main(argv: string[]): Promise<number> {
       };
       const job = v.phase ? await runJob(o, v.phase as Phase) : await runWorker(o);
       if (connectors[v.scope]) {
-        if (job.state === 'done') await liveRunContext(o, connectors, v.connectors!, scenario, work);
+        if (job.state === 'done') await liveRunContext(o, connectors, v.connectors!, scenario, work, job.limitations);
       } else {
         // The run context review needs (#25). The fixture's last commit is B.
         const { instance, repo } = scenario.baseline;
@@ -159,12 +159,13 @@ async function main(argv: string[]): Promise<number> {
           // The baseline snapshot and Proofmesh code facts at the pinned commit, exactly as ingest-fixture builds them (#51).
           // Rows the worker already holds are skipped; this run context is the latest whichever scope syncs next.
           const r = ingest({ git: [{ instance, repo, path: join(work, repo), commits: [baselineCommit] }], wikiExports: [], mappings: o.mappings, proofmeshDataDir: join(work, 'proofmesh'), capturedAt: o.capturedAt });
-          await ledger.write(o.tenant, r.corpus, runRecord({ ...r, scenario, baselineCommit }));
+          const carried = ((await ledger.run(o.tenant))?.limitations ?? []).filter((l) => l.about); // other scopes' page limitations
+          await ledger.write(o.tenant, r.corpus, runRecord({ ...r, limitations: uniqueLimitations([...carried, ...r.limitations]), scenario, baselineCommit }));
         } else if (!(await ledger.run(o.tenant))) {
           const corpus = { items: [], revisions: [], spans: [], claims: [], entities: [], snapshots: [] };
           await ledger.write(o.tenant, corpus, runRecord({
             corpus, scenario, baselineCommit, versions: baseVersions(o.mappings),
-            limitations: [{ text: 'Synced by the ingestion worker: no Proofmesh code facts were extracted' }],
+            limitations: [{ text: 'Synced by the ingestion worker: no Proofmesh code facts were extracted' }, ...job.limitations ?? []],
           }));
         }
       }

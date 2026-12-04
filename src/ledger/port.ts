@@ -127,7 +127,7 @@ export async function loadIngest(ledger: Ledger, tenant: string, runId?: string,
 }
 
 export const runRecord = (ingest: Ingest): RunRecord => ({
-  id: hid('run', ingest.baselineCommit, ingest.versions, ingest.scenario),
+  id: hid('run', ingest.baselineCommit, ingest.versions, ingest.scenario, ingest.limitations), // new limitations make a new (latest) record
   scenario: ingest.scenario, versions: ingest.versions, limitations: ingest.limitations, baselineCommit: ingest.baselineCommit,
 });
 
