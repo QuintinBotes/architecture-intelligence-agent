@@ -30,7 +30,7 @@ after(() => rmSync(work, { recursive: true, force: true }));
 
 test('a C# file without its adapter is partial coverage (adapter_unavailable); with it, none', () => {
   const built = /\bcsharp@/.test(run.versions.proofmesh ?? '');
-  const lim = run.limitations.filter((l) => l.startsWith('src/Invoice.cs@')).join('\n');
+  const lim = run.limitations.map((l) => l.text).filter((l) => l.startsWith('src/Invoice.cs@')).join('\n');
   if (built) assert.doesNotMatch(lim, /adapter_unavailable/);
   else assert.match(lim, /partial coverage \(adapter_unavailable: adapter_unavailable:csharp\)/);
   const rev = run.corpus.revisions.find((r) => r.title === 'src/Invoice.cs');

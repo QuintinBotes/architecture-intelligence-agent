@@ -30,7 +30,7 @@ before(() => {
 after(() => rmSync(work, { recursive: true, force: true }));
 
 test('a file whose extractor evidence was dropped is partial coverage; others are unchanged', () => {
-  const dropped = run.limitations.filter((l) => / did not match the pinned blob/.test(l));
+  const dropped = run.limitations.map((l) => l.text).filter((l) => / did not match the pinned blob/.test(l));
   assert.ok(dropped.some((l) => l.includes('src/crlf.ts')), 'still open upstream at the pin (proofmesh#984); replace this trigger once it is fixed');
   const cov = (p: string) => run.corpus.revisions.find((r) => r.title === p)?.coverage;
   assert.equal(cov('src/crlf.ts'), 'partial');

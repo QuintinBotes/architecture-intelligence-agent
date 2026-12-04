@@ -47,7 +47,7 @@ test('a decision record with a sequence diagram and prose yields the diagram cla
     'component:checkout publishes event:SettlementRequested async-event production @In production, checkout publishes SettlementRequested.',
   ]);
   // Two prose sentences, a self-arrow, an unmapped participant, a dotted reply, a note and the code block line.
-  assert.deepEqual(lim, ['resolver:wiki-t/70/1: 7 sentences in "Decision" were not interpreted (md2)']);
+  assert.deepEqual(lim.map((l) => l.text), ['resolver:wiki-t/70/1: 7 sentences in "Decision" were not interpreted (md2)']);
   assert.equal(b.c.revisions[0].coverage, 'partial');
   assert.ok(!b.c.claims.some((k) => k.object.includes('Fraud')), 'an unmapped participant is counted, not guessed');
 });

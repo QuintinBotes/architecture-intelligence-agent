@@ -4,8 +4,8 @@
 // forward-only heads). Single writer per scope; items in a page are read one at a time.
 import { SourceError, type Change, type Connector, type ItemRef } from '../connectors/port.ts';
 import { extractMarkdown } from '../extract/adr.ts';
-import { addWikiVersion, builder, deriveTargetRules, fileItem, fileRevision, type Mappings } from '../ingest.ts';
-import type { Head, Ledger, PageCommit } from '../ledger/port.ts';
+import { addWikiVersion, builder, deriveTargetRules, fileItem, fileRevision, uniqueLimitations, type Limitation, type Mappings } from '../ingest.ts';
+import { runRecord, type Head, type Ledger, type PageCommit } from '../ledger/port.ts';
 import type { Corpus } from '../model.ts';
 import { appendTombstones, buried, tombstoneOf, type Tombstone } from '../purge/tombstone.ts';
 import { canonicalText, hid, PublicError, sha256 } from '../util.ts';
@@ -15,6 +15,8 @@ export type Phase = 'backfill' | 'incremental' | 'reconcile';
 export interface Job {
   id: string; scope: string; phase: Phase; state: 'running' | 'done' | 'failed';
   watermark: string | null; cursor: string | null; attempts: number; reasons: string[];
+  /** Scoped limitations of the pages this job read (#76); not stored with the job row. */
+  limitations?: Limitation[];
 }
 export interface WorkerOptions {
   ledger: Ledger; tenant: string; connector: Connector; scope: string; mappings: Mappings;
@@ -37,8 +39,9 @@ const revId = (r: ItemRef) => hid('rev', r.instance, r.nativeId, r.kind === 'pag
 
 /** Backfill once, then an incremental pass. */
 export async function runWorker(o: WorkerOptions): Promise<Job> {
-  await runJob(o, 'backfill');
-  return runJob(o, 'incremental');
+  const first = await runJob(o, 'backfill');
+  const job = await runJob(o, 'incremental');
+  return { ...job, limitations: uniqueLimitations([...first.limitations ?? [], ...job.limitations ?? []]) };
 }
 
 export async function runJob(o: WorkerOptions, phase: Phase): Promise<Job> {
@@ -65,6 +68,14 @@ export async function runJob(o: WorkerOptions, phase: Phase): Promise<Job> {
   const jobRow = { table: 'job' as const, get rec() { return { ...job, attempts: String(job.attempts) } as Record<string, unknown>; } };
   const coverageRow = () => ({ table: 'coverage' as const, rec: { id: hid('cov', scope), scope, state: job.reasons.length ? 'partial' : 'complete', reason: job.reasons.join(',') || null } });
   const commit = (c: Corpus, heads: Head[], state: PageCommit['state']) => ledger.commit(tenant, c, { runId: job.id, heads, state });
+  // shortcut: limitations of pages read before a crash or deadline are not kept (the job row holds none); stage them per page if that matters.
+  const limitations: Limitation[] = [];
+  /** Done: the pages' limitations join the latest run record; with none yet, the caller that writes the first one adds them. */
+  const finish = async () => {
+    const prev = limitations.length ? await ledger.run(tenant) : null;
+    if (prev) await ledger.write(tenant, empty(), runRecord({ ...prev, corpus: empty(), limitations: uniqueLimitations([...prev.limitations, ...limitations]) }));
+    return { ...job, limitations: uniqueLimitations(limitations) };
+  };
   const at = () => new Date(clock.now()).toISOString();
   const quarantine = (id: string, revision: string, errorClass: string, attempts: number) =>
     ({ table: 'quarantine' as const, rec: { id: hid('q', scope, id), scope, itemId: id, revision, errorClass, attempts: String(attempts), firstSeen: at(), lastSeen: at() } });
@@ -99,7 +110,7 @@ export async function runJob(o: WorkerOptions, phase: Phase): Promise<Job> {
       return reason('malformed');
     }
     if (ref.kind === 'page') {
-      addWikiVersion(b, ref.instance, { pageId: ref.nativeId, parent: ref.parent, version: Number(ref.revision), authoredAt: ref.authoredAt, bytes, isCurrent: false }, o.capturedAt);
+      limitations.push(...addWikiVersion(b, ref.instance, { pageId: ref.nativeId, parent: ref.parent, version: Number(ref.revision), authoredAt: ref.authoredAt, bytes, isCurrent: false }, o.capturedAt));
     } else {
       const sep = ref.nativeId.indexOf(':');
       const it = fileItem(ref.instance, ref.nativeId.slice(0, sep), ref.nativeId.slice(sep + 1));
@@ -197,6 +208,6 @@ export async function runJob(o: WorkerOptions, phase: Phase): Promise<Job> {
     const publish = (last && phase !== 'incremental') || job.reasons.length > 0;
     await commit(b.c, heads, [jobRow, ...state, ...(publish ? [coverageRow()] : [])]);
     cp('committed');
-    if (last) return job;
+    if (last) return finish();
   }
 }

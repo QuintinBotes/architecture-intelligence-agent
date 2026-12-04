@@ -96,7 +96,7 @@ describe('governed audience (US1)', () => {
     const r = load(variant((m) => { delete m.spaces; }));
     assert.equal(r.corpus.revisions.length, 3, 'ingested');
     for (const who of ['arch', 'ops', 'outsider']) for (const p of PURPOSES) assert.equal(view(r.corpus, who, [p]).revisions.length, 0, `${who} ${p}`);
-    assert.ok(r.limitations.some((l) => /without a governed audience/.test(l)));
+    assert.ok(r.limitations.some((l) => /without a governed audience/.test(l.text)));
     const partly = load(variant((m) => { delete m.spaces.OPS; }));
     assert.deepEqual(pagesOf(view(partly.corpus, 'ops')), [], 'a space without an audience stays unavailable');
     assert.deepEqual(pagesOf(view(partly.corpus, 'arch')), ['201']);
@@ -173,8 +173,9 @@ describe('oversize pages (> 1 MiB): flagged, never truncated', () => {
     const w = readWikiExport(dir);
     assert.equal(w.versions.find((v) => v.pageId === '201' && v.version === 2)!.bytes, null);
     const r = load(dir);
-    assert.ok(r.limitations.some((l) => /1 page version\(s\) exceed 1 MiB/.test(l)));
-    assert.doesNotMatch(r.limitations.join('\n'), /201/);
+    // Named, so scoped to the page: only requesters who can see page 201 get it (#76).
+    assert.deepEqual(r.limitations.filter((l) => /exceeds 1 MiB/.test(l.text)),
+      [{ text: 'resolver:wiki-b/201/2 exceeds 1 MiB and was not read', about: r.corpus.items.find((i) => i.nativeId === '201')!.id }]);
     const v = view(r.corpus, 'arch');
     assert.deepEqual(v.revisions.map((x) => x.nativeRevision), ['1'], 'only the readable historical version');
     const authority = new FixtureAuthority(cfg);

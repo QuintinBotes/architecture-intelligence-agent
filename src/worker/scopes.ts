@@ -7,7 +7,7 @@ import { ConfluenceConnector, oauthToken, type ConfluenceConfig } from '../conne
 import { FixtureConnector } from '../connectors/fixture.ts';
 import { GithubApi, GithubConnector, materialize, type GithubRepo } from '../connectors/github.ts';
 import type { Connector } from '../connectors/port.ts';
-import { baseVersions, ingest, loadJson, pageSnapshot, type Mappings, type Scenario } from '../ingest.ts';
+import { baseVersions, ingest, loadJson, pageSnapshot, uniqueLimitations, type Limitation, type Mappings, type Scenario } from '../ingest.ts';
 import { runRecord } from '../ledger/port.ts';
 import type { Corpus } from '../model.ts';
 import { hid, PublicError, sha256 } from '../util.ts';
@@ -48,7 +48,7 @@ export const scopeWorker = (fixture: string, ledger: WorkerOptions['ledger'], sc
  * the configuration file's digest and each connector's version, never a token; whichever scope syncs last
  * keeps the others' versions.
  */
-export async function liveRunContext(o: WorkerOptions, config: ConnectorConfig, configFile: string, scenario: Scenario, work: string): Promise<void> {
+export async function liveRunContext(o: WorkerOptions, config: ConnectorConfig, configFile: string, scenario: Scenario, work: string, limitations: Limitation[] = []): Promise<void> {
   const { ledger, tenant, scope } = o;
   const prev = await ledger.run(tenant);
   const versions = { ...prev?.versions, connectors: `${basename(configFile)} ${sha256(readFileSync(configFile))}`, [`connector:${scope}`]: o.connector.capabilities().version };
@@ -60,7 +60,9 @@ export async function liveRunContext(o: WorkerOptions, config: ConnectorConfig, 
     const m = await materialize(o.connector as GithubConnector, scope, Number(baseline.repo), path);
     if (m.upstream !== baseline.ref) throw new PublicError('CONFIG', `The scenario baseline ref must be the commit scope ${scope} synced (${m.upstream})`);
     const r = ingest({ git: [{ instance: scope, repo: baseline.repo, path, commits: [m.commit], as: m.upstream }], wikiExports: [], mappings: o.mappings, proofmeshDataDir: join(work, 'proofmesh'), capturedAt: o.capturedAt });
-    await ledger.write(tenant, r.corpus, runRecord({ ...r, versions: { ...versions, ...r.versions }, scenario, baselineCommit: m.upstream }));
+    // Scoped limitations other scopes' syncs recorded (wiki pages) carry over; run-wide lines are this context's own.
+    const limitations = uniqueLimitations([...(prev?.limitations ?? []).filter((l) => l.about), ...r.limitations]);
+    await ledger.write(tenant, r.corpus, runRecord({ ...r, limitations, versions: { ...versions, ...r.versions }, scenario, baselineCommit: m.upstream }));
     return;
   }
   const corpus: Corpus = { items: [], revisions: [], spans: [], claims: [], entities: [], snapshots: [] };
@@ -71,7 +73,7 @@ export async function liveRunContext(o: WorkerOptions, config: ConnectorConfig, 
   }
   await ledger.write(tenant, corpus, runRecord(prev ? { ...prev, corpus, scenario, versions } : {
     corpus, scenario, baselineCommit: baseline.ref, versions: { ...baseVersions(o.mappings), ...versions },
-    limitations: ['Synced by the ingestion worker: no Proofmesh code facts were extracted'],
+    limitations: [{ text: 'Synced by the ingestion worker: no Proofmesh code facts were extracted' }, ...limitations],
   }));
 }
 

@@ -82,8 +82,10 @@ export function buildPacket(req: PacketRequest, view: Corpus): Packet {
   const usedClaims = [...gaps.flatMap((g) => [...g.baseline.claimIds, ...g.target.claimIds]), ...imp.paths.flatMap((p) => p.claimIds)];
   const cited = [...new Set(usedClaims.flatMap((id) => spansOf(id)))].sort();
 
+  // Only limitations about records in this view, so a hidden item's paths or locators never reach the requester (#76).
+  const visible = new Set([...view.items, ...view.revisions, ...view.snapshots].map((r) => r.id));
   const limitations = [
-    ...req.ingest.limitations,
+    ...req.ingest.limitations.filter((l) => !l.about || visible.has(l.about)).map((l) => l.text),
     'No runtime observation source is connected: deployed behavior and production traffic are unknown.',
     'Deployment manifests are declared intent; no mapping from deployed image to source commit is in visible evidence.',
     'Static evidence is source-only: a code path may be unused, dead or behind configuration.',

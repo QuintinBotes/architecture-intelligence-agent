@@ -110,6 +110,7 @@
         { "file": "tests/policy.broker.test.ts" },
         { "file": "tests/policy.audit.test.ts" },
         { "file": "tests/retrieval.noninterference.test.ts" },
+        { "file": "tests/packet.limitations-scope.test.ts" },
         { "file": "tests/workflows.test.ts", "name": "hidden|revocation|^resolveCitation " },
         { "file": "tests/interfaces.test.ts", "name": "^(T07|T13|FR-002) " },
         { "file": "tests/wiki-export.test.ts", "name": "^governed audience" },
