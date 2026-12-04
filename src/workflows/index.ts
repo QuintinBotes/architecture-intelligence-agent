@@ -9,7 +9,7 @@ import { c4Views } from './views.ts';
 export const WORKFLOW_ARGS = ['question', 'baseline', 'target', 'scope', 'mapping-version', 'entity', 'as-of', 'handle', 'purpose', 'loss-tolerance', 'latency-budget', 'team-capacity'];
 
 /** The typed result, or null when required arguments are missing. */
-export function runWorkflow(sub: string | undefined, a: Record<string, string | undefined>, ctx: WorkflowContext): object | null {
+export async function runWorkflow(sub: string | undefined, a: Record<string, string | undefined>, ctx: WorkflowContext): Promise<object | null> {
   const { baseline, target } = scenarioSnapshots(ctx.ingest, ctx.ingest.corpus);
   const cmp = (): CompareRequest => ({
     baselineId: a.baseline ?? baseline?.id ?? '', targetId: a.target ?? target?.id ?? '', scope: a.scope!, mappingVersion: a['mapping-version'] ?? ctx.ingest.versions.mappings,

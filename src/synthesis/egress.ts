@@ -34,7 +34,7 @@ export function redact(text: string, pathAllowlist: string[] = []): string {
 export interface GateInput { packet: Packet; principal: Principal; broker: PolicyBroker; approval: unknown; provider: ProviderPort; allowedRegions: string[] }
 export type Gate = { denied: string } | { spans: { handle: string; text: string }[]; withheld: number; facts: HandleFacts };
 
-export function egressGate(g: GateInput): Gate {
+export async function egressGate(g: GateInput): Promise<Gate> {
   if (approvalErrors(g.approval).length) return { denied: 'NOT_APPROVED' };
   const a = g.approval as Approval;
   if (g.provider.processor !== a.processor || !a.endpointHosts.includes(g.provider.host)) return { denied: 'PROVIDER_NOT_APPROVED' };
@@ -44,17 +44,17 @@ export function egressGate(g: GateInput): Gate {
   const spans: { handle: string; text: string }[] = [];
   const facts: HandleFacts = { handles: new Set(), observed: new Set(), production: new Set() };
   let withheld = 0;
-  g.packet.cited.forEach((sid, i) => {
+  for (const [i, sid] of g.packet.cited.entries()) {
     const handle = `E${i + 1}`; // the handles of citations.json (render.ts)
     const span = findById(v.spans, sid)!;
     const rev = findById(v.revisions, span.revisionId)!;
-    if (!a.classifications.includes(rev.classification) || !g.broker.allows(g.principal, sourceRef(v, rev), 'send-to-approved-model')) { withheld++; return; }
+    if (!a.classifications.includes(rev.classification) || !await g.broker.allows(g.principal, sourceRef(v, rev), 'send-to-approved-model')) { withheld++; continue; }
     const claims = v.claims.filter((k) => k.evidence.includes(sid));
     if (claims.some((k) => k.kind === 'observed')) facts.observed.add(handle);
     if (claims.some((k) => k.kind === 'observed' && k.env === 'production')) facts.production.add(handle);
     const said = claims.map((k) => `${k.kind} ${k.state} ${k.env}: ${names.get(k.subject) ?? k.subject} ${k.predicate} ${names.get(k.object) ?? k.object}`);
     spans.push({ handle, text: redact([...new Set(said)].sort().join('\n'), a.pathAllowlist) });
     facts.handles.add(handle);
-  });
+  }
   return spans.length ? { spans, withheld, facts } : { denied: 'NO_APPROVED_SPANS' };
 }

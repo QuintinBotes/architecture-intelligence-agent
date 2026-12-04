@@ -79,7 +79,7 @@ describe('approval record (ADR-007)', () => {
 
 describe('US1: off by default (SC-001, R6, R7)', () => {
   test('flag off (default and explicit): byte-identical packet, zero payloads, no fetch', async () => {
-    const plain = reviewPacket(request(run.ingest)).files;
+    const plain = (await reviewPacket(request(run.ingest))).files;
     const mock = new MockProvider(answer('{}'));
     for (const opts of [{}, { synthesis: 'off' as const, provider: mock, approval: APPROVAL, allowedRegions: REGIONS }]) {
       const r = await reviewWithSynthesis(request(run.ingest), opts);
@@ -99,7 +99,7 @@ describe('US1: off by default (SC-001, R6, R7)', () => {
     assert.equal(r.synthesis!.reason, reason);
     assert.equal(r.synthesis!.partial, true);
     assert.equal(JSON.parse(r.files['manifest.json']).model, 'none');
-    assert.deepEqual(templates(r.files), templates(reviewPacket(request(run.ingest)).files), 'template output unchanged');
+    assert.deepEqual(templates(r.files), templates((await reviewPacket(request(run.ingest))).files), 'template output unchanged');
   };
   test('approved flag without an approval record: no provider, zero payloads', async () => {
     await zero({ approval: undefined }, 'NOT_APPROVED');
@@ -135,7 +135,7 @@ describe('US1: off by default (SC-001, R6, R7)', () => {
       process.stdout.write(JSON.stringify({ off: off.files, on: on.files, reason: on.synthesis.reason }));`;
     const out = execFileSync(process.execPath, ['--permission', '--allow-fs-read=*', `--allow-fs-write=${dir}`, '--input-type=module', '--eval', code], { stdio: ['ignore', 'pipe', 'pipe'] });
     const got = JSON.parse(out.toString());
-    const plain = reviewPacket({ ingest: run.ingest, authority: run.authority, principal: run.authority.principal('reviewer') }).files;
+    const plain = (await reviewPacket({ ingest: run.ingest, authority: run.authority, principal: run.authority.principal('reviewer') })).files;
     assert.deepEqual(got.off, plain);
     assert.deepEqual(templates(got.on), templates(plain));
     assert.equal(got.reason, 'NOT_APPROVED');
@@ -204,7 +204,7 @@ describe('US2: validated synthesis (T06, FR-003)', () => {
     assert.equal(m.model, 'mock-processor (test-region-1, synth1)');
     assert.ok(m.files['synthesis.json']);
     assert.doesNotMatch(r.files['proposal.md'], /no model was used/);
-    const plain = reviewPacket(request(run.ingest)).files;
+    const plain = (await reviewPacket(request(run.ingest))).files;
     for (const f of ['gaps.json', 'citations.json', 'baseline.mmd', 'target.mmd', 'adr-proposed.md']) assert.equal(r.files[f], plain[f], `${f} unchanged`);
   });
 
@@ -225,7 +225,7 @@ describe('US2: validated synthesis (T06, FR-003)', () => {
     assert.deepEqual(obey.payloads[1].repair, ['MALFORMED_JSON'], 'repair carries codes, not text');
     assert.equal(r.synthesis!.status, 'fallback');
     assert.equal(r.synthesis!.reason, 'INVALID_OUTPUT');
-    const plain = reviewPacket(request(ingest)).files;
+    const plain = (await reviewPacket(request(ingest))).files;
     assert.deepEqual(Object.keys(r.files).sort(), [...Object.keys(plain), 'synthesis.json'].sort(), 'same file set plus synthesis.json');
     assert.deepEqual(templates(r.files), templates(plain));
     assert.doesNotMatch(r.files['synthesis.json'], /evil\.example|tool_call|Done/, 'nothing of the obeying answer is kept');
@@ -259,7 +259,7 @@ describe('US2: deadline and budget (T09, FR-004)', () => {
     const r = await reviewWithSynthesis(request(run.ingest), opts(hang, { deadlineMs: 50, budget }));
     assert.deepEqual({ status: r.synthesis!.status, partial: r.synthesis!.partial, reason: r.synthesis!.reason }, { status: 'fallback', partial: true, reason: 'TIMEOUT' });
     assert.equal(budget.spentUsd, 0.1);
-    assert.deepEqual(templates(r.files), templates(reviewPacket(request(run.ingest)).files));
+    assert.deepEqual(templates(r.files), templates((await reviewPacket(request(run.ingest))).files));
   });
 
   test('spend cap below one call: zero payloads', async () => {

@@ -20,6 +20,8 @@ import { principalOf } from '../src/policy/identity.ts';
 import { sha256 } from '../src/util.ts';
 import { connectorFor, scopeWorker } from '../src/worker/scopes.ts';
 import { runJob, runWorker, type WorkerOptions } from '../src/worker/worker.ts';
+import type { Ingest } from '../src/ingest.ts';
+import { authorized, type WorkflowContext } from '../src/workflows/run.ts';
 import { lookup } from './confluence-server.ts';
 import { CRAWLER, startMediaWiki } from './mediawiki-server.ts';
 import { fakeClock, T } from './worker-helpers.ts';
@@ -204,12 +206,14 @@ async function authority(t: TestContext, purposes: Purpose[] = ['retrieve', 'cit
   });
   const corpus = await s.L.corpus(T);
   const refs = corpus.revisions.map((r) => sourceRef(corpus, r));
-  const revisionsFor = async (name: string, recheck = true) => {
-    if (recheck) await auth.verify(who(name), refs);
-    return refs.filter((r) => auth.check(who(name), r, 'retrieve') === 'allow').map((r) => `${r.nativeId}@${r.revision}`).sort();
+  // Each call is one request: decisions are never shared with a later one (#43).
+  const decisions = async (name: string, purpose: Purpose = 'retrieve') => {
+    const request = {};
+    return Promise.all(refs.map(async (r) => ({ r, d: await auth.check(who(name), r, purpose, request) })));
   };
-  const pagesFor = (name: string) => authorizedView(corpus, who(name), new PolicyBroker(auth), ['retrieve']).items.map((i) => i.nativeId).sort();
-  return { ...s, auth, corpus, refs, revisionsFor, pagesFor, tick: (ms: number) => { now += ms; } };
+  const revisionsFor = async (name: string) => (await decisions(name)).filter((x) => x.d === 'allow').map(({ r }) => `${r.nativeId}@${r.revision}`).sort();
+  const pagesFor = async (name: string) => (await authorizedView(corpus, who(name), new PolicyBroker(auth), ['retrieve'])).items.map((i) => i.nativeId).sort();
+  return { ...s, auth, corpus, refs, decisions, revisionsFor, pagesFor, tick: (ms: number) => { now += ms; } };
 }
 
 test('MW-09 a suppressed or deleted old revision is denied even though the current page is public (US2-2, T07)', async (t) => {
@@ -219,26 +223,35 @@ test('MW-09 a suppressed or deleted old revision is denied even though the curre
   srv.hide(5006, 'suppressed');
   const allowed = await revisionsFor('alice');
   assert.ok(!allowed.includes('3001@5006') && allowed.includes(`3001@${headId}`));
-  assert.deepEqual(pagesFor('alice'), ['3001', '3002', '3003', '3004'], 'the current page stays visible');
+  assert.deepEqual(await pagesFor('alice'), ['3001', '3002', '3003', '3004'], 'the current page stays visible');
   assert.ok(srv.log.some((e) => e.token === 'synthetic-user-alice' && /revids=5006&rvprop=ids%7Ccontent/.test(e.url)), 'decided by its own read as alice');
   srv.hide(5006, 'text');
   assert.ok(!(await revisionsFor('alice')).includes('3001@5006'), 'deleted text without suppression is denied too');
 });
 
+test('spec 007 US3 AS2: a revision suppressed between the view and the final check is withheld from that request\'s output', async (t) => {
+  const { srv, auth, corpus } = await authority(t);
+  const ingest = { corpus } as unknown as Ingest;
+  const revs = (hooks?: WorkflowContext['hooks']) => authorized({ ingest, authority: auth, principal: who('alice'), hooks }, ['retrieve'], (v) => v.revisions.map((r) => r.nativeRevision));
+  assert.ok((await revs()).includes('5006'));
+  assert.ok(!(await revs({ beforeFinalCheck: () => srv.hide(5006, 'suppressed') })).includes('5006'));
+});
+
 test('MW-10 unknown fails closed; no read right denies; moved or deleted pages are denied until a fresh sync', async (t) => {
-  const { srv, auth, refs, revisionsFor, tick } = await authority(t, ['retrieve']);
+  const { srv, auth, refs, decisions, revisionsFor } = await authority(t, ['retrieve']);
+  const only = async (name: string) => [...new Set((await decisions(name)).map((x) => x.d))];
   assert.deepEqual(await revisionsFor('nobody'), [], 'readapidenied');
-  assert.ok(refs.every((r) => auth.check(who('nobody'), r, 'retrieve') === 'deny'));
-  await revisionsFor('mallory');
-  assert.ok(refs.every((r) => auth.check(who('mallory'), r, 'retrieve') === 'unknown'), 'no delegated token');
+  assert.deepEqual(await only('nobody'), ['deny']);
+  assert.deepEqual(await only('mallory'), ['unknown'], 'no delegated token');
   srv.faults.push({ path: /revids=/, status: 500, times: 1000 });
-  await revisionsFor('alice');
-  assert.ok(refs.every((r) => auth.check(who('alice'), r, 'retrieve') === 'unknown'), 'outage');
+  assert.deepEqual(await only('alice'), ['unknown'], 'outage');
   srv.faults.length = 0;
   assert.equal((await revisionsFor('alice')).length, refs.length);
-  assert.equal(auth.check(who('alice'), refs[0], 'cite'), 'deny', 'cite is not an allowed purpose');
-  tick(1001);
-  assert.deepEqual(await revisionsFor('alice', false), [], 'a decision does not outlive its request');
+  assert.equal(await auth.check(who('alice'), refs[0], 'cite', {}), 'deny', 'cite is not an allowed purpose');
+  const reads = () => srv.log.filter((e) => e.token === 'synthetic-user-alice' && /revids=/.test(e.url)).length;
+  const n = reads();
+  assert.equal((await revisionsFor('alice')).length, refs.length);
+  assert.equal(reads(), n + refs.length, 'a later request reads every revision again; no grant is reused (#43)');
   srv.move(3002, 'Project:Checkout', LATER, 4);
   srv.remove(3004);
   assert.deepEqual((await revisionsFor('alice')).map((r) => r.split('@')[0]), ['3001', '3001', '3003']);

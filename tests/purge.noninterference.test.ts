@@ -24,8 +24,8 @@ let absent: FixtureRun;
 before(async () => { [run, absent] = await Promise.all([ingestFixture(), ingestFixture(undefined, { omitPages: ['99'] })]); });
 after(async () => { await run.cleanup(); await absent.cleanup(); });
 
-const packets = (r: FixtureRun, corpus: Corpus) => ['reviewer', 'sre'].map((who) =>
-  reviewPacket({ ingest: { ...r.produced, corpus }, authority: r.authority, principal: r.authority.principal(who) }).files);
+const packets = (r: FixtureRun, corpus: Corpus) => Promise.all(['reviewer', 'sre'].map(async (who) =>
+  (await reviewPacket({ ingest: { ...r.produced, corpus }, authority: r.authority, principal: r.authority.principal(who) })).files));
 
 for (const kind of LEDGERS) {
   describe(`noninterference after purge: ${kind.name}`, { skip: kind.skip }, () => {
@@ -36,18 +36,18 @@ for (const kind of LEDGERS) {
     test('hidden present, purged and absent are byte-identical; the purged ledger equals one that never held the item', async () => {
       const t = `t13-${uniq()}`;
       await ls.app.write(t, run.produced.corpus, runRecord(run.produced));
-      const expected = packets(absent, absent.produced.corpus);
+      const expected = await packets(absent, absent.produced.corpus);
       // Managed export staging: the restricted reader's packet cites the page; the other reader's does not.
       const staging = tmp();
       for (const who of ['reviewer', 'sre']) {
-        const { packet, files } = reviewPacket({ ingest: { ...run.produced, corpus: await ls.app.corpus(t) }, authority: run.authority, principal: run.authority.principal(who) });
+        const { packet, files } = await reviewPacket({ ingest: { ...run.produced, corpus: await ls.app.corpus(t) }, authority: run.authority, principal: run.authority.principal(who) });
         writeOutput(join(staging, who), files, provenance(packet));
       }
       await deleteItem(ls.app, t, hid('item', 'wiki-a', '99'), '2026-12-02T00:00:00Z');
-      assert.deepEqual(packets(run, await ls.app.corpus(t)), expected, 'hidden present');
+      assert.deepEqual(await packets(run, await ls.app.corpus(t)), expected, 'hidden present');
       const report = await purge(ls.purge, t, { now: '2026-12-03T00:00:00Z', staging });
       assert.deepEqual([report.failures, report.outputs, existsSync(join(staging, 'sre')), existsSync(join(staging, 'reviewer'))], [[], 1, false, true]);
-      assert.deepEqual(packets(run, await ls.app.corpus(t)), expected, 'purged');
+      assert.deepEqual(await packets(run, await ls.app.corpus(t)), expected, 'purged');
       assert.deepEqual(await ls.app.corpus(t), absent.produced.corpus);
     });
 
@@ -55,7 +55,7 @@ for (const kind of LEDGERS) {
       const authority = new FixtureAuthority(loadJson<AuthorityConfig>(fixturePath('checkout', 'authority.json')));
       const views = async (t: string) => {
         const c = await ls.app.corpus(t);
-        return stableStringify(['reviewer', 'sre'].map((who) => authorizedView(c, authority.principal(who), new PolicyBroker(authority), ['retrieve'])));
+        return stableStringify(await Promise.all(['reviewer', 'sre'].map((who) => authorizedView(c, authority.principal(who), new PolicyBroker(authority), ['retrieve']))));
       };
       const [control, t] = [`sup0-${uniq()}`, `sup1-${uniq()}`];
       await runWorker({ ...setup().o, ledger: ls.app, tenant: control });

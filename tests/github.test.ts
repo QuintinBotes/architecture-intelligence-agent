@@ -16,6 +16,8 @@ import { PolicyBroker } from '../src/policy/broker.ts';
 import { principalOf } from '../src/policy/identity.ts';
 import { git } from '../src/sources/git.ts';
 import { runJob, type WorkerOptions } from '../src/worker/worker.ts';
+import type { Ingest } from '../src/ingest.ts';
+import { authorized, type WorkflowContext } from '../src/workflows/run.ts';
 import { A, api, B, connector, R, recorded, replayServer, shop, TOKEN, type Replay } from './github-server.ts';
 import { fakeClock, snapshot, T } from './worker-helpers.ts';
 
@@ -131,43 +133,67 @@ test('a repository removed from the installation: reconcile hides all of its con
   await assert.rejects(connector(srv, A).discover(SCOPE), (e: unknown) => e instanceof SourceError && e.errorClass === 'not-found');
 }));
 
-test('delegated access: only callers GitHub grants read see the repository; removal during a query is caught by the final check', () => withServer(async (srv) => {
+test('delegated access: only callers GitHub grants read see the repository; every request asks GitHub, so a revocation between requests is seen', () => withServer(async (srv) => {
   const { o, L } = worker(connector(srv, A));
   await runJob(o, 'backfill');
   let now = Date.parse('2026-12-01T00:00:00Z');
   const users = [{ issuer: ISSUER, subject: 'sub-reader', login: 'reader-x', id: 501 }, { issuer: ISSUER, subject: 'sub-outsider', login: 'outsider-x', id: 502 }];
   const authority = new GithubAuthority({ instance: SCOPE, repos: [shop(A)], api: api(srv), users, now: () => now });
-  const broker = new PolicyBroker(authority);
   const corpus = await L.corpus(T);
   const reader = principalOf(T, ISSUER, 'sub-reader'), outsider = principalOf(T, ISSUER, 'sub-outsider'), stranger = principalOf(T, ISSUER, 'sub-none');
-  const visible = (p: typeof reader) => authorizedView(corpus, p, broker, ['retrieve', 'cite']).items.length;
+  // One broker is one request.
+  const visible = async (p: typeof reader, broker = new PolicyBroker(authority)) => (await authorizedView(corpus, p, broker, ['retrieve', 'cite'])).items.length;
 
-  assert.equal(visible(reader), 0, 'nothing before a live decision (unknown fails closed)');
-  for (const p of [reader, outsider, stranger]) await authority.refresh(p);
-  assert.equal(visible(reader), SUPPORTED_A.length);
-  assert.equal(visible(outsider), 0, 'permission none → deny');
-  assert.equal(visible(stranger), 0, 'no GitHub identity → deny');
+  const PERM = `${R}/collaborators/reader-x/permission`;
+  const asks = () => srv.requests.filter((r) => r.path === PERM).length;
+  const ref = { instance: SCOPE, scope: '1001', nativeId: '1001:src/pay.py', revision: A, isCurrent: true };
 
-  // Access removed mid-query: the next answer comes only from the final check's refresh.
-  srv.set(`GET ${R}/collaborators/reader-x/permission`, { status: 200, body: { permission: 'none', user: { login: 'reader-x', id: 501 } } });
+  // Within one request every file of the repository shares one answer (#43).
+  const request = new PolicyBroker(authority);
+  assert.equal(await visible(reader, request), SUPPORTED_A.length, 'decided live on the first check');
+  assert.equal(asks(), 1, 'one request for the whole view, not one per file');
+  assert.equal(await visible(reader, request), SUPPORTED_A.length);
+  assert.equal(asks(), 1, 'a second view in the same request reuses it');
+  assert.equal(await visible(outsider), 0, 'permission none → deny');
+  assert.equal(await visible(stranger), 0, 'no GitHub identity → deny');
+  assert.equal(await authority.check(reader, { ...ref, scope: '9999', nativeId: '9999:a.py' }, 'retrieve', {}), 'unknown', 'an unselected repository is never asked');
+
+  // Spec 005: no positive grant is reused by a later request. A grant revoked between two requests is denied in the second.
+  assert.equal(await visible(reader), SUPPORTED_A.length);
+  assert.equal(asks(), 2, 'the next request asks again');
+  srv.set(`GET ${PERM}`, { status: 200, body: { permission: 'none', user: { login: 'reader-x', id: 501 } } });
   const epoch = authority.epoch;
-  await authority.refresh(reader);
-  assert.equal(visible(reader), 0);
+  assert.equal(await visible(reader), 0, 'revoked between requests');
+  assert.equal(asks(), 3);
   assert.ok(authority.epoch > epoch, 'a changed decision bumps the policy epoch');
 
-  // Failure, a reused login and a stale answer are all unknown.
+  // Within a request an answer older than maxAgeMs is asked again; a failure or a reused login is unknown (fail closed).
   for (const reply of [{ status: 502, body: {} }, { status: 200, body: { permission: 'admin', user: { login: 'reader-x', id: 999 } } }]) {
-    srv.set(`GET ${R}/collaborators/reader-x/permission`, reply);
-    await authority.refresh(reader);
-    assert.equal(authority.check(reader, { instance: SCOPE, scope: '1001', nativeId: '1001:src/pay.py', revision: A, isCurrent: true }, 'retrieve'), 'unknown');
+    srv.set(`GET ${PERM}`, reply);
+    now += 31_000;
+    const before = asks();
+    assert.equal(await authority.check(reader, ref, 'retrieve', request), 'unknown');
+    assert.equal(asks(), before + 1, 'the expired decision was asked again');
   }
-  srv.clear(`GET ${R}/collaborators/reader-x/permission`);
-  await authority.refresh(reader);
-  assert.equal(visible(reader), SUPPORTED_A.length);
-  now += 31_000;
-  assert.equal(visible(reader), 0, 'decisions do not outlive their request');
+  srv.clear(`GET ${PERM}`);
   const gh = new GithubConnector({ instance: SCOPE, repos: [shop(A)], api: api(srv), authority });
-  assert.equal(gh.authorize(reader, { instance: SCOPE, scope: '1001', nativeId: '1001:src/pay.py', revision: A, isCurrent: true }, 'retrieve'), 'unknown');
+  assert.equal(await gh.authorize(reader, ref, 'retrieve'), 'allow');
+
+  // A source that never answers is unknown once the client times out.
+  srv.set(`GET ${PERM}`, { status: 200, hang: true });
+  const slow = new GithubAuthority({ instance: SCOPE, repos: [shop(A)], api: api(srv, { timeoutMs: 200 }), users });
+  assert.equal(await slow.check(reader, ref, 'retrieve', {}), 'unknown');
+}));
+
+test('spec 007 US3 AS2: access removed between the view and the final check is denied by that request\'s recheck; the output is recomputed without it', () => withServer(async (srv) => {
+  const { o, L } = worker(connector(srv, A));
+  await runJob(o, 'backfill');
+  const authority = new GithubAuthority({ instance: SCOPE, repos: [shop(A)], api: api(srv), users: [{ issuer: ISSUER, subject: 'sub-reader', login: 'reader-x', id: 501 }] });
+  const ingest = { corpus: await L.corpus(T) } as unknown as Ingest;
+  const items = (hooks?: WorkflowContext['hooks']) => authorized({ ingest, authority, principal: principalOf(T, ISSUER, 'sub-reader'), hooks }, ['retrieve', 'cite'], (v) => v.items.length);
+  assert.equal(await items(), SUPPORTED_A.length);
+  const revoke = () => srv.set(`GET ${R}/collaborators/reader-x/permission`, { status: 200, body: { permission: 'none', user: { login: 'reader-x', id: 501 } } });
+  assert.equal(await items({ beforeFinalCheck: revoke }), 0, 'removed mid-request: withheld from this request\'s output');
 }));
 
 test('rate limits map to the retry contract; 403 is final and never retried', async () => {
@@ -260,12 +286,13 @@ test('without a pin the default branch head is resolved once and carried in the 
 }));
 
 test('read-only HTTP: GET only, allowlisted hosts, TLS off loopback, no off-host redirects, explicit timeout', () => withServer(async (srv) => {
-  // A full backfill, incremental, reconcile and access refresh issue only GET.
+  // A full backfill, incremental, reconcile and an access check issue only GET.
   const { o } = worker(connector(srv, A));
   await runJob(o, 'backfill');
   await runJob({ ...o, connector: connector(srv, B) }, 'incremental');
   await runJob({ ...o, connector: connector(srv, B) }, 'reconcile');
-  await new GithubAuthority({ instance: SCOPE, repos: [shop(A)], api: api(srv), users: [{ issuer: ISSUER, subject: 's', login: 'reader-x', id: 501 }] }).refresh(principalOf(T, ISSUER, 's'));
+  const authority = new GithubAuthority({ instance: SCOPE, repos: [shop(A)], api: api(srv), users: [{ issuer: ISSUER, subject: 's', login: 'reader-x', id: 501 }] });
+  assert.equal(await authority.check(principalOf(T, ISSUER, 's'), { instance: SCOPE, scope: '1001', nativeId: '1001:a.py', revision: A, isCurrent: true }, 'retrieve', {}), 'allow');
   assert.ok(srv.requests.length > 20);
   assert.deepEqual([...new Set(srv.requests.map((r) => r.method))], ['GET'], 'zero write operations in the source operation log');
   assert.ok(srv.requests.every((r) => r.auth === `Bearer ${TOKEN}`));

@@ -114,6 +114,8 @@
         { "file": "tests/m1.test.ts", "name": "^authorization " },
         { "file": "tests/policy.token.test.ts" },
         { "file": "tests/policy.broker.test.ts" },
+        { "file": "tests/confluence.test.ts", "name": "^#43: |^unknown fails closed|^a restriction added between requests|^spec 007 US3 AS2" },
+        { "file": "tests/github.test.ts", "name": "^delegated access: |^spec 007 US3 AS2" },
         { "file": "tests/policy.audit.test.ts" },
         { "file": "tests/retrieval.noninterference.test.ts" },
         { "file": "tests/packet.limitations-scope.test.ts" },

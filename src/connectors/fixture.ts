@@ -4,7 +4,7 @@
 import { join } from 'node:path';
 import type { FixtureAuthority, SourceRef } from '../authz.ts';
 import { loadJson, type Scenario } from '../ingest.ts';
-import type { Principal, Purpose } from '../model.ts';
+import type { Decision, Principal, Purpose } from '../model.ts';
 import { buildFixtureRepo, commitInfo, listTree, readBlob } from '../sources/git.ts';
 import { readWikiExport } from '../sources/wiki-export.ts';
 import { byKey } from '../util.ts';
@@ -87,7 +87,7 @@ export class FixtureConnector implements Connector {
     return body();
   }
 
-  authorize(principal: Principal, ref: SourceRef, purpose: Purpose) { return this.#authority?.check(principal, ref, purpose) ?? 'unknown'; }
+  async authorize(principal: Principal, ref: SourceRef, purpose: Purpose): Promise<Decision> { return this.#authority?.check(principal, ref, purpose) ?? 'unknown'; }
 
   async changes(scope: string, since?: string, cursor?: string): Promise<Page<Change>> {
     const f = await this.#call('changes', undefined, cursor, since);

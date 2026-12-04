@@ -64,3 +64,12 @@ export function findById<T extends { id: string }>(arr: readonly T[], id: string
   }
   return ix.map.get(id) as T | undefined;
 }
+
+/** `f` over `xs` with at most `limit` calls in flight; results in input order. */
+export async function mapLimit<T, R>(xs: T[], limit: number, f: (x: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(xs.length);
+  let next = 0;
+  const worker = async () => { while (next < xs.length) { const i = next++; out[i] = await f(xs[i]); } };
+  await Promise.all(Array.from({ length: Math.min(limit, xs.length) }, worker));
+  return out;
+}

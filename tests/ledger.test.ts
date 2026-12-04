@@ -27,8 +27,8 @@ let run: FixtureRun;
 before(async () => { run = await ingestFixture(); });
 after(() => run.cleanup());
 
-const packet = (corpus: Corpus, who = 'reviewer') =>
-  reviewPacket({ ingest: { ...run.produced, corpus }, authority: run.authority, principal: run.authority.principal(who) }).files;
+const packet = async (corpus: Corpus, who = 'reviewer') =>
+  (await reviewPacket({ ingest: { ...run.produced, corpus }, authority: run.authority, principal: run.authority.principal(who) })).files;
 const uniq = () => randomBytes(4).toString('hex');
 
 /** Contract every Ledger implementation must meet. `rawUpdate` tries to change stored evidence directly. */
@@ -43,7 +43,7 @@ function contract(name: string, open: () => Promise<Ledger>, rawUpdate: (tenant:
       await L.write(t, run.produced.corpus, runRecord(run.produced));
       const back = await L.corpus(t);
       assert.deepEqual(back, run.produced.corpus);
-      assert.deepEqual(packet(back), packet(run.produced.corpus));
+      assert.deepEqual(await packet(back), await packet(run.produced.corpus));
       const ing = await loadIngest(L, t);
       assert.deepEqual(ing.scenario, run.produced.scenario);
       assert.equal(ing.baselineCommit, run.produced.baselineCommit);
@@ -56,15 +56,15 @@ function contract(name: string, open: () => Promise<Ledger>, rawUpdate: (tenant:
       await L.write(t, scoped.corpus, runRecord(scoped));
       const back = await loadIngest(L, t);
       assert.deepEqual(back.limitations, scoped.limitations);
-      const lims = (who: string) => JSON.parse(reviewPacket({ ingest: back, authority: run.authority, principal: run.authority.principal(who) }).files['limitations.json']).limitations;
-      assert.ok(!lims('reviewer').some((l: string) => /hidden detail/.test(l)) && lims('reviewer').includes('Run-wide note'));
-      assert.ok(lims('sre').some((l: string) => /hidden detail/.test(l)));
+      const lims = async (who: string) => JSON.parse((await reviewPacket({ ingest: back, authority: run.authority, principal: run.authority.principal(who) })).files['limitations.json']).limitations;
+      assert.ok(!(await lims('reviewer')).some((l: string) => /hidden detail/.test(l)) && (await lims('reviewer')).includes('Run-wide note'));
+      assert.ok((await lims('sre')).some((l: string) => /hidden detail/.test(l)));
 
       const legacy = `legacy-${uniq()}`;
       await L.write(legacy, run.produced.corpus, { ...runRecord(run.produced), limitations: ['shop/a.bin@abc is not UTF-8 text and was not read', 'x'] as never });
       const old = await loadIngest(L, legacy);
       assert.deepEqual(old.limitations, [{ text: LEGACY_LIMITATIONS }]);
-      assert.deepEqual(reviewPacket({ ingest: old, authority: run.authority, principal: run.authority.principal('sre') }).packet.limitations.filter((l) => /a\.bin|^x$|withheld/.test(l)), [LEGACY_LIMITATIONS]);
+      assert.deepEqual((await reviewPacket({ ingest: old, authority: run.authority, principal: run.authority.principal('sre') })).packet.limitations.filter((l) => /a\.bin|^x$|withheld/.test(l)), [LEGACY_LIMITATIONS]);
     });
 
     test('writing the same batch twice changes zero rows (T01, FR-003)', async () => {

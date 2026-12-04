@@ -73,10 +73,10 @@ export function writeOutput(out: string, files: Record<string, string>, prov?: P
   renameSync(staging, dir);
 }
 
-export function runDemo(principalName: string, out: string, run: FixtureRun, hooks?: PacketRequest['hooks']): Record<string, string> {
+export async function runDemo(principalName: string, out: string, run: FixtureRun, hooks?: PacketRequest['hooks']): Promise<Record<string, string>> {
   const principal = run.authority.principal(principalName);
   // The demo writes a throwaway local packet (byte-fixed by tests/golden/review), not a managed output: no provenance.
-  const { files } = reviewPacket({ ingest: run.ingest, authority: run.authority, principal, hooks });
+  const { files } = await reviewPacket({ ingest: run.ingest, authority: run.authority, principal, hooks });
   writeOutput(out, files);
   return files;
 }

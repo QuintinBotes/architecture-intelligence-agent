@@ -5,7 +5,7 @@
 // selector over mw1 text; scope = `ns:<id>`. Redirect pages are never items, and a move keeps the page
 // ID, so identity follows the page. Deleted or suppressed revision text is never read or served.
 import type { LookupFunction } from 'node:net';
-import type { SourceAuthority, SourceRef } from '../authz.ts';
+import { RequestDecisions, type SourceAuthority, type SourceRef } from '../authz.ts';
 import { wikitextToText } from '../extract/wikitext.ts';
 import type { Decision, Principal, Purpose } from '../model.ts';
 import { byKey, PublicError } from '../util.ts';
@@ -184,13 +184,13 @@ export class MediaWikiConnector implements Connector {
     return bytes.length > MAX_BYTES ? null : bytes;
   }
 
-  authorize(principal: Principal, ref: SourceRef, purpose: Purpose): Decision { return this.#authority?.check(principal, ref, purpose) ?? 'unknown'; }
+  async authorize(principal: Principal, ref: SourceRef, purpose: Purpose): Promise<Decision> { return this.#authority?.check(principal, ref, purpose, {}) ?? 'unknown'; }
 }
 
 /**
- * Query-time authority from delegated reads as the end user, like ConfluenceAuthority: `verify` reads
- * each revision as the user and `check` answers only from those reads within a short TTL; anything
- * unverified, failed or expired is `unknown`. Every revision is checked on its own, never inferred from
+ * Query-time authority from delegated reads as the end user, like ConfluenceAuthority: each request
+ * reads each revision as the user once (decisions are request-scoped and at most the TTL old); a
+ * failed read or missing user token is `unknown`. Every revision is checked on its own, never inferred from
  * the current page: deleted or suppressed text, or a revision the user cannot read, is denied even when
  * the page is public. Wiki extensions that change page visibility are unsupported until tested.
  */
@@ -198,27 +198,14 @@ export class MediaWikiAuthority implements SourceAuthority {
   readonly instance: string;
   readonly #api: Api;
   readonly #o: AuthorityOptions;
-  readonly #decisions = new Map<string, Map<string, { decision: Decision; at: number }>>();
-  #epoch = 1;
+  readonly #decisions: RequestDecisions;
   constructor(cfg: MediaWikiConfig, o: AuthorityOptions) {
     this.#api = new Api(cfg);
     this.instance = `mediawiki:${cfg.site}`;
     this.#o = o;
+    this.#decisions = new RequestDecisions(o.ttlMs ?? 30_000, o.now ?? Date.now);
   }
-  get epoch() { return this.#epoch; }
-
-  /** Delegated reads for one request; replaces this principal's earlier decisions. */
-  async verify(principal: Principal, refs: SourceRef[]): Promise<void> {
-    this.#epoch++;
-    const now = this.#o.now ?? Date.now;
-    const table = new Map<string, { decision: Decision; at: number }>();
-    this.#decisions.set(who(principal), table);
-    const creds = await this.#o.userCredentials(principal).catch(() => null);
-    for (const ref of refs) {
-      if (ref.instance !== this.instance || table.has(what(ref))) continue;
-      table.set(what(ref), { decision: creds ? await this.#read(ref, creds) : 'unknown', at: now() });
-    }
-  }
+  get epoch() { return this.#decisions.epoch; }
 
   async #read(ref: SourceRef, creds: TokenProvider): Promise<Decision> {
     if (!ID.test(ref.nativeId) || !ID.test(ref.revision)) return 'deny';
@@ -234,10 +221,12 @@ export class MediaWikiAuthority implements SourceAuthority {
     }
   }
 
-  check(principal: Principal, ref: SourceRef, purpose: Purpose): Decision {
+  async check(principal: Principal, ref: SourceRef, purpose: Purpose, request: object): Promise<Decision> {
     if (ref.instance !== this.instance) return 'unknown';
     if (!this.#o.purposes.includes(purpose)) return 'deny';
-    const d = this.#decisions.get(who(principal))?.get(what(ref));
-    return d && (this.#o.now ?? Date.now)() - d.at <= (this.#o.ttlMs ?? 30_000) ? d.decision : 'unknown';
+    return this.#decisions.get(request, JSON.stringify([who(principal), what(ref)]), async () => {
+      const creds = await this.#o.userCredentials(principal).catch(() => null);
+      return creds ? this.#read(ref, creds) : 'unknown';
+    });
   }
 }
