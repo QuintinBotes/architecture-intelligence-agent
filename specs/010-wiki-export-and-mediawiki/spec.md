@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-03
 
-**Status**: Draft · Export adapter exists for the fixture (M1). Native MediaWiki is an M6 extension, gated on demand.
+**Status**: Draft · Export adapter exists for the fixture (M1). Native MediaWiki (#24, M6, built at the project owner's request) is **built against synthetic Action API responses** from a local server (`tests/mediawiki.test.ts`, `docs/support-matrix-mediawiki.md`); live use is **blocked** on an approved test wiki and its source owner's approval.
 
 **Milestone**: M3 (export), M6 (native MediaWiki) · **Requirements**: R1, R7 · **Eval cases**: T01, T03, T07
 
@@ -53,4 +53,4 @@ parents and the audience allowed to see it; the export is searchable only by tha
 
 ## Assumptions
 
-- Native MediaWiki starts only after M5 results show demand (implementation plan M6).
+- Native MediaWiki was gated on M5 demand (implementation plan M6); the project owner lifted the gate for #24.

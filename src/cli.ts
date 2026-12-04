@@ -29,7 +29,7 @@ const USAGE = `usage: archintel <command>
   worker run --ledger <dir|postgres-url> --scope <git-a|wiki-a|configured> [--fixture <dir>] [--phase backfill|incremental|reconcile] [--tombstones <file>]
       [--connectors <file>] [--tenant <id>] [--mappings <file>] [--scenario <file>]
       worker step only: sync one scope through the connector port; resumes after a crash. A scope named in the
-      --connectors file uses its GitHub or Confluence connector, any other a fixture scope. Tenant, reviewed mappings
+      --connectors file uses its GitHub, Confluence or MediaWiki connector, any other a fixture scope. Tenant, reviewed mappings
       and scenario come from --fixture unless given; a configured scope's run context is built from the scenario's
       GitHub baseline (Proofmesh on the synced blobs) and Confluence target.
       An authoritative delete hides at once and appends a tombstone to the --tombstones log
