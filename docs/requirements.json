@@ -50,9 +50,7 @@
         { "file": "tests/workflows.test.ts", "name": "^ask " },
         { "file": "tests/artifacts.ingest.test.ts" }
       ],
-      "blockers": [
-        { "what": "Literal IaC resources not imported as declared claims (009 T012)", "owner": "maintainer", "link": "https://github.com/QuintinBotes/architecture-intelligence-agent/issues/9" }
-      ]
+      "blockers": []
     },
     {
       "id": "R3", "title": "Baseline/target comparison and conflicting sources",

@@ -223,6 +223,18 @@ export function ingest(input: IngestInput): IngestResult {
       exposesByEndpoint.set(s.qualifiedName, cl);
     }
 
+    // A literal Terraform resource block is declared infrastructure; its address is `type.name` and a type holds no dot.
+    for (const s of pm.symbols) {
+      if (s.kind !== 'resource' || !s.path.endsWith('.tf')) continue;
+      const span = spanFor(s.evidence, revByPath);
+      if (span) addClaim({
+        kind: 'declared', subject: codeId(s), predicate: 'resource_type', object: s.name.split('.')[0], state: 'current', env: 'source-only',
+        validFrom: null, validTo: null, evidence: [span.id], premises: [],
+        limitations: ['Declared infrastructure, not planned or applied: whether it exists in any environment is unknown'],
+        attrs: { rule: 'terraform_resource' }, createdBy: tool(s.evidence.extractor, s.evidence.extractorVersion),
+      });
+    }
+
     const CATALOG_PREDICATE: Record<string, string> = { owner: 'owned_by', providesApis: 'provides' };
 
     const calls: { cl: Claim; endpoint: string; from: string }[] = [];
