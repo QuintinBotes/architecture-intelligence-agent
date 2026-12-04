@@ -22,7 +22,7 @@ const decode = (s: string) => s.replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|[a-z]{2,8});
 // One token per match: comment, CDATA, tag (name, attributes, self-closing) or text. Alternatives never overlap, so the scan is linear.
 const TOKEN = /<!--[\s\S]*?(?:-->|$)|<!\[CDATA\[([\s\S]*?)(?:\]\]>|$)|<(\/?)([A-Za-z][\w:.-]*)((?:[^>"']|"[^"]*"|'[^']*')*?)(\/?)>|[^<]+|</g;
 const attr = (attrs: string, name: string) => new RegExp(`${name}\\s*=\\s*"([^"]*)"`).exec(attrs)?.[1];
-const label = (kind: string, name = '') => ` [unresolved ${kind}${name ? `: ${name.replace(/[^\w.-]/g, '') || '?'}` : ''}] `;
+export const label = (kind: string, name = '') => ` [unresolved ${kind}${name ? `: ${name.replace(/[^\w.-]/g, '') || '?'}` : ''}] `;
 
 export interface StorageText { text: string; unresolved: string[] }
 

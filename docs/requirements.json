@@ -38,8 +38,13 @@
     {
       "id": "R1 wiki export", "title": "Governed wiki export",
       "evidence": [{ "file": "tests/wiki-export.test.ts" }, { "file": "tests/retrieval.wiki-sections.test.ts" }],
+      "blockers": []
+    },
+    {
+      "id": "R1 MediaWiki", "title": "Read-only native MediaWiki connector", "ceiling": "mock-only", "why": "synthetic Action API responses from a local server",
+      "evidence": [{ "file": "tests/mediawiki.test.ts" }],
       "blockers": [
-        { "what": "Native MediaWiki adapter deferred to M6 (conditional on demand)", "owner": "sponsor", "link": "https://github.com/QuintinBotes/architecture-intelligence-agent/issues/24" }
+        { "what": "An approved test wiki with a read-only token, its source owner's approval, M3 IAM gate", "owner": "source owner, IAM/security", "link": "https://github.com/QuintinBotes/architecture-intelligence-agent/issues/24" }
       ]
     },
     {
