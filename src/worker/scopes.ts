@@ -1,11 +1,12 @@
 // One connector factory for `worker run` and `restore` (#55): a scope named in the --connectors file
-// syncs through its configured GitHub or Confluence connector; any other scope is a fixture scope.
+// syncs through its configured GitHub, Confluence or MediaWiki connector; any other scope is a fixture scope.
 import { readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import type { AuthorityConfig } from '../authz.ts';
 import { ConfluenceConnector, oauthToken, type ConfluenceConfig } from '../connectors/confluence.ts';
 import { FixtureConnector } from '../connectors/fixture.ts';
 import { GithubApi, GithubConnector, materialize, type GithubRepo } from '../connectors/github.ts';
+import { MediaWikiConnector, type MediaWikiConfig } from '../connectors/mediawiki.ts';
 import type { Connector } from '../connectors/port.ts';
 import { baseVersions, ingest, loadJson, pageSnapshot, uniqueLimitations, type Limitation, type Mappings, type Scenario } from '../ingest.ts';
 import { runRecord } from '../ledger/port.ts';
@@ -16,6 +17,7 @@ import { runJob, type WorkerOptions } from './worker.ts';
 /** Keyed by scope (the connector's instance). The token is read from the named environment variable, never the file. */
 export type ConnectorConfig = Record<string, { tokenEnv: string } & (
   | ({ kind: 'confluence' } & ConfluenceConfig)
+  | ({ kind: 'mediawiki' } & MediaWikiConfig)
   | { kind: 'github'; repos: GithubRepo[]; baseUrl?: string })>;
 
 export function connectorFor(scope: string, fixture: string, work: string, config: ConnectorConfig = {}): Connector {
@@ -29,6 +31,11 @@ export function connectorFor(scope: string, fixture: string, work: string, confi
     const cx = new ConfluenceConnector(c, oauthToken(async () => token));
     if (cx.instance !== scope) throw new PublicError('CONFIG', `Confluence scope must be ${cx.instance}`);
     return cx;
+  }
+  if (c.kind === 'mediawiki') {
+    const mw = new MediaWikiConnector(c, oauthToken(async () => token));
+    if (mw.instance !== scope) throw new PublicError('CONFIG', `MediaWiki scope must be ${mw.instance}`);
+    return mw;
   }
   throw new PublicError('CONFIG', `Unknown connector kind for scope ${scope}`);
 }

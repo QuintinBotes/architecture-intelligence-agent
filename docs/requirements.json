@@ -38,8 +38,13 @@
     {
       "id": "R1 wiki export", "title": "Governed wiki export",
       "evidence": [{ "file": "tests/wiki-export.test.ts" }, { "file": "tests/retrieval.wiki-sections.test.ts" }],
+      "blockers": []
+    },
+    {
+      "id": "R1 MediaWiki", "title": "Read-only native MediaWiki connector", "ceiling": "mock-only", "why": "synthetic Action API responses from a local server",
+      "evidence": [{ "file": "tests/mediawiki.test.ts" }],
       "blockers": [
-        { "what": "Native MediaWiki adapter deferred to M6 (conditional on demand)", "owner": "sponsor", "link": "https://github.com/QuintinBotes/architecture-intelligence-agent/issues/24" }
+        { "what": "An approved test wiki with a read-only token, its source owner's approval, M3 IAM gate", "owner": "source owner, IAM/security", "link": "https://github.com/QuintinBotes/architecture-intelligence-agent/issues/24" }
       ]
     },
     {
@@ -64,7 +69,8 @@
         { "file": "tests/artifacts.adr.test.ts" },
         { "file": "tests/artifacts.md-diagram.test.ts" },
         { "file": "tests/artifacts.ingest.test.ts" },
-        { "file": "tests/artifacts.catalog.test.ts" }
+        { "file": "tests/artifacts.catalog.test.ts" },
+        { "file": "tests/config-rules.test.ts" }
       ],
       "blockers": [
       ]
@@ -108,6 +114,8 @@
         { "file": "tests/m1.test.ts", "name": "^authorization " },
         { "file": "tests/policy.token.test.ts" },
         { "file": "tests/policy.broker.test.ts" },
+        { "file": "tests/confluence.test.ts", "name": "^#43: |^unknown fails closed|^a restriction added between requests|^spec 007 US3 AS2" },
+        { "file": "tests/github.test.ts", "name": "^delegated access: |^spec 007 US3 AS2" },
         { "file": "tests/policy.audit.test.ts" },
         { "file": "tests/retrieval.noninterference.test.ts" },
         { "file": "tests/packet.limitations-scope.test.ts" },

@@ -126,7 +126,65 @@ export function compare(view: Corpus, baseline: Snapshot, target: Snapshot, asOf
       verdict: 'Open question: no owner in visible evidence does not mean the component is unowned.', nextAction: 'Ask the platform reviewer to name the owner; no team is invented.', unknowns: ['Owner'],
     });
   }
+  rows.push(...configRows(view, baseline, B, tDecl, targetText, dueText));
   return rows.sort(byKey((r) => `${order(r.classification)}|${r.subject}`));
+}
+
+/** A path glob: `*` within one segment, `**` followed by `/` any number of segments. */
+export const globRegExp = (g: string) =>
+  new RegExp(`^${g.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*\*\/|\*/g, (m) => (m === '*' ? '[^/]*' : '(?:[^/]+/)*'))}$`);
+
+/**
+ * Configuration rules (#92): each baseline file a rule's path matches, against the configuration facts read
+ * from it. A file is compared only when a `config-read` claim says it was read in full; otherwise the row is
+ * not comparable, never satisfied. Settings a `shares` rule names must all match.
+ */
+function configRows(view: Corpus, baseline: Snapshot, B: Claim[], tDecl: Claim[], targetText: (k: Claim) => string, dueText: (k: Claim) => string): GapRow[] {
+  const inSnap = new Set(baseline.revisionIds);
+  const files = view.revisions.filter((r) => inSnap.has(r.id)).flatMap((r) => {
+    const id = findById(view.items, r.itemId)?.nativeId;
+    return id ? [id.slice(id.indexOf(':') + 1)] : [];
+  });
+  const bySubject = Map.groupBy(B, (k) => k.subject);
+  const rows: GapRow[] = [];
+  const unknowns = ['Whether a build or runtime uses this configuration is not checked'];
+  for (const rule of tDecl.filter((k) => k.predicate === 'declares-key' || k.predicate === 'shares')) {
+    const glob = rule.subject.slice('path:'.length), re = globRegExp(glob);
+    const settings = Object.entries(rule.attrs).filter(([s]) => s === 'singleton' || s === 'eager' || s === 'import').sort();
+    const what = rule.predicate === 'shares' ? `shares ${rule.object} with ${settings.map(([s, v]) => `${s}: ${v}`).join(', ')}` : `declares ${rule.object}`;
+    const target = { text: `${glob} ${what}, per ${targetText(rule)}.`, claimIds: [rule.id] };
+    const matched = files.filter((f) => re.test(f)).sort();
+    if (!matched.length) {
+      rows.push({
+        id: hid('gap', rule.id, 'config'), subject: `${glob} ${what}`, classification: 'not-comparable',
+        baseline: { text: 'No file in visible baseline evidence matches this path.', claimIds: [] }, target,
+        verdict: 'Unknown: no visible file to compare; this does not show the files are absent.', nextAction: 'Check the path in the rule against the baseline repository.', unknowns,
+      });
+      continue;
+    }
+    for (const file of matched) {
+      const facts = bySubject.get(`path:${file}`) ?? [];
+      const read = facts.find((k) => k.predicate === 'config-read');
+      const row = (classification: GapClass, baseline: GapRow['baseline'], verdict: string, nextAction: string): GapRow =>
+        ({ id: hid('gap', rule.id, file), subject: `${file} ${what}`, classification, baseline, target, verdict, nextAction, unknowns });
+      if (read?.attrs.outcome !== 'read') {
+        rows.push(row('not-comparable', read ? { text: `The file could not be read: ${read.attrs.reason}.`, claimIds: [read.id] } : { text: 'No configuration facts for this file in visible evidence.', claimIds: [] },
+          'Unknown: the rule is neither confirmed nor refuted for this file.', 'Check the file by hand at the baseline commit.'));
+        continue;
+      }
+      const fact = facts.find((k) => k.predicate === rule.predicate && k.object === rule.object);
+      if (!fact) {
+        rows.push(row('added-to-target', { text: `Read in full; it does not ${rule.predicate === 'shares' ? `share ${rule.object}` : `declare ${rule.object}`}.`, claimIds: [read.id] },
+          `Not satisfied in source. ${dueText(rule)}`, 'Ask the owner of the file whether the rule applies to it, then change the file or the rule.'));
+        continue;
+      }
+      const unmet = settings.filter(([s, v]) => fact.attrs[s] !== v).map(([s, v]) => `${s}: ${v} (source: ${fact.attrs[s] ?? 'not set'})`);
+      rows.push(unmet.length
+        ? row('changed', { text: `Shares ${rule.object} without ${unmet.join(', ')}.`, claimIds: [fact.id] }, `Partly satisfied in source. ${dueText(rule)}`, 'Ask the owner of the file whether the rule applies to it, then change the file or the rule.')
+        : row('retained', { text: `${rule.predicate === 'shares' ? `Shares ${rule.object}` : `Declares ${rule.object}`} in source.`, claimIds: [fact.id] }, 'Source satisfies the rule.', 'None in source; whether the build uses this file is not checked.'));
+    }
+  }
+  return rows;
 }
 const order = (c: GapClass) => ['changed', 'disputed', 'unresolved-omission', 'added-to-target', 'explicitly-retired', 'retained', 'not-comparable', 'open-question'].indexOf(c);
 

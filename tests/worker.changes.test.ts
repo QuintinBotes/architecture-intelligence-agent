@@ -64,7 +64,7 @@ test('a move across scopes gets a fresh permission decision under its new scope,
   const { o, L, fx } = setup();
   await runWorker(o);
   const authority = new FixtureAuthority(loadJson<AuthorityConfig>(fixturePath('checkout', 'authority.json')));
-  const sees81 = async (who: string) => authorizedView(await L.corpus(T), authority.principal(who), new PolicyBroker(authority), ['retrieve'])
+  const sees81 = async (who: string) => (await authorizedView(await L.corpus(T), authority.principal(who), new PolicyBroker(authority), ['retrieve']))
     .revisions.some((r) => r.itemId === hid('item', 'wiki-a', '81'));
   assert.ok(await sees81('reviewer'));
   fx.add('wiki-a', { op: 'rename', at: LATER, ref: page('81', 8, LATER, 'space-SRE'), from: page('81', 7, '2026-10-15T09:00:00Z') }, () => md('ADR-7', 'Checkout calls settlement synchronously.'));

@@ -16,6 +16,8 @@ import { PolicyBroker } from '../src/policy/broker.ts';
 import { principalOf } from '../src/policy/identity.ts';
 import { sha256 } from '../src/util.ts';
 import { runJob, runWorker, type WorkerOptions } from '../src/worker/worker.ts';
+import type { Ingest } from '../src/ingest.ts';
+import { authorized, type WorkflowContext } from '../src/workflows/run.ts';
 import { CRAWLER, lookup, startConfluence } from './confluence-server.ts';
 import { fakeClock, snapshot, T } from './worker-helpers.ts';
 
@@ -194,7 +196,7 @@ test('CF-24 GET-only: a full sync and delegated checks send only GETs; comments 
   await runJob(wo, 'reconcile');
   const auth = new ConfluenceAuthority(cfg, { purposes: ['retrieve'], userCredentials: async () => oauthToken(async () => 'synthetic-user-alice') });
   const c = await wo.ledger.corpus(T);
-  await auth.verify(principalOf(T, 'https://idp.x.test', 'alice'), c.revisions.map((r) => sourceRef(c, r)));
+  await authorizedView(c, principalOf(T, 'https://idp.x.test', 'alice'), new PolicyBroker(auth), ['retrieve']);
   assert.ok(srv.log.length > 10);
   assert.deepEqual([...new Set(srv.log.map((e) => e.method))], ['GET']);
   assert.equal(srv.log.filter((e) => /comment|attachment|children|descendants/.test(e.url)).length, 0);
@@ -273,10 +275,9 @@ async function authority(t: TestContext, purposes: Purpose[] = ['retrieve', 'cit
   });
   const corpus = await s.L.corpus(T);
   const refs = corpus.revisions.map((r) => sourceRef(corpus, r));
-  const pagesFor = async (name: string, recheck = true) => {
-    if (recheck) await auth.verify(who(name), refs);
-    return authorizedView(corpus, who(name), new PolicyBroker(auth), ['retrieve']).items.map((i) => i.nativeId).sort();
-  };
+  // One broker is one request.
+  const pagesFor = async (name: string, broker = new PolicyBroker(auth)) =>
+    (await authorizedView(corpus, who(name), broker, ['retrieve'])).items.map((i) => i.nativeId).sort();
   return { ...s, auth, corpus, refs, pagesFor, tick: (ms: number) => { now += ms; } };
 }
 
@@ -287,15 +288,26 @@ test('inherited restriction: a page under a restricted parent is denied by the u
   assert.ok(srv.log.some((e) => e.token === 'synthetic-user-alice' && e.url === '/wiki/api/v2/pages/2003'), 'decided by an actual read as alice');
 });
 
-test('removal during a query: the recheck before output sees the new restriction (T07, T12)', async (t) => {
+test('a restriction added between requests: the next request reads again and is denied (T07, T12, spec 005)', async (t) => {
   const { srv, auth, corpus, pagesFor } = await authority(t);
+  const reads = () => srv.log.filter((e) => e.token === TOKENS.alice && /\/pages\/\d+/.test(e.url)).length;
   assert.deepEqual(await pagesFor('alice'), ['2001', '2101']);
+  const n = reads();
   const epoch = auth.epoch;
-  srv.restrict('2001', ['sre']); // restricted mid-request
-  assert.deepEqual(await pagesFor('alice'), ['2101'], 'recheck before output');
+  srv.restrict('2001', ['sre']);
+  assert.deepEqual(await pagesFor('alice'), ['2101'], 'no positive grant is reused by a later request');
+  assert.equal(reads(), 2 * n, 'the second request read every page again');
   assert.ok(auth.epoch > epoch);
   const r2001 = corpus.revisions.filter((r) => r.sourceLocator.includes('/2001/')).map((r) => sourceRef(corpus, r));
-  assert.ok(r2001.every((r) => auth.check(who('alice'), r, 'retrieve') === 'deny'));
+  for (const r of r2001) assert.equal(await auth.check(who('alice'), r, 'retrieve', {}), 'deny');
+});
+
+test('spec 007 US3 AS2 / T12: a restriction added between the view and the final check is withheld from that request\'s output', async (t) => {
+  const { srv, auth, corpus } = await authority(t);
+  const ingest = { corpus } as unknown as Ingest;
+  const pages = (hooks?: WorkflowContext['hooks']) => authorized({ ingest, authority: auth, principal: who('alice'), hooks }, ['retrieve'], (v) => v.items.map((i) => i.nativeId).sort());
+  assert.deepEqual(await pages(), ['2001', '2101']);
+  assert.deepEqual(await pages({ beforeFinalCheck: () => srv.restrict('2001', ['sre']) }), ['2101'], 'the recheck read 2001 again and was denied');
 });
 
 test('a group removed from a space removes that space\'s content on the next query (US2-2)', async (t) => {
@@ -304,18 +316,31 @@ test('a group removed from a space removes that space\'s content on the next que
   assert.deepEqual(await pagesFor('alice'), ['2001']);
 });
 
-test('unknown fails closed: outage, missing user token, unverified ref, expired decision; purpose policy denies', async (t) => {
-  const { srv, auth, refs, pagesFor, tick } = await authority(t, ['retrieve']);
+test('unknown fails closed: outage, missing user token; purpose policy denies', async (t) => {
+  const { srv, auth, refs, pagesFor } = await authority(t, ['retrieve']);
   srv.faults.push({ path: /^\/wiki\/api\/v2\/pages\//, status: 500, times: 1000 });
-  await auth.verify(who('alice'), refs);
-  assert.ok(refs.every((r) => auth.check(who('alice'), r, 'retrieve') === 'unknown'));
+  for (const r of refs) assert.equal(await auth.check(who('alice'), r, 'retrieve', {}), 'unknown');
   srv.faults.length = 0;
   assert.deepEqual(await pagesFor('mallory'), [], 'no delegated token: unknown');
-  assert.ok(refs.every((r) => auth.check(who('bob'), r, 'retrieve') === 'unknown'), 'bob was never verified');
   assert.deepEqual(await pagesFor('alice'), ['2001', '2101']);
-  assert.equal(auth.check(who('alice'), refs.find((r) => r.nativeId === '2101')!, 'cite'), 'deny', 'cite is not an allowed purpose');
+  assert.equal(await auth.check(who('alice'), refs.find((r) => r.nativeId === '2101')!, 'cite', {}), 'deny', 'cite is not an allowed purpose');
+});
+
+test('#43: each request reads as the user once per page; within it the answer is shared until the TTL; a failed read denies', async (t) => {
+  const { srv, auth, pagesFor, tick } = await authority(t, ['retrieve']);
+  const reads = () => srv.log.filter((e) => e.token === TOKENS.bob && /\/pages\/\d+/.test(e.url)).length;
+  const request = new PolicyBroker(auth);
+  assert.deepEqual(await pagesFor('bob', request), ['2001', '2002', '2003', '2101'], 'decided by delegated reads');
+  const n = reads();
+  assert.ok(n > 0);
+  assert.deepEqual(await pagesFor('bob', request), ['2001', '2002', '2003', '2101']);
+  assert.equal(reads(), n, 'a second view in the same request reuses the reads');
+  assert.deepEqual(await pagesFor('bob'), ['2001', '2002', '2003', '2101']);
+  assert.equal(reads(), 2 * n, 'a later request reads again');
   tick(1001);
-  assert.deepEqual(await pagesFor('alice', false), [], 'a decision does not outlive its request');
+  srv.faults.push({ path: /^\/wiki\/api\/v2\/pages\//, status: 500, times: 1000 });
+  assert.deepEqual(await pagesFor('bob', request), [], 'expired within the request: read again, and the failed reads are unknown');
+  assert.equal(reads(), 3 * n);
 });
 
 test('a page moved to another space is denied until a fresh sync, even when the user can read it', async (t) => {

@@ -1,6 +1,6 @@
 // Review packet: built from one authorized view, re-authorized for export right before render.
 import { compare, impact, interactionOptions, type GapRow, type OptionSet } from './analysis.ts';
-import { authorizedView, sourceRef, type SourceAuthority } from './authz.ts';
+import { allowsAll, authorizedView, sourceRef, type SourceAuthority } from './authz.ts';
 import type { Ingest } from './ingest.ts';
 import type { Corpus, Principal, Purpose, Snapshot } from './model.ts';
 import type { AuditLog } from './policy/audit.ts';
@@ -74,7 +74,7 @@ export function buildPacket(req: PacketRequest, view: Corpus): Packet {
   const unavailable = !baseline || !target
     ? (!target && targetNotFormed(req.ingest, view)) || 'Comparable baseline and target evidence is not available to this requester.' : null;
   const gaps = unavailable ? [] : compare(view, baseline!, target!, scenario.asOf);
-  // compare() yields no row only when the target has no interaction claim, so an empty ledger is an empty target.
+  // compare() yields no row only when the target has no interaction or configuration rule claim, so an empty ledger is an empty target.
   const abstained = unavailable ?? (gaps.length ? null : EMPTY_TARGET);
   const imp = impact(view, scenario.impactSubject, 2);
   const options = interactionOptions(gaps, req.constraints ?? {});
@@ -108,20 +108,16 @@ export function buildPacket(req: PacketRequest, view: Corpus): Packet {
 /** Authorize → build → recheck before render. Recomputes from still-authorized inputs, else fails closed. */
 export const reviewPacket = (req: PacketRequest) => timed('review', () => reviewPacketUntimed(req));
 
-function reviewPacketUntimed(req: PacketRequest): { packet: Packet; files: Record<string, string> } {
-  const broker = new PolicyBroker(req.authority, req.audit);
+async function reviewPacketUntimed(req: PacketRequest): Promise<{ packet: Packet; files: Record<string, string> }> {
   for (let attempt = 0; attempt < 3; attempt++) {
+    const broker = new PolicyBroker(req.authority, req.audit); // per attempt: a recompute asks the source again
     if (attempt) countFallback('authz_changed');
-    const view = authorizedView(req.ingest.corpus, req.principal, broker, PURPOSES);
+    const view = await authorizedView(req.ingest.corpus, req.principal, broker, PURPOSES);
     if (!view.revisions.length) throw new PublicError('POLICY_BLOCK', 'No evidence is available to this requester for export.');
     const packet = buildPacket(req, view);
     req.hooks?.beforeFinalCheck?.();
     const citedRevs = new Set([...packet.cited.map((s) => findById(view.spans, s)!.revisionId), ...packet.view.revisions.map((r) => r.id)]);
-    const stillAllowed = [...citedRevs].every((rid) => {
-      const rev = findById(req.ingest.corpus.revisions, rid)!;
-      return PURPOSES.every((p) => broker.allows(req.principal, sourceRef(req.ingest.corpus, rev), p));
-    });
-    if (stillAllowed) return { packet, files: renderFiles(packet) };
+    if (await allowsAll(broker, req.principal, [...citedRevs].map((rid) => sourceRef(req.ingest.corpus, findById(req.ingest.corpus.revisions, rid)!)), PURPOSES)) return { packet, files: renderFiles(packet) };
   }
   throw new PublicError('UNAVAILABLE', 'Authorization changed repeatedly during the request; nothing was produced.');
 }

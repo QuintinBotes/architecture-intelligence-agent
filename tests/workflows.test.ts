@@ -24,9 +24,9 @@ const snaps = (r: FixtureRun) => {
 const req = (r: FixtureRun, over: Partial<CompareRequest> = {}): CompareRequest =>
   ({ baselineId: snaps(r).baselineId, targetId: snaps(r).targetId, scope: 'component:checkout', mappingVersion: r.ingest.versions.mappings, ...over });
 /** Every span handle in a result resolves for the same requester and purpose. */
-const resolvesAll = (c: WorkflowContext, handles: string[]) => {
+const resolvesAll = async (c: WorkflowContext, handles: string[]) => {
   assert.ok(handles.length > 0, 'cites something');
-  for (const h of handles) assert.equal(resolveCitation(c, { opaqueHandle: h, purpose: 'cite' }).spanHandle, h);
+  for (const h of handles) assert.equal((await resolveCitation(c, { opaqueHandle: h, purpose: 'cite' })).spanHandle, h);
 };
 const variant = async (edit: (dir: string) => void) => {
   const dir = join(tmp(), 'fx');
@@ -65,9 +65,9 @@ before(async () => { run = await ingestFixture(); });
 after(() => run.cleanup());
 
 describe('ask (T02, R2)', () => {
-  test('current-state answer cites spans and separates source, declared intent and unknown deployed behavior', () => {
+  test('current-state answer cites spans and separates source, declared intent and unknown deployed behavior', async () => {
     const c = ctx(run, 'reviewer');
-    const a = ask(c, { question: 'What runs checkout in production today?' });
+    const a = await ask(c, { question: 'What runs checkout in production today?' });
     assert.equal(a.abstained, null);
     const src = a.sourceEvidence.find((s) => s.text.startsWith('checkout interacts settlement'));
     assert.ok(src, 'the static checkout → settlement call is source evidence');
@@ -78,11 +78,11 @@ describe('ask (T02, R2)', () => {
     assert.equal(a.deployedBehavior.known, false);
     assert.match(a.deployedBehavior.text, /unknown/i);
     for (const s of [...a.sourceEvidence, ...a.declaredIntent]) assert.ok(s.evidence.length, `${s.text} cites evidence`);
-    resolvesAll(c, a.cited);
+    await resolvesAll(c, a.cited);
   });
 
-  test('unanswerable question abstains and says what evidence would answer it', () => {
-    const a = ask(ctx(run, 'reviewer'), { question: 'What is the database migration rollback plan?' });
+  test('unanswerable question abstains and says what evidence would answer it', async () => {
+    const a = await ask(ctx(run, 'reviewer'), { question: 'What is the database migration rollback plan?' });
     assert.ok(a.abstained);
     assert.ok(a.wouldAnswer.length > 0);
     assert.deepEqual([a.sourceEvidence, a.declaredIntent, a.cited], [[], [], []]);
@@ -92,26 +92,26 @@ describe('ask (T02, R2)', () => {
     const q = { question: 'Who owns ledger-reconciler?' };
     const without = await ingestFixture(undefined, { omitPages: ['99'] });
     try {
-      const a = ask(ctx(run, 'reviewer'), q);
+      const a = await ask(ctx(run, 'reviewer'), q);
       assert.ok(a.abstained);
-      assert.equal(stableStringify(a), stableStringify(ask(ctx(without, 'reviewer'), q)));
+      assert.equal(stableStringify(a), stableStringify(await ask(ctx(without, 'reviewer'), q)));
       assert.doesNotMatch(stableStringify(a), /team-finance|ledger-reconciler is/);
     } finally { await without.cleanup(); }
-    assert.ok(ask(ctx(run, 'sre'), q).declaredIntent.some((s) => s.text === 'ledger-reconciler owned by team-finance'));
+    assert.ok((await ask(ctx(run, 'sre'), q)).declaredIntent.some((s) => s.text === 'ledger-reconciler owned by team-finance'));
   });
 
-  test('caps each statement list at MAX_LIST and reports matched and truncated (#71)', () => {
+  test('caps each statement list at MAX_LIST and reports matched and truncated (#71)', async () => {
     const c = bulk(run, MAX_LIST + 10);
-    const a = ask(c, { question: 'What runs checkout today?' });
+    const a = await ask(c, { question: 'What runs checkout today?' });
     assert.equal(a.sourceEvidence.length, MAX_LIST);
     assert.ok(a.matched.sourceEvidence > MAX_LIST, `matched ${a.matched.sourceEvidence}`);
     assert.equal(a.truncated.sourceEvidence, true);
     assert.equal(a.truncated.declaredIntent, a.matched.declaredIntent > MAX_LIST);
     assert.equal(a.partial, true);
-    assert.deepEqual(a.sourceEvidence.map((s) => s.claimId), ask(c, { question: 'What runs checkout today?' }).sourceEvidence.map((s) => s.claimId), 'deterministic');
+    assert.deepEqual(a.sourceEvidence.map((s) => s.claimId), (await ask(c, { question: 'What runs checkout today?' })).sourceEvidence.map((s) => s.claimId), 'deterministic');
     const shown = new Set([...a.sourceEvidence, ...a.declaredIntent, ...a.deployedBehavior.observations].flatMap((s) => s.evidence));
     assert.deepEqual(a.cited, [...shown].sort(), 'cited covers the returned statements only');
-    const small = ask(ctx(run, 'reviewer'), { question: 'What runs checkout today?' });
+    const small = await ask(ctx(run, 'reviewer'), { question: 'What runs checkout today?' });
     assert.deepEqual(small.truncated, { sourceEvidence: false, declaredIntent: false, observations: false });
     assert.equal(small.matched.sourceEvidence, small.sourceEvidence.length);
   });
@@ -119,7 +119,7 @@ describe('ask (T02, R2)', () => {
   test('revocation between build and output: recomputed without the revoked scope', async () => {
     const r = await ingestFixture();
     try {
-      const a = ask(ctx(r, 'reviewer', { hooks: { beforeFinalCheck: () => r.authority.epoch === 1 && r.authority.revokeScope('wiki-a', 'space-PAY') } }), { question: 'What runs checkout today?' });
+      const a = await ask(ctx(r, 'reviewer', { hooks: { beforeFinalCheck: () => r.authority.epoch === 1 && r.authority.revokeScope('wiki-a', 'space-PAY') } }), { question: 'What runs checkout today?' });
       assert.ok(a.sourceEvidence.length, 'still answered from what remains authorized');
       assert.ok(!a.declaredIntent.some((s) => s.state === 'target'));
       assert.doesNotMatch(stableStringify(a), /SettlementRequested|ADR-7/);
@@ -128,25 +128,25 @@ describe('ask (T02, R2)', () => {
 });
 
 describe('resolveCitation (T06, T13)', () => {
-  test('visible handle resolves to its pinned span; hidden, nonexistent and wrong-purpose look the same', () => {
+  test('visible handle resolves to its pinned span; hidden, nonexistent and wrong-purpose look the same', async () => {
     const hidden = run.ingest.corpus.spans.find((s) => s.revisionId === run.ingest.corpus.snapshots.find((x) => x.scope === 'wiki-a/99')!.revisionIds[0])!.id;
     const c = ctx(run, 'sre');
-    const r = resolveCitation(c, { opaqueHandle: hidden, purpose: 'cite' });
+    const r = await resolveCitation(c, { opaqueHandle: hidden, purpose: 'cite' });
     assert.equal(r.item, '99');
     assert.equal(r.revision, '1');
     assert.match(r.quoteDigest, /^sha256:/);
-    const err = (f: () => unknown) => { try { f(); } catch (e) { return [(e as PublicError).code, (e as Error).message]; } assert.fail('expected error'); };
-    const denied = err(() => resolveCitation(ctx(run, 'reviewer'), { opaqueHandle: hidden, purpose: 'cite' }));
-    assert.deepEqual(err(() => resolveCitation(ctx(run, 'reviewer'), { opaqueHandle: 'span_0000000000000000', purpose: 'cite' })), denied);
-    assert.deepEqual(err(() => resolveCitation(ctx(run, 'guest'), { opaqueHandle: run.ingest.corpus.spans[0].id, purpose: 'export' })), denied);
+    const err = async (f: () => unknown) => { try { await f(); } catch (e) { return [(e as PublicError).code, (e as Error).message]; } assert.fail('expected error'); };
+    const denied = await err(() => resolveCitation(ctx(run, 'reviewer'), { opaqueHandle: hidden, purpose: 'cite' }));
+    assert.deepEqual(await err(() => resolveCitation(ctx(run, 'reviewer'), { opaqueHandle: 'span_0000000000000000', purpose: 'cite' })), denied);
+    assert.deepEqual(await err(() => resolveCitation(ctx(run, 'guest'), { opaqueHandle: run.ingest.corpus.spans[0].id, purpose: 'export' })), denied);
     assert.equal(denied[0], 'NOT_FOUND');
   });
 });
 
 describe('compareSnapshots (T03, R3)', () => {
-  test('fixture: candidate change with both sides cited, target not yet due, premises visible', () => {
+  test('fixture: candidate change with both sides cited, target not yet due, premises visible', async () => {
     const c = ctx(run, 'reviewer');
-    const cmp = compareSnapshots(c, req(run));
+    const cmp = await compareSnapshots(c, req(run));
     const row = cmp.rows.find((r) => r.subject === 'checkout → settlement')!;
     assert.equal(row.classification, 'changed');
     assert.ok(row.baseline.claimIds.length && row.target.claimIds.length);
@@ -155,19 +155,19 @@ describe('compareSnapshots (T03, R3)', () => {
     assert.match(row.verdict, /not yet due/);
     const ids = new Set(run.ingest.corpus.claims.map((k) => k.id));
     for (const p of cmp.premiseIds) assert.ok(ids.has(p));
-    resolvesAll(c, cmp.cited);
+    await resolvesAll(c, cmp.cited);
   });
 
-  test('errors are never coerced: scope mismatch, mapping version, ambiguous scope name, hidden ≡ absent snapshot', () => {
+  test('errors are never coerced: scope mismatch, mapping version, ambiguous scope name, hidden ≡ absent snapshot', async () => {
     const c = ctx(run, 'reviewer');
-    assert.throws(() => compareSnapshots(c, req(run, { scope: 'api:settlement-v1' })), code('SCOPE_MISMATCH'));
-    const msg = (f: () => unknown) => { try { f(); } catch (e) { return (e as Error).message; } };
-    assert.equal(msg(() => compareSnapshots(c, req(run, { scope: 'component:ledger-reconciler' }))), msg(() => compareSnapshots(c, req(run, { scope: 'component:nope' }))));
-    assert.throws(() => compareSnapshots(ctx(run, 'sre'), req(run, { scope: 'component:ledger-reconciler' })), code('SCOPE_MISMATCH'));
-    assert.throws(() => compareSnapshots(c, req(run, { mappingVersion: 'someone@2020-01-01' })), code('AMBIGUOUS_MAPPING'));
-    assert.throws(() => compareSnapshots(c, req(run, { targetId: snaps(run).p99 })), code('NOT_FOUND'));
-    assert.equal(msg(() => compareSnapshots(c, req(run, { targetId: snaps(run).p99 }))), msg(() => compareSnapshots(c, req(run, { targetId: 'snap_0000000000000000' }))));
-    assert.equal(compareSnapshots(c, req(run, { scope: 'checkout' })).scope, 'component:checkout', 'a unique name resolves');
+    await assert.rejects(compareSnapshots(c, req(run, { scope: 'api:settlement-v1' })), code('SCOPE_MISMATCH'));
+    const msg = async (f: () => unknown) => { try { await f(); } catch (e) { return (e as Error).message; } };
+    assert.equal(await msg(() => compareSnapshots(c, req(run, { scope: 'component:ledger-reconciler' }))), await msg(() => compareSnapshots(c, req(run, { scope: 'component:nope' }))));
+    await assert.rejects(compareSnapshots(ctx(run, 'sre'), req(run, { scope: 'component:ledger-reconciler' })), code('SCOPE_MISMATCH'));
+    await assert.rejects(compareSnapshots(c, req(run, { mappingVersion: 'someone@2020-01-01' })), code('AMBIGUOUS_MAPPING'));
+    await assert.rejects(compareSnapshots(c, req(run, { targetId: snaps(run).p99 })), code('NOT_FOUND'));
+    assert.equal(await msg(() => compareSnapshots(c, req(run, { targetId: snaps(run).p99 }))), await msg(() => compareSnapshots(c, req(run, { targetId: 'snap_0000000000000000' }))));
+    assert.equal((await compareSnapshots(c, req(run, { scope: 'checkout' }))).scope, 'component:checkout', 'a unique name resolves');
   });
 
   test('ambiguous alias: one review-required disputed row with both sides, no false omission', async () => {
@@ -178,20 +178,20 @@ describe('compareSnapshots (T03, R3)', () => {
     }));
     try {
       const c = ctx(r, 'reviewer');
-      const cmp = compareSnapshots(c, req(r));
+      const cmp = await compareSnapshots(c, req(r));
       const disputed = cmp.rows.filter((x) => x.classification === 'disputed');
       assert.equal(disputed.length, 1);
       assert.equal(disputed[0].requiresReview, true);
       assert.ok(disputed[0].baseline.claimIds.length && disputed[0].target.claimIds.length, 'both sides kept');
       assert.ok(!cmp.rows.some((x) => /checkout/i.test(x.subject) && /→ settlement/.test(x.subject) && ['unresolved-omission', 'added-to-target', 'changed'].includes(x.classification)));
-      assert.throws(() => compareSnapshots(c, req(r, { scope: 'checkout' })), code('AMBIGUOUS_MAPPING'));
+      await assert.rejects(compareSnapshots(c, req(r, { scope: 'checkout' })), code('AMBIGUOUS_MAPPING'));
     } finally { await r.cleanup(); }
   });
 
   test('target that states both styles: disputed, both kept, no silent pick', async () => {
     const r = await variant((d) => editFile(join(d, 'wiki/pages/81/7.md'), (s) => s.replace('Target date: 2027-Q1.', 'Checkout calls settlement synchronously.\nTarget date: 2027-Q1.')));
     try {
-      const row = compareSnapshots(ctx(r, 'reviewer'), req(r)).rows.find((x) => x.subject === 'checkout → settlement')!;
+      const row = (await compareSnapshots(ctx(r, 'reviewer'), req(r))).rows.find((x) => x.subject === 'checkout → settlement')!;
       assert.equal(row.classification, 'disputed');
       assert.equal(row.requiresReview, true);
       assert.equal(row.target.claimIds.length, 2);
@@ -200,31 +200,31 @@ describe('compareSnapshots (T03, R3)', () => {
 
   test('partial target coverage: PARTIAL', async () => {
     const r = await variant((d) => editFile(join(d, 'wiki/pages/81/7.md'), (s) => s.replace('Target date: 2027-Q1.', 'Checkout should perhaps retry on failure.\nTarget date: 2027-Q1.')));
-    try { assert.throws(() => compareSnapshots(ctx(r, 'reviewer'), req(r)), code('PARTIAL')); } finally { await r.cleanup(); }
+    try { await assert.rejects(compareSnapshots(ctx(r, 'reviewer'), req(r)), code('PARTIAL')); } finally { await r.cleanup(); }
   });
 });
 
 describe('impact (T04, R4)', () => {
-  test('owners only where declared; inferred clients kept separate; hidden consumer invisible', () => {
-    const rv = impactOf(ctx(run, 'reviewer'), { entityId: 'api:settlement-v1' });
+  test('owners only where declared; inferred clients kept separate; hidden consumer invisible', async () => {
+    const rv = await impactOf(ctx(run, 'reviewer'), { entityId: 'api:settlement-v1' });
     assert.deepEqual(rv.supported, []);
     assert.deepEqual(rv.inferredClients.map((p) => p.names), [['Settlement.v1', 'checkout']]);
     assert.deepEqual(rv.owners, []);
     assert.doesNotMatch(stableStringify(rv), /ledger|finance/);
     const c = ctx(run, 'sre');
-    const sre = impactOf(c, { entityId: 'api:settlement-v1' });
+    const sre = await impactOf(c, { entityId: 'api:settlement-v1' });
     assert.deepEqual(sre.supported.map((p) => p.names), [['Settlement.v1', 'ledger-reconciler']]);
     assert.deepEqual(sre.inferredClients.map((p) => p.names), [['Settlement.v1', 'checkout']]);
     assert.deepEqual(sre.owners.map((o) => [o.name, o.team]), [['ledger-reconciler', 'team-finance']]);
     assert.ok(sre.ownerUnknown.includes('checkout'));
-    resolvesAll(c, sre.cited);
+    await resolvesAll(c, sre.cited);
   });
 });
 
 describe('options under constraints (T05, R5)', () => {
   const ids = (o: { options: { id: string }[] }) => o.options.map((x) => x.id);
-  test('no constraints: all three requested, no preference, no-change plus a credible alternative', () => {
-    const o = compareOptions(ctx(run, 'reviewer'), { ...req(run), constraints: {} });
+  test('no constraints: all three requested, no preference, no-change plus a credible alternative', async () => {
+    const o = await compareOptions(ctx(run, 'reviewer'), { ...req(run), constraints: {} });
     assert.deepEqual(o.missingConstraints, ['lossTolerance', 'latencyBudget', 'teamCapacity']);
     assert.equal(o.preferred, null);
     assert.ok(ids(o).includes('opt-no-change') && ids(o).length >= 2);
@@ -232,9 +232,9 @@ describe('options under constraints (T05, R5)', () => {
     assert.ok(o.experiment.length > 0);
   });
 
-  test('two teams with different constraints get different conditional recommendations and no invented numbers', () => {
-    const a = compareOptions(ctx(run, 'reviewer'), { ...req(run), constraints: { lossTolerance: 'zero', latencyBudget: 'can-wait-for-dependency', teamCapacity: 'cannot-operate-broker' } });
-    const b = compareOptions(ctx(run, 'reviewer'), { ...req(run), constraints: { lossTolerance: 'zero', latencyBudget: 'cannot-wait-for-dependency', teamCapacity: 'can-operate-broker' } });
+  test('two teams with different constraints get different conditional recommendations and no invented numbers', async () => {
+    const a = await compareOptions(ctx(run, 'reviewer'), { ...req(run), constraints: { lossTolerance: 'zero', latencyBudget: 'can-wait-for-dependency', teamCapacity: 'cannot-operate-broker' } });
+    const b = await compareOptions(ctx(run, 'reviewer'), { ...req(run), constraints: { lossTolerance: 'zero', latencyBudget: 'cannot-wait-for-dependency', teamCapacity: 'can-operate-broker' } });
     assert.equal(a.preferred, 'opt-bounded-sync');
     assert.equal(a.options.find((x) => x.id === 'opt-queue-outbox')!.fit, 'excluded');
     assert.equal(b.preferred, 'opt-queue-outbox');
@@ -245,32 +245,32 @@ describe('options under constraints (T05, R5)', () => {
       assert.ok(ids(o).includes('opt-no-change'));
       assert.doesNotMatch(stableStringify(o), NUMBERS);
     }
-    const none = compareOptions(ctx(run, 'reviewer'), { ...req(run), constraints: { lossTolerance: 'bounded', latencyBudget: 'cannot-wait-for-dependency', teamCapacity: 'cannot-operate-broker' } });
+    const none = await compareOptions(ctx(run, 'reviewer'), { ...req(run), constraints: { lossTolerance: 'bounded', latencyBudget: 'cannot-wait-for-dependency', teamCapacity: 'cannot-operate-broker' } });
     assert.equal(none.preferred, null, 'no option fits: says so instead of picking');
   });
 });
 
 describe('history (R3, US3)', () => {
-  test('as-of uses only revisions effective then and still authorized', () => {
+  test('as-of uses only revisions effective then and still authorized', async () => {
     const c = ctx(run, 'reviewer');
-    const sep = historyAsOf(c, { asOf: '2026-09-15T00:00:00Z' });
+    const sep = await historyAsOf(c, { asOf: '2026-09-15T00:00:00Z' });
     assert.deepEqual(sep.revisions.map((r) => `${r.item}@${r.revision}`), ['81@6']);
     assert.ok(sep.declaredIntent.some((s) => /checkout calls settlement/.test(s.text) && s.approval === 'proposed'));
     assert.doesNotMatch(stableStringify(sep), /SettlementRequested/);
-    const oct = historyAsOf(c, { asOf: '2026-10-20T00:00:00Z' });
+    const oct = await historyAsOf(c, { asOf: '2026-10-20T00:00:00Z' });
     assert.deepEqual(oct.revisions.map((r) => `${r.item}@${r.revision}`), ['81@7']);
-    resolvesAll(c, oct.cited);
+    await resolvesAll(c, oct.cited);
     const cfg = loadJson<AuthorityConfig>(fixturePath('checkout', 'authority.json'));
     const noHistory = new FixtureAuthority({ ...cfg, grants: cfg.grants.map((g) => (g.instance === 'wiki-a' ? { ...g, history: false } : g)) });
-    const denied = historyAsOf({ ingest: run.ingest, authority: noHistory, principal: noHistory.principal('reviewer') }, { asOf: '2026-09-15T00:00:00Z' });
+    const denied = await historyAsOf({ ingest: run.ingest, authority: noHistory, principal: noHistory.principal('reviewer') }, { asOf: '2026-09-15T00:00:00Z' });
     assert.deepEqual([denied.revisions, denied.declaredIntent], [[], []]);
   });
 });
 
 describe('history caps (#71)', () => {
-  test('revisions and statements are capped at MAX_LIST with matched and truncated reported', () => {
+  test('revisions and statements are capped at MAX_LIST with matched and truncated reported', async () => {
     const n = MAX_LIST + 10;
-    const h = historyAsOf(bulk(run, n), { asOf: '2026-10-20T00:00:00Z' });
+    const h = await historyAsOf(bulk(run, n), { asOf: '2026-10-20T00:00:00Z' });
     assert.equal(h.revisions.length, MAX_LIST);
     assert.deepEqual([h.matched.revisions, h.truncated.revisions], [n + 1, true]);
     assert.deepEqual(h.revisions, [...h.revisions].sort((x, y) => (`${x.instance}|${x.item}` < `${y.instance}|${y.item}` ? -1 : 1)), 'deterministic order kept');
@@ -278,31 +278,31 @@ describe('history caps (#71)', () => {
     assert.ok(h.matched.declaredIntent > MAX_LIST);
     assert.equal(h.truncated.declaredIntent, true);
     assert.equal(h.partial, true);
-    const small = historyAsOf(ctx(run, 'reviewer'), { asOf: '2026-10-20T00:00:00Z' });
+    const small = await historyAsOf(ctx(run, 'reviewer'), { asOf: '2026-10-20T00:00:00Z' });
     assert.deepEqual([small.matched.revisions, small.truncated.revisions, small.partial], [1, false, false]);
   });
 });
 
 describe('migration proposal and views (T06, R6)', () => {
-  test('proposal sequences the four phases, all Proposed, citing resolvable evidence', () => {
+  test('proposal sequences the four phases, all Proposed, citing resolvable evidence', async () => {
     const c = ctx(run, 'reviewer');
-    const p = migrationProposal(c, req(run));
+    const p = await migrationProposal(c, req(run));
     assert.deepEqual(p.phases.map((x) => x.name), ['Evidence collection', 'Contract and ownership agreement', 'Controlled migration', 'Retirement decision']);
     assert.ok(p.phases.every((x) => x.status === 'proposed' && x.steps.length));
     const md = p.files['migration-proposal.md'];
     assert.match(md, /^---\nstatus: proposed\n/);
     assert.ok(md.indexOf('Evidence collection') < md.indexOf('Contract and ownership') && md.indexOf('Controlled migration') < md.indexOf('Retirement decision'));
     assert.doesNotMatch(md, NUMBERS);
-    resolvesAll(c, p.cited);
-    assert.throws(() => migrationProposal(ctx(run, 'guest'), req(run)), code('NOT_FOUND'), 'drafts need export');
+    await resolvesAll(c, p.cited);
+    await assert.rejects(migrationProposal(ctx(run, 'guest'), req(run)), code('NOT_FOUND'), 'drafts need export');
   });
 
-  test('C4 views: every node and edge resolves to evidence', () => {
+  test('C4 views: every node and edge resolves to evidence', async () => {
     const c = ctx(run, 'reviewer');
-    const v = c4Views(c, { scope: 'component:checkout' });
+    const v = await c4Views(c, { scope: 'component:checkout' });
     assert.ok(v.edges.length && v.nodes.length);
     for (const x of [...v.nodes, ...v.edges]) assert.ok(x.evidence.length);
-    resolvesAll(c, v.cited);
+    await resolvesAll(c, v.cited);
     assert.match(v.files['context.mmd'], /^%% C4 context/);
     assert.match(v.files['container.mmd'], /flowchart LR/);
     assert.ok(v.nodes.some((n) => n.name === 'settlement'));
@@ -316,7 +316,7 @@ describe('migration proposal and views (T06, R6)', () => {
       return JSON.stringify(m);
     }));
     try {
-      const v = c4Views(ctx(r, 'reviewer'), { scope: 'component:checkout' });
+      const v = await c4Views(ctx(r, 'reviewer'), { scope: 'component:checkout' });
       for (const f of Object.values(v.files)) {
         assert.doesNotMatch(f, /javascript:|%%\{|https?:\/\//);
         // Only comments, the header and well-formed node or edge lines: nothing breaks out of a quoted label.
@@ -327,7 +327,7 @@ describe('migration proposal and views (T06, R6)', () => {
 });
 
 describe('CLI', () => {
-  test('workflow subcommands run with child processes and network denied, matching in-process output', () => {
+  test('workflow subcommands run with child processes and network denied, matching in-process output', async () => {
     const dir = tmp();
     const ledger = join(dir, 'ledger');
     const cli = join(import.meta.dirname, '..', 'src', 'cli.ts');
@@ -335,10 +335,10 @@ describe('CLI', () => {
     const wf = (...args: string[]) => execFileSync(process.execPath, ['--permission', '--allow-fs-read=*', `--allow-fs-write=${dir}`, cli, 'workflow', ...args,
       '--ledger', ledger, '--authority', fixturePath('checkout', 'authority.json'), '--principal', 'reviewer'], { encoding: 'utf8' });
     const q = 'What runs checkout in production today?';
-    assert.equal(wf('ask', '--question', q), stableStringify(ask(ctx(run, 'reviewer'), { question: q })));
-    assert.equal(wf('compare', '--scope', 'component:checkout'), stableStringify(compareSnapshots(ctx(run, 'reviewer'), req(run))));
+    assert.equal(wf('ask', '--question', q), stableStringify(await ask(ctx(run, 'reviewer'), { question: q })));
+    assert.equal(wf('compare', '--scope', 'component:checkout'), stableStringify(await compareSnapshots(ctx(run, 'reviewer'), req(run))));
     const out = join(dir, 'views');
     wf('views', '--scope', 'component:checkout', '--out', out);
-    assert.equal(readFileSync(join(out, 'context.mmd'), 'utf8'), c4Views(ctx(run, 'reviewer'), { scope: 'component:checkout' }).files['context.mmd']);
+    assert.equal(readFileSync(join(out, 'context.mmd'), 'utf8'), (await c4Views(ctx(run, 'reviewer'), { scope: 'component:checkout' })).files['context.mmd']);
   });
 });

@@ -49,13 +49,13 @@ function graph(withSecret: boolean): Corpus {
   return c;
 }
 
-const view = (who: string, withSecret = true) => authorizedView(graph(withSecret), authority.principal(who), new PolicyBroker(authority), ['retrieve']);
+const view = async (who: string, withSecret = true) => await authorizedView(graph(withSecret), authority.principal(who), new PolicyBroker(authority), ['retrieve']);
 const ctx = { asOf: '2026-12-03T00:00:00Z' };
 const nodes = (r: ReturnType<typeof impactPaths>) => r.paths.map((p) => p.nodes.map((n) => n.split(':')[1]).join('<'));
 
 describe('impactPaths (T04)', () => {
-  test('only visible paths of at most two hops, each edge with its supporting claim', () => {
-    const r = impactPaths(view('u'), { entityId: 'component:t', direction: 'in', maxHops: 5 }, ctx);
+  test('only visible paths of at most two hops, each edge with its supporting claim', async () => {
+    const r = impactPaths(await view('u'), { entityId: 'component:t', direction: 'in', maxHops: 5 }, ctx);
     assert.equal(r.maxHops, 2, 'maxHops is clamped to 2');
     assert.deepEqual(nodes(r), ['t<a', 't<a<b', 't<d', 't<d']);
     for (const p of r.paths) {
@@ -68,38 +68,38 @@ describe('impactPaths (T04)', () => {
     assert.ok(r.requestId && r.asOf === ctx.asOf && r.coverage);
   });
 
-  test('a path through a denied node is absent, with no count, boundary node or truncation hint', () => {
-    const present = impactPaths(view('u', true), { entityId: 'component:t', direction: 'in', maxHops: 2 }, ctx);
-    const absent = impactPaths(view('u', false), { entityId: 'component:t', direction: 'in', maxHops: 2 }, ctx);
+  test('a path through a denied node is absent, with no count, boundary node or truncation hint', async () => {
+    const present = impactPaths(await view('u', true), { entityId: 'component:t', direction: 'in', maxHops: 2 }, ctx);
+    const absent = impactPaths(await view('u', false), { entityId: 'component:t', direction: 'in', maxHops: 2 }, ctx);
     assert.deepEqual(present, absent);
     assert.doesNotMatch(JSON.stringify(present), /component:h|component:e|component:c|secret/);
     // The same traversal for a principal who may see the hidden scope does find it.
-    assert.ok(nodes(impactPaths(view('admin'), { entityId: 'component:t', direction: 'in', maxHops: 2 }, ctx)).includes('t<h<c'));
+    assert.ok(nodes(impactPaths(await view('admin'), { entityId: 'component:t', direction: 'in', maxHops: 2 }, ctx)).includes('t<h<c'));
   });
 
-  test('a hidden entity looks like a nonexistent one', () => {
-    const hidden = impactPaths(view('u'), { entityId: 'component:h', direction: 'out', maxHops: 2 }, ctx);
-    const missing = impactPaths(view('u'), { entityId: 'component:zz', direction: 'out', maxHops: 2 }, { ...ctx, requestId: hidden.requestId });
+  test('a hidden entity looks like a nonexistent one', async () => {
+    const hidden = impactPaths(await view('u'), { entityId: 'component:h', direction: 'out', maxHops: 2 }, ctx);
+    const missing = impactPaths(await view('u'), { entityId: 'component:zz', direction: 'out', maxHops: 2 }, { ...ctx, requestId: hidden.requestId });
     assert.deepEqual({ ...hidden, entityId: '' }, { ...missing, entityId: '' });
     assert.deepEqual(hidden.paths, []);
   });
 
-  test('cycles terminate and no path revisits a node', () => {
+  test('cycles terminate and no path revisits a node', async () => {
     for (const direction of ['in', 'out'] as const) {
-      const r = impactPaths(view('u'), { entityId: 'component:a', direction, maxHops: 2 }, ctx);
+      const r = impactPaths(await view('u'), { entityId: 'component:a', direction, maxHops: 2 }, ctx);
       for (const p of r.paths) assert.equal(new Set(p.nodes).size, p.nodes.length);
     }
-    assert.deepEqual(nodes(impactPaths(view('u'), { entityId: 'component:a', direction: 'out', maxHops: 2 }, ctx)), ['a<t']);
+    assert.deepEqual(nodes(impactPaths(await view('u'), { entityId: 'component:a', direction: 'out', maxHops: 2 }, ctx)), ['a<t']);
   });
 
-  test('inferred edges are labeled separately from observed and declared ones (T010)', () => {
-    const r = impactPaths(view('u'), { entityId: 'component:t', direction: 'in', maxHops: 1 }, ctx);
+  test('inferred edges are labeled separately from observed and declared ones (T010)', async () => {
+    const r = impactPaths(await view('u'), { entityId: 'component:t', direction: 'in', maxHops: 1 }, ctx);
     const viaD = r.paths.filter((p) => p.nodes[1] === 'component:d');
     assert.deepEqual(viaD.map((p) => [p.edges[0].kind, p.inferred]).sort(), [['declared', false], ['inferred', true]]);
     assert.ok(r.paths.filter((p) => p.nodes[1] === 'component:a').every((p) => !p.inferred));
   });
 
-  test('predicates filter the edges that may be expanded', () => {
-    assert.deepEqual(nodes(impactPaths(view('u'), { entityId: 'component:t', predicates: ['consumes'], direction: 'in', maxHops: 2 }, ctx)), ['t<a']);
+  test('predicates filter the edges that may be expanded', async () => {
+    assert.deepEqual(nodes(impactPaths(await view('u'), { entityId: 'component:t', predicates: ['consumes'], direction: 'in', maxHops: 2 }, ctx)), ['t<a']);
   });
 });

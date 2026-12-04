@@ -31,9 +31,9 @@ const cfg: AuthorityConfig = {
 const mappings = loadJson<Mappings>(fixturePath('checkout', 'mappings.json'));
 const load = (dir = fixturePath('wiki-audience')) =>
   ingest({ git: [], wikiExports: [dir], mappings, proofmeshDataDir: '', capturedAt: '2026-12-03T00:00:00Z' });
-const view = (corpus: Corpus, who: string, purposes = PURPOSES, authority = new FixtureAuthority(cfg)) =>
-  authorizedView(corpus, authority.principal(who), new PolicyBroker(authority), purposes);
-const ask = (corpus: Corpus, who: string, query: string) => queryEvidence(view(corpus, who, ['retrieve']), { concern: query }, { asOf: '2026-12-03T00:00:00Z' });
+const view = async (corpus: Corpus, who: string, purposes = PURPOSES, authority = new FixtureAuthority(cfg)) =>
+  await authorizedView(corpus, authority.principal(who), new PolicyBroker(authority), purposes);
+const ask = async (corpus: Corpus, who: string, query: string) => queryEvidence(await view(corpus, who, ['retrieve']), { concern: query }, { asOf: '2026-12-03T00:00:00Z' });
 const pagesOf = (v: Corpus) => v.items.map((i) => i.nativeId).sort();
 
 /** A writable copy of the audience fixture with its manifest edited. */
@@ -49,57 +49,57 @@ function variant(edit: (m: Record<string, any>, dir: string) => void): string {
 describe('governed audience (US1)', () => {
   const { corpus } = load();
 
-  test('SC-001: two-audience export, zero disclosure to non-members for every purpose', () => {
+  test('SC-001: two-audience export, zero disclosure to non-members for every purpose', async () => {
     for (const p of PURPOSES) {
-      assert.deepEqual(pagesOf(view(corpus, 'arch', [p])), ['201'], p);
-      assert.deepEqual(pagesOf(view(corpus, 'ops', [p])), ['202'], p);
-      const out = view(corpus, 'outsider', [p]);
+      assert.deepEqual(pagesOf(await view(corpus, 'arch', [p])), ['201'], p);
+      assert.deepEqual(pagesOf(await view(corpus, 'ops', [p])), ['202'], p);
+      const out = await view(corpus, 'outsider', [p]);
       assert.equal(out.revisions.length + out.spans.length + out.claims.length + out.entities.length + out.snapshots.length, 0, p);
     }
     const leaks = /pagerbridge|alert\.v1|team-oncall|paging|wiki-b\/202/i;
     for (const q of ['Pagerbridge consumes Alert', 'paging rota', 'team-oncall']) {
-      assert.equal(ask(corpus, 'outsider', q).hits.length, 0);
-      const r = ask(corpus, 'arch', q);
+      assert.equal((await ask(corpus, 'outsider', q)).hits.length, 0);
+      const r = await ask(corpus, 'arch', q);
       assert.doesNotMatch(JSON.stringify(r.hits), leaks);
-      assert.equal(r.matched, ask(load(variant((m) => { m.pages = m.pages.filter((x: { id: string }) => x.id !== '202'); })).corpus, 'arch', q).matched, 'hidden present vs absent');
+      assert.equal(r.matched, (await ask(load(variant((m) => { m.pages = m.pages.filter((x: { id: string }) => x.id !== '202'); })).corpus, 'arch', q)).matched, 'hidden present vs absent');
     }
   });
 
-  test('a member cites a page by page, version, heading and digest', () => {
-    const hit = ask(corpus, 'arch', 'Archiver owned by team-archive').hits[0];
+  test('a member cites a page by page, version, heading and digest', async () => {
+    const hit = (await ask(corpus, 'arch', 'Archiver owned by team-archive')).hits[0];
     assert.equal(hit.locator, 'resolver:wiki-b/201/2#Findings:1');
-    const v = view(corpus, 'arch');
+    const v = await view(corpus, 'arch');
     const rev = v.revisions.find((r) => r.nativeRevision === '2')!;
     assert.match(rev.bodyDigest, /^sha256:[0-9a-f]{64}$/);
-    assert.equal(lookup(corpus, new FixtureAuthority(cfg).principal('arch'), new PolicyBroker(new FixtureAuthority(cfg)), 'wiki-b', '201', 'cite').id, rev.id);
+    assert.equal((await lookup(corpus, new FixtureAuthority(cfg).principal('arch'), new PolicyBroker(new FixtureAuthority(cfg)), 'wiki-b', '201', 'cite')).id, rev.id);
   });
 
-  test('grant and audience must both allow: revoking the source grant hides a member\'s pages', () => {
+  test('grant and audience must both allow: revoking the source grant hides a member\'s pages', async () => {
     const authority = new FixtureAuthority(cfg);
     authority.revokeScope('wiki-b', 'space-ARC');
-    assert.equal(view(corpus, 'arch', PURPOSES, authority).revisions.length, 0);
+    assert.equal((await view(corpus, 'arch', PURPOSES, authority)).revisions.length, 0);
     const noGrant = new FixtureAuthority({ ...cfg, grants: [] });
-    assert.equal(view(corpus, 'arch', PURPOSES, noGrant).revisions.length, 0);
+    assert.equal((await view(corpus, 'arch', PURPOSES, noGrant)).revisions.length, 0);
   });
 
-  test('an export-level audience covers spaces without their own', () => {
+  test('an export-level audience covers spaces without their own', async () => {
     const { corpus: c } = load(variant((m) => {
       delete m.spaces.OPS;
       m.audience = { groups: ['ops', 'arch'], approvedBy: 'admin-1@x.test', approvedAt: '2026-11-30T00:00:00Z' };
     }));
-    assert.deepEqual(pagesOf(view(c, 'arch')), ['201', '202']);
-    assert.deepEqual(pagesOf(view(c, 'ops')), ['202']);
-    assert.equal(view(c, 'outsider').revisions.length, 0);
+    assert.deepEqual(pagesOf(await view(c, 'arch')), ['201', '202']);
+    assert.deepEqual(pagesOf(await view(c, 'ops')), ['202']);
+    assert.equal((await view(c, 'outsider')).revisions.length, 0);
   });
 
-  test('ungoverned export: ingested but unavailable to everyone for every purpose', () => {
+  test('ungoverned export: ingested but unavailable to everyone for every purpose', async () => {
     const r = load(variant((m) => { delete m.spaces; }));
     assert.equal(r.corpus.revisions.length, 3, 'ingested');
-    for (const who of ['arch', 'ops', 'outsider']) for (const p of PURPOSES) assert.equal(view(r.corpus, who, [p]).revisions.length, 0, `${who} ${p}`);
+    for (const who of ['arch', 'ops', 'outsider']) for (const p of PURPOSES) assert.equal((await view(r.corpus, who, [p])).revisions.length, 0, `${who} ${p}`);
     assert.ok(r.limitations.some((l) => /without a governed audience/.test(l.text)));
     const partly = load(variant((m) => { delete m.spaces.OPS; }));
-    assert.deepEqual(pagesOf(view(partly.corpus, 'ops')), [], 'a space without an audience stays unavailable');
-    assert.deepEqual(pagesOf(view(partly.corpus, 'arch')), ['201']);
+    assert.deepEqual(pagesOf(await view(partly.corpus, 'ops')), [], 'a space without an audience stays unavailable');
+    assert.deepEqual(pagesOf(await view(partly.corpus, 'arch')), ['201']);
   });
 
   test('the audience survives the ledger round trip', async () => {
@@ -109,8 +109,8 @@ describe('governed audience (US1)', () => {
       await L.write('t1', r.corpus, runRecord({ ...r, scenario: {} as Scenario, baselineCommit: 'none' }));
       const back = await L.corpus('t1');
       assert.deepEqual(back, r.corpus);
-      assert.equal(view(back, 'outsider').revisions.length, 0);
-      assert.deepEqual(pagesOf(view(back, 'ops')), ['202']);
+      assert.equal((await view(back, 'outsider')).revisions.length, 0);
+      assert.deepEqual(pagesOf(await view(back, 'ops')), ['202']);
     } finally { await L.close(); }
   });
 
@@ -168,7 +168,7 @@ describe('reader refusals', () => {
 });
 
 describe('oversize pages (> 1 MiB): flagged, never truncated', () => {
-  test('the oversize version is not read; history stays, current is unavailable', () => {
+  test('the oversize version is not read; history stays, current is unavailable', async () => {
     const dir = variant((_, d) => { writeFileSync(join(d, 'pages/201/2.md'), '# Big\n' + 'x'.repeat(1024 * 1024)); });
     const w = readWikiExport(dir);
     assert.equal(w.versions.find((v) => v.pageId === '201' && v.version === 2)!.bytes, null);
@@ -176,10 +176,10 @@ describe('oversize pages (> 1 MiB): flagged, never truncated', () => {
     // Named, so scoped to the page: only requesters who can see page 201 get it (#76).
     assert.deepEqual(r.limitations.filter((l) => /exceeds 1 MiB/.test(l.text)),
       [{ text: 'resolver:wiki-b/201/2 exceeds 1 MiB and was not read', about: r.corpus.items.find((i) => i.nativeId === '201')!.id }]);
-    const v = view(r.corpus, 'arch');
+    const v = await view(r.corpus, 'arch');
     assert.deepEqual(v.revisions.map((x) => x.nativeRevision), ['1'], 'only the readable historical version');
     const authority = new FixtureAuthority(cfg);
-    assert.throws(() => lookup(r.corpus, authority.principal('arch'), new PolicyBroker(authority), 'wiki-b', '201', 'cite'),
+    await assert.rejects(lookup(r.corpus, authority.principal('arch'), new PolicyBroker(authority), 'wiki-b', '201', 'cite'),
       (e: unknown) => e instanceof PublicError && e.code === 'NOT_FOUND');
   });
 });

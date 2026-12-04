@@ -29,7 +29,7 @@ const USAGE = `usage: archintel <command>
   worker run --ledger <dir|postgres-url> --scope <git-a|wiki-a|configured> [--fixture <dir>] [--phase backfill|incremental|reconcile] [--tombstones <file>]
       [--connectors <file>] [--tenant <id>] [--mappings <file>] [--scenario <file>]
       worker step only: sync one scope through the connector port; resumes after a crash. A scope named in the
-      --connectors file uses its GitHub or Confluence connector, any other a fixture scope. Tenant, reviewed mappings
+      --connectors file uses its GitHub, Confluence or MediaWiki connector, any other a fixture scope. Tenant, reviewed mappings
       and scenario come from --fixture unless given; a configured scope's run context is built from the scenario's
       GitHub baseline (Proofmesh on the synced blobs) and Confluence target.
       An authoritative delete hides at once and appends a tombstone to the --tombstones log
@@ -76,7 +76,7 @@ interface Request { ingest: Ingest; authority: FixtureAuthority; principal: Prin
  * run `body` and append one allowlisted audit event, pass or fail. `--principal` names a fixture principal
  * without a token (demo and tests only).
  */
-async function audited(v: Args, operation: AuditEvent['operation'], body: (r: Request) => number | void): Promise<number> {
+async function audited(v: Args, operation: AuditEvent['operation'], body: (r: Request) => Promise<number | void>): Promise<number> {
   const cfg = JSON.parse(readFileSync(v.authority!, 'utf8')) as AuthorityConfig;
   const authority = new FixtureAuthority(cfg);
   // Without a configured key, handles are still pseudonymous but cannot be linked across runs, and packets name no requester.
@@ -94,7 +94,7 @@ async function audited(v: Args, operation: AuditEvent['operation'], body: (r: Re
   try {
     const ingest = await loadIngest(ledger, principal.tenant, undefined, v.tombstones);
     versions = ingest.versions;
-    const code = body({ ingest, authority, principal, audit }) ?? 0;
+    const code = await body({ ingest, authority, principal, audit }) ?? 0;
     if (code) errorClass = 'USAGE'; // only `workflow` returns early, on missing arguments
     return code;
   } catch (e) {
@@ -116,7 +116,7 @@ async function main(argv: string[]): Promise<number> {
     if (!v.principal || !v.out) return usage();
     const run = await ingestFixture(v.fixture);
     try {
-      const files = runDemo(v.principal, v.out, run);
+      const files = await runDemo(v.principal, v.out, run);
       process.stdout.write(`wrote ${Object.keys(files).length} files to ${v.out}\n${Object.keys(files).sort().map((n) => `  ${n}\n`).join('')}`);
     } finally { await run.cleanup(); }
     return 0;
@@ -199,8 +199,8 @@ async function main(argv: string[]): Promise<number> {
   if (cmd === 'review') {
     const v = opt(rest, ['ledger', 'authority', 'principal', 'token', 'jwks', 'out', 'tombstones']);
     if (!v.ledger || !v.authority || !v.out || !(v.token ? v.jwks : v.principal)) return usage();
-    return audited(v, 'review', (r) => {
-      const { packet, files } = reviewPacket(r);
+    return audited(v, 'review', async (r) => {
+      const { packet, files } = await reviewPacket(r);
       writeOutput(v.out!, files, provenance(packet));
       process.stdout.write(`wrote ${Object.keys(files).length} files to ${v.out}\n`);
     });
@@ -210,8 +210,8 @@ async function main(argv: string[]): Promise<number> {
     const { runWorkflow, WORKFLOW_ARGS } = await import('./workflows/index.ts');
     const v = opt(r, ['ledger', 'authority', 'principal', 'token', 'jwks', 'out', 'tombstones', ...WORKFLOW_ARGS]);
     if (!v.ledger || !v.authority || !(v.token ? v.jwks : v.principal)) return usage();
-    return audited(v, 'workflow', (r) => {
-      const result = runWorkflow(sub, v, r) as { files?: Record<string, string> } | null;
+    return audited(v, 'workflow', async (r) => {
+      const result = await runWorkflow(sub, v, r) as { files?: Record<string, string> } | null;
       if (!result) return usage();
       if (v.out && result.files) {
         writeOutput(v.out, result.files);
@@ -230,9 +230,9 @@ async function main(argv: string[]): Promise<number> {
   if (cmd === 'query') {
     const v = opt(rest, ['ledger', 'authority', 'principal', 'token', 'jwks', 'concern', 'tombstones']);
     if (!v.ledger || !v.authority || !v.concern || !(v.token ? v.jwks : v.principal)) return usage();
-    return audited(v, 'queryEvidence', ({ ingest, authority, principal, audit }) => {
+    return audited(v, 'queryEvidence', async ({ ingest, authority, principal, audit }) => {
       const stats = { decisions: 0, unknown: 0 };
-      const view = authorizedView(ingest.corpus, principal, new PolicyBroker(authority, audit), ['retrieve'], stats);
+      const view = await authorizedView(ingest.corpus, principal, new PolicyBroker(authority, audit), ['retrieve'], stats);
       process.stdout.write(stableStringify(queryEvidence(view, { concern: v.concern! }, { asOf: ingest.scenario.asOf, authorityUnavailable: authorityUnavailable(stats) })));
     });
   }

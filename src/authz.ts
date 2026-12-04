@@ -5,7 +5,7 @@ import { MD_PARSER } from './extract/adr.ts';
 import type { Claim, Corpus, Decision, Principal, Purpose, Revision } from './model.ts';
 import type { PolicyBroker } from './policy/broker.ts';
 import { principalOf } from './policy/identity.ts';
-import { findById, PublicError } from './util.ts';
+import { findById, mapLimit, PublicError } from './util.ts';
 
 /** `audience`: a governed wiki export's approved groups (feature 010); [] = ungoverned, deny everyone. */
 export interface SourceRef { instance: string; scope: string; nativeId: string; revision: string; isCurrent: boolean; audience?: string[] }
@@ -13,10 +13,42 @@ export interface SourceRef { instance: string; scope: string; nativeId: string; 
 /** Item parent that carries a format-2 export audience; never parents[0], so a page's own parent cannot spoof it. */
 export const AUDIENCE_PARENT = 'audience:';
 
-/** The port a real source implements through delegated reads (GitHub, Confluence). Only the policy broker calls it. */
+/**
+ * The port a real source implements through delegated reads (GitHub, Confluence). Only the policy broker
+ * calls it. `request` identifies one request (the broker passes itself): a decision is shared only within it.
+ */
 export interface SourceAuthority {
-  check(principal: Principal, ref: SourceRef, purpose: Purpose): Decision;
+  check(principal: Principal, ref: SourceRef, purpose: Purpose, request: object): Promise<Decision>;
   readonly epoch: number;
+}
+
+/**
+ * A live authority's decisions, shared only within one request, so no positive grant is reused by a
+ * later request (spec 005). Concurrent checks of one key in a request share one source call; an
+ * answer older than `maxAgeMs` is asked again; failures are 'unknown'; a changed answer bumps the epoch.
+ */
+export class RequestDecisions {
+  readonly #requests = new WeakMap<object, Map<string, { decision: Promise<Decision>; at: number }>>();
+  readonly #last = new Map<string, Decision>(); // only to detect a change; never answers a check
+  readonly #maxAgeMs: number;
+  readonly #now: () => number;
+  epoch = 1;
+  constructor(maxAgeMs: number, now: () => number) { this.#maxAgeMs = maxAgeMs; this.#now = now; }
+
+  get(request: object, key: string, ask: () => Promise<Decision>): Promise<Decision> {
+    let memo = this.#requests.get(request);
+    if (!memo) this.#requests.set(request, memo = new Map());
+    const d = memo.get(key);
+    if (d && this.#now() - d.at <= this.#maxAgeMs) return d.decision;
+    const decision = ask().catch(() => 'unknown' as const).then((x) => {
+      const prev = this.#last.get(key);
+      this.#last.set(key, x);
+      if (prev !== undefined && prev !== x) this.epoch++;
+      return x;
+    });
+    memo.set(key, { decision, at: this.#now() });
+    return decision;
+  }
 }
 
 interface FixturePrincipal { subject: string; groups: string[]; purposes: Purpose[] }
@@ -39,7 +71,7 @@ export class FixtureAuthority implements SourceAuthority {
     return principalOf(this.#cfg.tenant, this.#cfg.issuer, p.subject);
   }
 
-  check(principal: Principal, ref: SourceRef, purpose: Purpose): Decision {
+  async check(principal: Principal, ref: SourceRef, purpose: Purpose): Promise<Decision> {
     const decision = this.#decide(principal, ref, purpose);
     this.calls.push({ subject: principal.subject, ref, purpose, decision });
     return decision;
@@ -80,6 +112,22 @@ export function sourceRef(corpus: Corpus, rev: Revision): SourceRef {
   };
 }
 
+/**
+ * The final check before output: every ref allowed for every purpose. It runs in its own request scope,
+ * so access removed since the view was built is denied here (spec 007 US3 AS2); no check starts after a refusal.
+ */
+export async function allowsAll(broker: PolicyBroker, principal: Principal, refs: SourceRef[], purposes: Purpose[]): Promise<boolean> {
+  const recheck = broker.fresh();
+  let ok = true;
+  await mapLimit(refs, AUTHZ_CONCURRENCY, async (ref) => {
+    for (const p of purposes) if (ok && !await recheck.allows(principal, ref, p)) ok = false;
+  });
+  return ok;
+}
+
+/** Revisions checked at once: live authorities cache per scope or coalesce, so a small bound keeps cache misses from flooding the source. */
+const AUTHZ_CONCURRENCY = 16;
+
 /** Decision counts from one authorizedView call. */
 export interface AuthorityStats { decisions: number; unknown: number }
 /**
@@ -92,17 +140,17 @@ export const authorityUnavailable = (s: AuthorityStats) => s.decisions > 0 && s.
  * The corpus as the principal may see it for every given purpose. Unknown decisions exclude
  * (fail closed). A claim survives only if all its evidence and all its premises survive.
  */
-export function authorizedView(corpus: Corpus, principal: Principal, broker: PolicyBroker, purposes: Purpose[], stats?: AuthorityStats): Corpus {
-  const allowedRev = new Set(
-    corpus.revisions
-      .filter((r) => r.coverage !== 'unavailable' && findById(corpus.items, r.itemId)?.lifecycle === 'active')
-      .filter((r) => purposes.every((p) => {
-        const { result } = broker.decide(principal, sourceRef(corpus, r), p);
-        if (stats) { stats.decisions++; if (result === 'unknown') stats.unknown++; }
-        return result === 'allow';
-      }))
-      .map((r) => r.id),
-  );
+export async function authorizedView(corpus: Corpus, principal: Principal, broker: PolicyBroker, purposes: Purpose[], stats?: AuthorityStats): Promise<Corpus> {
+  const candidates = corpus.revisions.filter((r) => r.coverage !== 'unavailable' && findById(corpus.items, r.itemId)?.lifecycle === 'active');
+  const allowed = await mapLimit(candidates, AUTHZ_CONCURRENCY, async (r) => {
+    for (const p of purposes) {
+      const { result } = await broker.decide(principal, sourceRef(corpus, r), p);
+      if (stats) { stats.decisions++; if (result === 'unknown') stats.unknown++; }
+      if (result !== 'allow') return false;
+    }
+    return true;
+  });
+  const allowedRev = new Set(candidates.filter((_, i) => allowed[i]).map((r) => r.id));
   const spans = corpus.spans.filter((s) => allowedRev.has(s.revisionId));
   const spanIds = new Set(spans.map((s) => s.id));
   const byId = new Map(corpus.claims.map((k) => [k.id, k]));
@@ -155,10 +203,10 @@ export function supersede(c: Corpus) {
  * One item's current revision by native ID. Denied and nonexistent throw the same public error;
  * only the internal audit tells them apart (FR-007, T13).
  */
-export function lookup(corpus: Corpus, principal: Principal, broker: PolicyBroker, instance: string, nativeId: string, purpose: Purpose): Revision {
+export async function lookup(corpus: Corpus, principal: Principal, broker: PolicyBroker, instance: string, nativeId: string, purpose: Purpose): Promise<Revision> {
   const item = corpus.items.find((i) => i.instance === instance && i.nativeId === nativeId && i.lifecycle === 'active');
   const rev = item?.currentRevision ? findById(corpus.revisions, item.currentRevision) : undefined;
-  if (rev && broker.allows(principal, sourceRef(corpus, rev), purpose)) return rev;
+  if (rev && await broker.allows(principal, sourceRef(corpus, rev), purpose)) return rev;
   if (!rev) broker.audit?.record({ operation: 'lookup', principal, item: `${instance}|${nativeId}`, purpose, gate: 'absent' });
   throw new PublicError('NOT_FOUND', 'The requested item is not available to this requester.');
 }

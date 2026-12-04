@@ -53,7 +53,7 @@ for (const kind of LEDGERS) {
       await runJob(w, 'incremental');
       // Hidden synchronously, before any purge: the principal who could see it no longer can.
       const a = authority();
-      const sreView = authorizedView(await ls.app.corpus(t), a.principal('sre'), new PolicyBroker(a), ['retrieve']);
+      const sreView = await authorizedView(await ls.app.corpus(t), a.principal('sre'), new PolicyBroker(a), ['retrieve']);
       assert.ok(!sreView.revisions.some((r) => r.itemId === ITEM99));
       // One tombstone in the ledger and in the external log, with two clocks and the epoch, and no private text.
       const [tomb] = await ls.app.state(t, 'tombstone');

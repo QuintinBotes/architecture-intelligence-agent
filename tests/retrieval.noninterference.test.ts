@@ -17,12 +17,12 @@ import { AUDIENCE, ISSUER, mint } from '../fixtures/checkout/idp/idp.ts';
 const tmp = () => mkdtempSync(join(tmpdir(), 'archintel-test-'));
 const { questions } = loadJson<{ questions: { id: string; query: string }[] }>(fixturePath('checkout', 'questions.json'));
 const ctx = { asOf: '2026-12-03T00:00:00Z' };
-const view = (r: FixtureRun, who: string) => authorizedView(r.ingest.corpus, r.authority.principal(who), new PolicyBroker(r.authority), ['retrieve']);
-const ask = (r: FixtureRun, who: string, req: Omit<EvidenceRequest, 'concern'>) => queryEvidence(view(r, who), { concern: 'test', ...req }, ctx);
+const view = async (r: FixtureRun, who: string) => await authorizedView(r.ingest.corpus, r.authority.principal(who), new PolicyBroker(r.authority), ['retrieve']);
+const ask = async (r: FixtureRun, who: string, req: Omit<EvidenceRequest, 'concern'>) => queryEvidence(await view(r, who), { concern: 'test', ...req }, ctx);
 
 /** Every question, plus a snapshot-scoped one and the impact paths, as the reviewer sees them. */
-function answers(r: FixtureRun) {
-  const v = view(r, 'reviewer');
+async function answers(r: FixtureRun) {
+  const v = await view(r, 'reviewer');
   const target = v.snapshots.find((s) => s.label === 'wiki-a page 81 v7')!.id;
   return {
     questions: questions.map((q) => queryEvidence(v, { concern: q.id, query: q.query }, ctx)),
@@ -44,8 +44,8 @@ describe('tokenize', () => {
 });
 
 describe('queryEvidence results (T005)', () => {
-  test('span handles with locator, kind, scope and coverage; at most 12; envelope fields present', () => {
-    const r = ask(run, 'reviewer', { query: 'settlement checkout', limit: 50 });
+  test('span handles with locator, kind, scope and coverage; at most 12; envelope fields present', async () => {
+    const r = await ask(run, 'reviewer', { query: 'settlement checkout', limit: 50 });
     assert.ok(r.hits.length > 0 && r.hits.length <= 12);
     for (const h of r.hits) {
       assert.match(h.spanHandle, /^span_/);
@@ -60,22 +60,22 @@ describe('queryEvidence results (T005)', () => {
     assert.deepEqual(scores, [...scores].sort((a, b) => b - a), 'ranked by score');
   });
 
-  test('truncation is computed from authorized matches only', () => {
-    const r = ask(run, 'reviewer', { query: 'settlement', limit: 1 });
+  test('truncation is computed from authorized matches only', async () => {
+    const r = await ask(run, 'reviewer', { query: 'settlement', limit: 1 });
     assert.equal(r.hits.length, 1);
     assert.ok(r.matched > 1 && r.truncated && r.partial);
   });
 
-  test('restricted evidence is found only by a principal who may see it', () => {
-    assert.ok(ask(run, 'sre', { query: 'ledger-reconciler finance' }).hits.some((h) => h.locator.startsWith('resolver:wiki-a/99/')));
-    const r = ask(run, 'reviewer', { query: 'ledger-reconciler finance' });
+  test('restricted evidence is found only by a principal who may see it', async () => {
+    assert.ok((await ask(run, 'sre', { query: 'ledger-reconciler finance' })).hits.some((h) => h.locator.startsWith('resolver:wiki-a/99/')));
+    const r = await ask(run, 'reviewer', { query: 'ledger-reconciler finance' });
     assert.deepEqual([r.hits, r.matched, r.truncated], [[], 0, false]);
   });
 
-  test('a denied snapshot and a nonexistent one give the same response', () => {
+  test('a denied snapshot and a nonexistent one give the same response', async () => {
     const hidden = run.ingest.corpus.snapshots.find((s) => s.scope === 'wiki-a/99')!.id;
-    const a = ask(run, 'reviewer', { query: 'settlement', snapshotId: hidden });
-    const b = queryEvidence(view(run, 'reviewer'), { concern: 'test', query: 'settlement', snapshotId: 'snap_0000000000000000' }, { ...ctx, requestId: a.requestId });
+    const a = await ask(run, 'reviewer', { query: 'settlement', snapshotId: hidden });
+    const b = queryEvidence(await view(run, 'reviewer'), { concern: 'test', query: 'settlement', snapshotId: 'snap_0000000000000000' }, { ...ctx, requestId: a.requestId });
     assert.deepEqual(a, b);
     assert.deepEqual(a.hits, []);
   });
@@ -85,7 +85,7 @@ describe('queryEvidence results (T005)', () => {
     try {
       r.authority.offline = true;
       const stats = { decisions: 0, unknown: 0 };
-      const v = authorizedView(r.ingest.corpus, r.authority.principal('sre'), new PolicyBroker(r.authority), ['retrieve'], stats);
+      const v = await authorizedView(r.ingest.corpus, r.authority.principal('sre'), new PolicyBroker(r.authority), ['retrieve'], stats);
       const res = queryEvidence(v, { concern: 'test', query: 'settlement' }, { ...ctx, authorityUnavailable: authorityUnavailable(stats) });
       assert.deepEqual(res.hits, []);
       assert.equal(res.coverage, 'unavailable');
@@ -93,9 +93,9 @@ describe('queryEvidence results (T005)', () => {
     } finally { await r.cleanup(); }
   });
 
-  test('denied items alone never set the outage signal, so it cannot hint at hidden evidence', () => {
+  test('denied items alone never set the outage signal, so it cannot hint at hidden evidence', async () => {
     const stats = { decisions: 0, unknown: 0 };
-    authorizedView(run.ingest.corpus, run.authority.principal('reviewer'), new PolicyBroker(run.authority), ['retrieve'], stats);
+    await authorizedView(run.ingest.corpus, run.authority.principal('reviewer'), new PolicyBroker(run.authority), ['retrieve'], stats);
     assert.ok(stats.decisions > 0);
     assert.equal(stats.unknown, 0);
     assert.equal(authorityUnavailable(stats), false);
@@ -105,7 +105,7 @@ describe('queryEvidence results (T005)', () => {
 describe('noninterference (T13)', () => {
   test('restricted page present or absent: identical IDs, ranking, counts, snippets and paths', async () => {
     const without = await ingestFixture(undefined, { omitPages: ['99'] });
-    try { assert.deepEqual(answers(without), answers(run)); } finally { await without.cleanup(); }
+    try { assert.deepEqual(await answers(without), await answers(run)); } finally { await without.cleanup(); }
   });
 
   test('hidden duplicate of a visible page present or absent: identical results', async () => {
@@ -118,22 +118,22 @@ describe('noninterference (T13)', () => {
     writeFileSync(mf, JSON.stringify(m));
     const withDup = await ingestFixture(dir), without = await ingestFixture(dir, { omitPages: ['98'] });
     try {
-      assert.ok(ask(withDup, 'sre', { query: 'SettlementRequested' }).hits.some((h) => h.locator.startsWith('resolver:wiki-a/98/')), 'duplicate is indexed');
-      assert.deepEqual(answers(withDup), answers(without));
-      assert.deepEqual(answers(withDup), answers(run));
+      assert.ok((await ask(withDup, 'sre', { query: 'SettlementRequested' })).hits.some((h) => h.locator.startsWith('resolver:wiki-a/98/')), 'duplicate is indexed');
+      assert.deepEqual(await answers(withDup), await answers(without));
+      assert.deepEqual(await answers(withDup), await answers(run));
     } finally { await withDup.cleanup(); await without.cleanup(); }
   });
 });
 
 describe('archintel query', () => {
-  test('query step runs with network and child processes denied, matching in-process output', () => {
+  test('query step runs with network and child processes denied, matching in-process output', async () => {
     const dir = tmp();
     const ledger = join(dir, 'ledger');
     execFileSync(process.execPath, [join(import.meta.dirname, '..', 'src', 'cli.ts'), 'ingest-fixture', '--ledger', ledger], { stdio: ['ignore', 'pipe', 'pipe'] });
     const out = execFileSync(process.execPath, ['--permission', `--allow-fs-read=*`, `--allow-fs-write=${dir}`,
       join(import.meta.dirname, '..', 'src', 'cli.ts'), 'query', '--ledger', ledger,
       '--authority', fixturePath('checkout', 'authority.json'), '--principal', 'reviewer', '--concern', 'settlement interaction'], { stdio: ['ignore', 'pipe', 'pipe'] }).toString();
-    const expected = queryEvidence(view(run, 'reviewer'), { concern: 'settlement interaction' }, { asOf: run.ingest.scenario.asOf });
+    const expected = queryEvidence(await view(run, 'reviewer'), { concern: 'settlement interaction' }, { asOf: run.ingest.scenario.asOf });
     assert.equal(out, stableStringify(expected));
     assert.ok(expected.hits.length > 0);
     // #39: the same answer for the reviewer's signed token, still with network and child processes denied.

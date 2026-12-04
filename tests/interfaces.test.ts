@@ -346,13 +346,13 @@ describe('#40 compareSnapshots and resolveCitation run the feature 012 workflows
   };
   const wctx = (r: FixtureRun, who = 'reviewer', authority = new FixtureAuthority(cfg())): WorkflowContext => ({ ingest: r.ingest, authority, principal: r.authority.principal(who) });
   const req = (r: FixtureRun, over: Partial<CompareRequest> = {}) => ({ baselineId: snaps(r).baselineId, targetId: snaps(r).targetId, scope: 'component:checkout', ...over });
-  const workflowError = (f: () => unknown) => { try { f(); } catch (e: any) { return { code: e.code, message: e.message }; } assert.fail('no error'); };
+  const workflowError = async (f: () => unknown) => { try { await f(); } catch (e: any) { return { code: e.code, message: e.message }; } assert.fail('no error'); };
 
   test('every client answers exactly as the workflow does; mappingVersion defaults to the ingest\'s', async () => {
     const clients = await allClients(svcOf(run), REVIEWER);
     try {
-      const want = json(compareSnapshots(wctx(run), { ...req(run), mappingVersion: run.ingest.versions.mappings }));
-      const cite = json(resolveCitation(wctx(run), { opaqueHandle: want.cited[0], purpose: 'cite' }));
+      const want = json(await compareSnapshots(wctx(run), { ...req(run), mappingVersion: run.ingest.versions.mappings }));
+      const cite = json(await resolveCitation(wctx(run), { opaqueHandle: want.cited[0], purpose: 'cite' }));
       for (const c of clients) {
         assert.deepEqual((await c.call('compareSnapshots', req(run))).body, want, c.name);
         assert.deepEqual((await c.call('compareSnapshots', { ...req(run), mappingVersion: run.ingest.versions.mappings })).body, want, c.name);
@@ -372,7 +372,7 @@ describe('#40 compareSnapshots and resolveCitation run the feature 012 workflows
     const clients = await allClients(svcOf(run), REVIEWER);
     try {
       for (const over of cases) {
-        const want = workflowError(() => compareSnapshots(wctx(run), { mappingVersion: run.ingest.versions.mappings, ...req(run, over) }));
+        const want = await workflowError(() => compareSnapshots(wctx(run), { mappingVersion: run.ingest.versions.mappings, ...req(run, over) }));
         assert.notEqual(want.code, 'INTERNAL');
         for (const c of clients) {
           const a = await c.call('compareSnapshots', req(run, over));

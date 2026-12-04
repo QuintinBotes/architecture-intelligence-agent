@@ -1,7 +1,7 @@
 // Review workflows (feature 012): typed, template-only operations. Each runs authorize → build →
 // recheck on the authorized view, as reviewPacket does, so hidden material never shapes an answer.
 import { claimsIn } from '../analysis.ts';
-import { authorizedView, sourceRef, type SourceAuthority } from '../authz.ts';
+import { allowsAll, authorizedView, sourceRef, type SourceAuthority } from '../authz.ts';
 import type { Ingest } from '../ingest.ts';
 import type { Claim, ClaimKind, ClaimState, Corpus, Coverage, Principal, Purpose, Revision, Selector, Snapshot } from '../model.ts';
 import type { AuditLog } from '../policy/audit.ts';
@@ -21,14 +21,14 @@ export const READ: Purpose[] = ['retrieve', 'cite'];
 export const DRAFT: Purpose[] = ['retrieve', 'cite', 'export'];
 
 /** Build from the authorized view, then recheck every view revision; recompute on change, else fail closed. */
-export function authorized<T>(ctx: WorkflowContext, purposes: Purpose[], build: (view: Corpus) => T): T {
-  const broker = new PolicyBroker(ctx.authority, ctx.audit);
+export async function authorized<T>(ctx: WorkflowContext, purposes: Purpose[], build: (view: Corpus) => T): Promise<T> {
   const { corpus } = ctx.ingest;
   for (let attempt = 0; attempt < 3; attempt++) {
-    const view = authorizedView(corpus, ctx.principal, broker, purposes);
+    const broker = new PolicyBroker(ctx.authority, ctx.audit); // per attempt: a recompute asks the source again
+    const view = await authorizedView(corpus, ctx.principal, broker, purposes);
     const out = build(view);
     ctx.hooks?.beforeFinalCheck?.();
-    if (view.revisions.every((r) => purposes.every((p) => broker.allows(ctx.principal, sourceRef(corpus, r), p)))) return out;
+    if (await allowsAll(broker, ctx.principal, view.revisions.map((r) => sourceRef(corpus, r)), purposes)) return out;
   }
   throw new PublicError('UNAVAILABLE', 'Authorization changed repeatedly during the request; nothing was produced.');
 }
@@ -118,7 +118,7 @@ const RUNTIME_EVIDENCE = 'An approved runtime observation (inventory or trace) f
 
 export interface Answer extends Envelope, Sections { question: string; abstained: string | null; wouldAnswer: string[] }
 
-export function ask(ctx: WorkflowContext, req: { question: string }): Answer {
+export function ask(ctx: WorkflowContext, req: { question: string }): Promise<Answer> {
   return authorized(ctx, READ, (view) => {
     const terms = [...new Set(tokenize(req.question).filter((t) => !STOP.has(t)))];
     const res = terms.length ? queryEvidence(view, { concern: req.question, query: terms.join(' ') }, { asOf: ctx.ingest.scenario.asOf }) : null;
@@ -144,7 +144,7 @@ export interface History extends Envelope, Sections {
   at: string; revisions: { instance: string; item: string; revision: string; authoredAt: string }[]; limitations: string[];
 }
 
-export function historyAsOf(ctx: WorkflowContext, req: { asOf: string }): History {
+export function historyAsOf(ctx: WorkflowContext, req: { asOf: string }): Promise<History> {
   const at = Date.parse(req.asOf);
   if (Number.isNaN(at)) throw new PublicError('BAD_REQUEST', 'asOf must be an ISO date or time.');
   return authorized(ctx, READ, (view) => {
@@ -181,7 +181,7 @@ export interface Impact extends Envelope {
   ownerUnknown: string[]; limitations: string[]; cited: string[];
 }
 
-export function impactOf(ctx: WorkflowContext, req: { entityId: string; maxHops?: number }): Impact {
+export function impactOf(ctx: WorkflowContext, req: { entityId: string; maxHops?: number }): Promise<Impact> {
   return authorized(ctx, READ, (view) => {
     const res = impactPaths(view, { entityId: req.entityId, direction: 'in', maxHops: req.maxHops }, { asOf: ctx.ingest.scenario.asOf });
     const spans = spanIndex(view);
@@ -211,7 +211,7 @@ export interface Citation {
 }
 
 /** Rechecks requester, source, revision and purpose now; denied and nonexistent give the same error. */
-export function resolveCitation(ctx: WorkflowContext, req: { opaqueHandle: string; purpose: Purpose }): Citation {
+export async function resolveCitation(ctx: WorkflowContext, req: { opaqueHandle: string; purpose: Purpose }): Promise<Citation> {
   const broker = new PolicyBroker(ctx.authority, ctx.audit);
   const c = ctx.ingest.corpus;
   const span = findById(c.spans, req.opaqueHandle);
@@ -219,7 +219,7 @@ export function resolveCitation(ctx: WorkflowContext, req: { opaqueHandle: strin
   const item = rev && findById(c.items, rev.itemId);
   if (span && rev && item && item.lifecycle === 'active' && rev.coverage !== 'unavailable') {
     const ref = sourceRef(c, rev);
-    if ([...new Set<Purpose>(['retrieve', req.purpose])].every((p) => broker.allows(ctx.principal, ref, p))) {
+    if (await allowsAll(broker, ctx.principal, [ref], [...new Set<Purpose>(['retrieve', req.purpose])])) {
       return {
         spanHandle: span.id, instance: ref.instance, item: ref.nativeId, revision: ref.revision, isCurrent: ref.isCurrent,
         bodyDigest: rev.bodyDigest, selector: span.selector, quoteDigest: span.quoteDigest, locator: span.sourceLocator, parser: rev.parserVersion,

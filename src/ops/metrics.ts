@@ -17,25 +17,32 @@ const hists = new Map<Operation, { buckets: number[]; sum: number; count: number
 
 const inc = (key: string) => counters.set(key, (counters.get(key) ?? 0) + 1);
 
-/** Run one request, counting its gate result, error class and latency. Rethrows any error. */
+/** Run one request, counting its gate result, error class and latency. Rethrows any error. An async request is counted when it settles. */
 export function timed<T>(operation: Operation, fn: () => T): T {
   const started = performance.now();
-  let errorClass: string | null = null;
+  let out: T;
   try {
-    return fn();
+    out = fn();
   } catch (e) {
-    errorClass = e instanceof PublicError ? (ERROR_CLASS.test(e.code) ? e.code : 'OTHER') : 'INTERNAL';
+    count(operation, started, classOf(e));
     throw e;
-  } finally {
-    const s = (performance.now() - started) / 1000;
-    inc(`archintel_requests_total{operation="${operation}",gate="${errorClass ? 'fail' : 'pass'}"}`);
-    if (errorClass) inc(`archintel_errors_total{operation="${operation}",error_class="${errorClass}"}`);
-    const h = hists.get(operation) ?? { buckets: BUCKETS.map(() => 0), sum: 0, count: 0 };
-    BUCKETS.forEach((le, i) => { if (s <= le) h.buckets[i]++; });
-    h.sum += s;
-    h.count++;
-    hists.set(operation, h);
   }
+  if (out instanceof Promise) return out.then((v) => { count(operation, started, null); return v; }, (e) => { count(operation, started, classOf(e)); throw e; }) as T;
+  count(operation, started, null);
+  return out;
+}
+
+const classOf = (e: unknown) => (e instanceof PublicError ? (ERROR_CLASS.test(e.code) ? e.code : 'OTHER') : 'INTERNAL');
+
+function count(operation: Operation, started: number, errorClass: string | null) {
+  const s = (performance.now() - started) / 1000;
+  inc(`archintel_requests_total{operation="${operation}",gate="${errorClass ? 'fail' : 'pass'}"}`);
+  if (errorClass) inc(`archintel_errors_total{operation="${operation}",error_class="${errorClass}"}`);
+  const h = hists.get(operation) ?? { buckets: BUCKETS.map(() => 0), sum: 0, count: 0 };
+  BUCKETS.forEach((le, i) => { if (s <= le) h.buckets[i]++; });
+  h.sum += s;
+  h.count++;
+  hists.set(operation, h);
 }
 
 export const countFallback = (reason: FallbackReason) => inc(`archintel_fallback_total{reason="${reason}"}`);
