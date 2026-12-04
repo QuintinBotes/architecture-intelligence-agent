@@ -58,8 +58,11 @@ test('CF-01 backfill imports every allowlisted page by following returned cursor
   assert.equal(rev.bodyDigest, sha256(text));
   assert.equal(rev.title, 'ADR-7 Settlement requests');
   const lines = text.toString().split('\n');
-  const spans = c.spans.filter((s) => s.revisionId === rev.id);
+  const cited = new Set(c.claims.flatMap((k) => k.evidence));
+  const spans = c.spans.filter((s) => s.revisionId === rev.id && cited.has(s.id));
   assert.equal(spans.length, 1, 'both statements sit on one line: one span');
+  // #84: every heading section is a span too, with no claims.
+  assert.ok(c.spans.some((s) => s.revisionId === rev.id && s.selector.heading === 'Decision' && s.text && !cited.has(s.id)));
   for (const s of spans) {
     assert.equal(s.selector.heading, 'Decision');
     assert.equal(s.selector.occurrence, 1);

@@ -13,6 +13,8 @@ export interface Table {
   bool?: string[];
   /** Fields that may change after insert; all others are immutable (enforced by trigger). */
   mutable: string[];
+  /** Fields left out of the model record when null (columns added by a later schema version). */
+  optional?: string[];
   /** Written only by the purge role (feature 004); the application role may only read it. */
   purgeOnly?: boolean;
 }
@@ -24,7 +26,7 @@ export const TABLES: Table[] = [
   { name: 'revision', corpusKey: 'revisions', key: ['id'], unique: ['itemId', 'nativeRevision', 'parserVersion'],
     fields: ['id', 'itemId', 'nativeRevision', 'capturedAt', 'authoredAt', 'mediaType', 'bodyDigest', 'parserVersion', 'classification', 'sourceLocator', 'coverage', 'title', 'purgedAt'],
     json: [], mutable: ['purgedAt', 'title'] },
-  { name: 'span', corpusKey: 'spans', key: ['id'], fields: ['id', 'revisionId', 'selector', 'quoteDigest', 'sourceLocator'], json: ['selector'], mutable: [] },
+  { name: 'span', corpusKey: 'spans', key: ['id'], fields: ['id', 'revisionId', 'selector', 'quoteDigest', 'sourceLocator', 'text'], json: ['selector'], mutable: [], optional: ['text'] },
   { name: 'claim', corpusKey: 'claims', key: ['id'],
     fields: ['id', 'kind', 'subject', 'predicate', 'object', 'state', 'env', 'validFrom', 'validTo', 'evidence', 'premises', 'limitations', 'attrs', 'createdBy'],
     json: ['evidence', 'premises', 'limitations', 'attrs'], mutable: [] },
@@ -69,11 +71,11 @@ export function fromRow(t: Table, row: Record<string, unknown>): Record<string, 
   for (const f of t.fields) {
     const v = row[col(f)];
     if (t.bool?.includes(f)) { if (Number(v)) out[f] = true; continue; }
-    if (f === 'purgedAt') continue; // internal marker, not part of the model record
+    if (f === 'purgedAt' || (v == null && t.optional?.includes(f))) continue; // internal marker, or an absent optional field
     out[f] = v === null || v === undefined ? null : t.json.includes(f) ? JSON.parse(String(v)) : v;
   }
   return out;
 }
 
 /** Additive migrations. Version N's DDL is generated for the dialect by each implementation. */
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2; // 2: span.text (#84)

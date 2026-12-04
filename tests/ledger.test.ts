@@ -244,6 +244,23 @@ describe('local ledger migrations', () => {
     await assert.rejects(b.corpus('t1'), (e: unknown) => e instanceof PublicError && e.code === 'LEDGER_VERSION');
     await b.close();
   });
+
+  test('a version 1 ledger gains span.text on open and keeps its rows (#84)', async () => {
+    const dir = localDir();
+    const a = new LocalLedger(dir);
+    const db = a.db('t1');
+    // Rebuild the span table as version 1 wrote it: no text column.
+    db.exec(`DROP TRIGGER span_immutable; DROP TRIGGER span_nodelete; DROP TABLE span;
+      CREATE TABLE span (tenant TEXT NOT NULL, id TEXT, revision_id TEXT, selector TEXT, quote_digest TEXT, source_locator TEXT, PRIMARY KEY (tenant, id));
+      INSERT INTO span VALUES ('t1', 'span_old', 'rev_x', '{}', 'sha256:x', 'resolver:x');
+      UPDATE meta SET value = '1' WHERE key = 'schema_version';`);
+    await a.close();
+    const b = new LocalLedger(dir);
+    try {
+      assert.deepEqual(await b.state('t1', 'span'), [{ id: 'span_old', revisionId: 'rev_x', selector: {}, quoteDigest: 'sha256:x', sourceLocator: 'resolver:x' }]);
+      assert.throws(() => b.db('t1').exec(`UPDATE span SET text = 'x'`), /immutable/);
+    } finally { await b.close(); }
+  });
 });
 
 // ---------- PgLedger ----------

@@ -51,6 +51,7 @@ export interface Span {
   selector: Selector;
   quoteDigest: string;
   sourceLocator: string;
+  text?: string; // searchable text of a wiki section span, HTML comments blanked (#84); purged with the span
 }
 
 export interface Claim {

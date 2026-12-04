@@ -12,11 +12,13 @@ loaded from the ledger, projected through the broker (`authorizedView`, unknown 
 in-memory index is built from that authorized view per request; BM25 (k1 1.2, b 0.75) uses N,
 document frequencies and average length from the authorized documents alone.
 
-**Searchable text.** The ledger stores digests, not bodies, so a span is searchable by what the
-authorized view holds about it: revision title, selector heading, item path (`nativeId`), and
-every visible claim it supports rendered as `subject-name predicate object-name`. Those
-statements are the snippet. Tokens: camelCase split, lowercase, split on non-alphanumerics; no
-stemming or stopwords (this is the baseline feature 013 compares against).
+**Searchable text.** A span is searchable by what the authorized view holds about it: revision
+title, selector heading, item path (`nativeId`), and every visible claim it supports rendered as
+`subject-name predicate object-name`. Those statements are the snippet. Wiki section spans (#84)
+also hold their section text with HTML comments blanked (`span.text`, schema version 2); it is
+searchable, and its first 200 characters are the snippet when the span supports no claim.
+Tokens: camelCase split, lowercase, split on non-alphanumerics; no stemming or stopwords (this is
+the baseline feature 013 compares against).
 
 ## Technical Context
 
