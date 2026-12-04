@@ -11,6 +11,7 @@ Requires Node 22.18+, git, pnpm 10.
 ```sh
 npm ci
 ./scripts/install-proofmesh.sh            # pinned code-fact extractor, built from source
+                                          # PROOFMESH_ADAPTERS=csharp also builds the C# adapter (.NET 10 SDK)
 export ARCHINTEL_PROOFMESH=$PWD/.tools/proofmesh/packages/proofmesh/bin/proofmesh.mjs
 npm run demo                              # writes build/review/
 npm test                                  # M1 acceptance + Proofmesh contract tests
