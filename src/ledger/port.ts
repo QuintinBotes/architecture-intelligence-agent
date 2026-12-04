@@ -1,7 +1,7 @@
 // Ledger port (feature 002): durable, tenant-isolated, immutable evidence. Two implementations
 // run the same logical schema: LocalLedger (node:sqlite, one file per tenant) and PgLedger
 // (PostgreSQL with row-level security). Callers pass the tenant from a verified principal only.
-import type { Ingest } from '../ingest.ts';
+import type { Ingest, Limitation } from '../ingest.ts';
 import type { Claim, Corpus, SourceItem } from '../model.ts';
 import { SYSTEM_PARTITION, type AuditEvent } from '../policy/audit.ts';
 import { readTombstones } from '../purge/tombstone.ts';
@@ -17,8 +17,16 @@ export interface RunRecord {
   id: string;
   scenario: Ingest['scenario'];
   versions: Record<string, string>;
-  limitations: string[];
+  limitations: Limitation[];
   baselineCommit: string;
+}
+
+export const LEGACY_LIMITATIONS = 'Limitations recorded before they were scoped to items are withheld; re-run ingest.';
+/** A stored run as written. Plain-string limitations predate scoping (#76): withheld behind one count-free line. */
+export function storedRun(r: Record<string, unknown>): RunRecord {
+  const run = r as unknown as RunRecord;
+  const lim = run.limitations as unknown[];
+  return lim.some((l) => typeof l === 'string') ? { ...run, limitations: [{ text: LEGACY_LIMITATIONS }] } : run;
 }
 
 /** Item head move. A revision moves the head (and the item's current scope, `parents`) only forward in source order (authoredAt); without one, only lifecycle changes. */

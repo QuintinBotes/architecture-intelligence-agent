@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import pg from 'pg';
 import { ingestFixture, type FixtureRun } from '../src/demo.ts';
-import { loadIngest, runRecord, type Ledger } from '../src/ledger/port.ts';
+import { LEGACY_LIMITATIONS, loadIngest, runRecord, type Ledger } from '../src/ledger/port.ts';
 import { migratePg, PgLedger } from '../src/ledger/pg.ts';
 import { TABLES } from '../src/ledger/schema.ts';
 import { LocalLedger } from '../src/ledger/sqlite.ts';
@@ -47,6 +47,24 @@ function contract(name: string, open: () => Promise<Ledger>, rawUpdate: (tenant:
       const ing = await loadIngest(L, t);
       assert.deepEqual(ing.scenario, run.produced.scenario);
       assert.equal(ing.baselineCommit, run.produced.baselineCommit);
+    });
+
+    test('run limitations keep their scope through the ledger; plain-string ones from before scoping are withheld (#76)', async () => {
+      const page99 = run.produced.corpus.items.find((i) => i.nativeId === '99')!.id;
+      const scoped = { ...run.produced, limitations: [{ text: 'resolver:wiki-a/99/1: hidden detail', about: page99 }, { text: 'Run-wide note' }] };
+      const t = `lim-${uniq()}`;
+      await L.write(t, scoped.corpus, runRecord(scoped));
+      const back = await loadIngest(L, t);
+      assert.deepEqual(back.limitations, scoped.limitations);
+      const lims = (who: string) => JSON.parse(reviewPacket({ ingest: back, authority: run.authority, principal: run.authority.principal(who) }).files['limitations.json']).limitations;
+      assert.ok(!lims('reviewer').some((l: string) => /hidden detail/.test(l)) && lims('reviewer').includes('Run-wide note'));
+      assert.ok(lims('sre').some((l: string) => /hidden detail/.test(l)));
+
+      const legacy = `legacy-${uniq()}`;
+      await L.write(legacy, run.produced.corpus, { ...runRecord(run.produced), limitations: ['shop/a.bin@abc is not UTF-8 text and was not read', 'x'] as never });
+      const old = await loadIngest(L, legacy);
+      assert.deepEqual(old.limitations, [{ text: LEGACY_LIMITATIONS }]);
+      assert.deepEqual(reviewPacket({ ingest: old, authority: run.authority, principal: run.authority.principal('sre') }).packet.limitations.filter((l) => /a\.bin|^x$|withheld/.test(l)), [LEGACY_LIMITATIONS]);
     });
 
     test('writing the same batch twice changes zero rows (T01, FR-003)', async () => {

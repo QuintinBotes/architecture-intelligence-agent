@@ -8,7 +8,7 @@ import pg from 'pg';
 import type { Corpus } from '../model.ts';
 import type { AuditEvent } from '../policy/audit.ts';
 import { PublicError, sha256 } from '../util.ts';
-import { checkTenant, derivations, HEAD_SQL, headParams, REDACT_SQL, removeSql, upsertSql, validateCorpus, type Ledger, type Lineage, type PageCommit, type Removal, type RunRecord, type WriteStats } from './port.ts';
+import { checkTenant, derivations, HEAD_SQL, headParams, REDACT_SQL, removeSql, storedRun, upsertSql, validateCorpus, type Ledger, type Lineage, type PageCommit, type Removal, type RunRecord, type WriteStats } from './port.ts';
 import { col, fromRow, SCHEMA_VERSION, TABLES, table, toRow, type Table } from './schema.ts';
 import { LINEAGE_SQL, lineageOf, type LineageRow } from './sqlite.ts';
 
@@ -130,7 +130,7 @@ export class PgLedger implements Ledger {
   async run(tenant: string, runId?: string): Promise<RunRecord | null> {
     return this.tx(tenant, async (q) => {
       const r = runId ? await q.query('SELECT * FROM run WHERE id = $1', [runId]) : await q.query('SELECT * FROM run ORDER BY seq DESC LIMIT 1');
-      return r.rows[0] ? (fromRow(table('run'), r.rows[0]) as unknown as RunRecord) : null;
+      return r.rows[0] ? storedRun(fromRow(table('run'), r.rows[0])) : null;
     });
   }
 

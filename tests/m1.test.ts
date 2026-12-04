@@ -82,7 +82,7 @@ describe('packet content', () => {
       ...Array.from({ length: 4 }, (_, i) => `Extractor evidence for src/x${i}.py did not match the pinned blob and was dropped`),
       `big/blob.json@${sha} exceeds the size cap and was not read`,
     ];
-    const ingest = { ...run.ingest, limitations: ['Wiki export wiki-x.test is partial; absence of a page is not evidence of deletion', ...perFile] };
+    const ingest = { ...run.ingest, limitations: ['Wiki export wiki-x.test is partial; absence of a page is not evidence of deletion', ...perFile].map((text) => ({ text })) };
     const f = reviewPacket({ ingest, authority: run.authority, principal: run.authority.principal('reviewer') }).files;
     const section = f['proposal.md'].split('## Limitations and coverage')[1].split('## Next observation')[0];
     const lines = section.split('\n').filter((l) => l.startsWith('- '));

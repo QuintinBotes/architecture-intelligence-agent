@@ -164,7 +164,7 @@ async function main(argv: string[]): Promise<number> {
           const corpus = { items: [], revisions: [], spans: [], claims: [], entities: [], snapshots: [] };
           await ledger.write(o.tenant, corpus, runRecord({
             corpus, scenario, baselineCommit, versions: baseVersions(o.mappings),
-            limitations: ['Synced by the ingestion worker: no Proofmesh code facts were extracted'],
+            limitations: [{ text: 'Synced by the ingestion worker: no Proofmesh code facts were extracted' }],
           }));
         }
       }

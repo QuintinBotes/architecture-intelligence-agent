@@ -71,7 +71,7 @@ export async function liveRunContext(o: WorkerOptions, config: ConnectorConfig, 
   }
   await ledger.write(tenant, corpus, runRecord(prev ? { ...prev, corpus, scenario, versions } : {
     corpus, scenario, baselineCommit: baseline.ref, versions: { ...baseVersions(o.mappings), ...versions },
-    limitations: ['Synced by the ingestion worker: no Proofmesh code facts were extracted'],
+    limitations: [{ text: 'Synced by the ingestion worker: no Proofmesh code facts were extracted' }],
   }));
 }
 

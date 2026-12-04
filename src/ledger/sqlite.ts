@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import type { Corpus } from '../model.ts';
 import type { AuditEvent } from '../policy/audit.ts';
 import { PublicError } from '../util.ts';
-import { checkTenant, derivations, HEAD_SQL, headParams, REDACT_SQL, removeSql, upsertSql, validateCorpus, type Ledger, type Lineage, type PageCommit, type Removal, type RunRecord, type WriteStats } from './port.ts';
+import { checkTenant, derivations, HEAD_SQL, headParams, REDACT_SQL, removeSql, storedRun, upsertSql, validateCorpus, type Ledger, type Lineage, type PageCommit, type Removal, type RunRecord, type WriteStats } from './port.ts';
 import { col, fromRow, SCHEMA_VERSION, TABLES, table, toRow, type Table } from './schema.ts';
 
 /** `$n` placeholders (PostgreSQL) as SQLite's numbered `?n`. */
@@ -109,7 +109,7 @@ export class LocalLedger implements Ledger {
     const row = (runId
       ? db.prepare('SELECT * FROM run WHERE tenant = ? AND id = ?').get(tenant, runId)
       : db.prepare('SELECT * FROM run WHERE tenant = ? ORDER BY rowid DESC LIMIT 1').get(tenant)) as Record<string, unknown> | undefined;
-    return row ? (fromRow(table('run'), row) as unknown as RunRecord) : null;
+    return row ? storedRun(fromRow(table('run'), row)) : null;
   }
 
   async lineage(tenant: string, outputId: string): Promise<Lineage> {

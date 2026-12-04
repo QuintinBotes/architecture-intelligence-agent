@@ -36,10 +36,12 @@ export interface IngestInput {
   proofmeshDataDir: string;
   capturedAt: string; // pinned clock for reproducible runs
 }
+/** A run limitation; `about` is the id of the item, revision or snapshot it names, so only requesters who can see that record get it (#76). */
+export interface Limitation { text: string; about?: string }
 export interface IngestResult {
   corpus: Corpus;
   versions: Record<string, string>;
-  limitations: string[];
+  limitations: Limitation[];
 }
 /** An ingest bound to the scenario a packet answers. */
 export interface Ingest extends IngestResult { scenario: Scenario; baselineCommit: string }
@@ -104,7 +106,9 @@ export function ingest(input: IngestInput): IngestResult {
   const m: Mappings = { ...input.mappings, components: [...input.mappings.components], apis: [...input.mappings.apis] };
   const b = builder(m);
   const { c, ent, addClaim } = b;
-  const limitations: string[] = [];
+  const limitations: Limitation[] = [];
+  const limit = (text: string, about?: string) => limitations.push(about ? { text, about } : { text });
+  let snapId = ''; // the snapshot of the commit being read: scopes limitations about files it did not read
   const versions = baseVersions(input.mappings);
   const componentOfPath = (p: string) => m.components.find((x) => x.paths.some((pre) => p.startsWith(pre)));
 
@@ -115,6 +119,7 @@ export function ingest(input: IngestInput): IngestResult {
       const native = src.as ?? commit;
       const info = commitInfo(src.path, commit);
       const revByPath = new Map<string, { rev: Revision; text: string; bytes: Buffer }>();
+      snapId = hid('snap', src.instance, src.repo, native);
       for (const entry of listTree(src.path, commit)) {
         const bytes = readBlob(src.path, entry.blob, entry.size);
         const nativeId = `${src.repo}:${entry.path}`;
@@ -123,16 +128,16 @@ export function ingest(input: IngestInput): IngestResult {
           item = fileItem(src.instance, src.repo, entry.path);
           c.items.push(item);
         }
-        if (!bytes) { limitations.push(`${entry.path}@${native.slice(0, 12)} exceeds the size cap and was not read`); continue; }
+        if (!bytes) { limit(`${entry.path}@${native.slice(0, 12)} exceeds the size cap and was not read`, snapId); continue; }
         let text: string;
-        try { text = canonicalText(bytes); } catch { limitations.push(`${entry.path}@${native.slice(0, 12)} is not UTF-8 text and was not read`); continue; }
+        try { text = canonicalText(bytes); } catch { limit(`${entry.path}@${native.slice(0, 12)} is not UTF-8 text and was not read`, snapId); continue; }
         const rev = fileRevision(item, native, info.authoredAt, bytes, input.capturedAt);
         c.revisions.push(rev);
         item.currentRevision = rev.id; // last pinned commit wins
         revByPath.set(entry.path, { rev, text, bytes });
       }
       c.snapshots.push({
-        id: hid('snap', src.instance, src.repo, native), scope: `${src.instance}/${src.repo}`, state: 'current',
+        id: snapId, scope: `${src.instance}/${src.repo}`, state: 'current',
         effectiveAt: info.authoredAt, revisionIds: [...revByPath.values()].map((r) => r.rev.id).sort(), label: `${src.repo}@${native.slice(0, 12)}`,
       });
 
@@ -140,8 +145,8 @@ export function ingest(input: IngestInput): IngestResult {
       versions.proofmesh = `store ${pm.storeFormat}, export ${pm.exportSchema}, adapters ${pm.adapters.map((a) => `${a.id}@${a.version}`).sort().join(' ')}`;
       importProofmesh(pm, revByPath);
       for (const cv of pm.coverage) {
-        limitations.push(`${cv.path}@${native.slice(0, 12)}: partial coverage (${cv.reason}: ${cv.detail})`);
         const r = revByPath.get(cv.path);
+        limit(`${cv.path}@${native.slice(0, 12)}: partial coverage (${cv.reason}: ${cv.detail})`, r?.rev.id ?? snapId);
         if (r) r.rev.coverage = 'partial';
       }
     }
@@ -152,7 +157,7 @@ export function ingest(input: IngestInput): IngestResult {
     // The extractor's blob hash must equal our own digest of the bytes we read.
     if (!r || `sha256:${ev.objectHash}` !== r.rev.bodyDigest) {
       if (r) r.rev.coverage = 'partial'; // its code facts are incomplete (#68)
-      limitations.push(`Extractor evidence for ${ev.path} did not match the pinned blob and was dropped`);
+      limit(`Extractor evidence for ${ev.path} did not match the pinned blob and was dropped`, r?.rev.id ?? snapId);
       return null;
     }
     const quote = r.bytes.subarray(ev.startByte, ev.endByte);
@@ -177,7 +182,7 @@ export function ingest(input: IngestInput): IngestResult {
     const CATALOG_REF = /^(component|api|system|resource|group):([^/]+)\/(.+)$/;
     const declaredBy = new Map<string, string[]>();
     for (const s of pm.symbols) if (CATALOG_REF.test(s.qualifiedName)) declaredBy.set(s.qualifiedName, [...(declaredBy.get(s.qualifiedName) ?? []), s.path]);
-    for (const [ref, paths] of declaredBy) if (paths.length > 1) limitations.push(`Catalog entity ${ref} is declared by ${paths.length} entries (${paths.sort().join(', ')}); review required, not merged`);
+    for (const [ref, paths] of declaredBy) if (paths.length > 1) limit(`Catalog entity ${ref} is declared by ${paths.length} entries (${paths.sort().join(', ')}); review required, not merged`, snapId);
     // A ref `kind:namespace/name` becomes the id the reviewed mapping and ADRs use; a group is a team.
     const catalogId = (ref: string) => {
       const [, kind, ns, name] = CATALOG_REF.exec(ref)!;
@@ -303,21 +308,20 @@ export function ingest(input: IngestInput): IngestResult {
   // ---- Wiki exports: page versions and declared statements ----
   for (const dir of input.wikiExports) {
     const w = readWikiExport(dir);
-    if (!w.complete) limitations.push(`Wiki export ${w.instance} is partial; absence of a page is not evidence of deletion`);
-    const oversize = w.versions.filter((v) => !v.bytes).length;
-    if (oversize) limitations.push(`Wiki export ${w.instance}: ${oversize} page version(s) exceed 1 MiB and were not read`);
-    if (w.versions.some((v) => v.audience?.length === 0)) limitations.push(`Wiki export ${w.instance} has pages without a governed audience; they are unavailable to shared search`);
+    if (!w.complete) limit(`Wiki export ${w.instance} is partial; absence of a page is not evidence of deletion`);
+    if (w.versions.some((v) => v.audience?.length === 0)) limit(`Wiki export ${w.instance} has pages without a governed audience; they are unavailable to shared search`);
     for (const v of w.versions) limitations.push(...addWikiVersion(b, w.instance, v, input.capturedAt));
   }
   deriveTargetRules(b);
 
   c.entities = [...b.entities.values()];
   for (const arr of [c.items, c.revisions, c.spans, c.claims, c.entities, c.snapshots] as { id: string }[][]) arr.sort((a, b) => (a.id < b.id ? -1 : 1));
-  return { corpus: c, versions, limitations: [...new Set(limitations)].sort() };
+  const unique = [...new Map(limitations.map((l) => [`${l.text}\0${l.about ?? ''}`, l])).entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return { corpus: c, versions, limitations: unique.map(([, l]) => l) };
 }
 
 /** One wiki page version: item, revision, heading-anchored spans, declared statements and snapshot; returns its limitations. */
-export function addWikiVersion(b: Builder, instance: string, v: WikiVersion, capturedAt: string): string[] {
+export function addWikiVersion(b: Builder, instance: string, v: WikiVersion, capturedAt: string): Limitation[] {
   const { c, ent, addClaim, resolveName } = b;
   const nativeId = v.pageId;
   let item = c.items.find((i) => i.instance === instance && i.nativeId === nativeId);
@@ -328,7 +332,7 @@ export function addWikiVersion(b: Builder, instance: string, v: WikiVersion, cap
     c.items.push(item);
   }
   // Oversize: no revision; an oversize current version leaves the page without a current revision.
-  if (!v.bytes) return [];
+  if (!v.bytes) return [{ text: `resolver:${instance}/${nativeId}/${v.version} exceeds 1 MiB and was not read`, about: item.id }];
   const text = canonicalText(v.bytes);
   const md = extractMarkdown(text, b.idsOf);
   const rev: Revision = {
@@ -361,7 +365,8 @@ export function addWikiVersion(b: Builder, instance: string, v: WikiVersion, cap
       createdBy: MD_PARSER,
     });
   }
-  const skipped = Object.entries(md.uninterpreted).map(([h, n]) => `${rev.sourceLocator}: ${n} ${n === 1 ? 'sentence' : 'sentences'} in "${h}" ${n === 1 ? 'was' : 'were'} not interpreted (${MD_PARSER})`);
+  const skipped = Object.entries(md.uninterpreted).map(([h, n]) =>
+    ({ text: `${rev.sourceLocator}: ${n} ${n === 1 ? 'sentence' : 'sentences'} in "${h}" ${n === 1 ? 'was' : 'were'} not interpreted (${MD_PARSER})`, about: rev.id }));
   if (skipped.length) rev.coverage = 'partial';
   // md2 decision records: frontmatter status and supersession links are declared claims on the record.
   const fm = md.frontmatter;

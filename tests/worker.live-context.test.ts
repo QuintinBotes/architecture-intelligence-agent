@@ -68,7 +68,7 @@ test('review serves a ledger filled only from configured GitHub and Confluence s
   assert.deepEqual(run.scenario, JSON.parse(readFileSync(scenario, 'utf8')));
   // Proofmesh ran on the pinned GitHub blobs: no "no code facts" limitation, its version and spans are recorded.
   assert.ok(run.versions.proofmesh, 'Proofmesh version recorded');
-  assert.ok(!run.limitations.some((l) => /no Proofmesh code facts/.test(l)));
+  assert.ok(!run.limitations.some((l) => /no Proofmesh code facts/.test(l.text)));
   const corpus = await L.corpus(TENANT);
   const snap = corpus.snapshots.find((s) => s.scope === 'gh-x/1001')!;
   assert.ok(snap && corpus.revisions.filter((r) => snap.revisionIds.includes(r.id)).every((r) => r.nativeRevision === B), 'baseline recorded under the GitHub commit');
