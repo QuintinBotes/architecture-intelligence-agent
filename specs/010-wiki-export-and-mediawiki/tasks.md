@@ -1,5 +1,5 @@
 ---
-description: "Task list for 010-wiki-export-and-mediawiki (US1 only)"
+description: "Task list for 010-wiki-export-and-mediawiki"
 ---
 
 # Tasks: Governed Wiki Export Adapter
@@ -25,9 +25,9 @@ description: "Task list for 010-wiki-export-and-mediawiki (US1 only)"
 - [x] T010 [US1] `SourceRef.audience` in `sourceRef`; `FixtureAuthority` requires grant AND audience in `src/authz.ts`
 - [x] T011 [US1] Verify M1 packet bytes unchanged (demo output diffed for reviewer and sre) and the full suite passes
 
-## Phase 3: User Story 2 - Native MediaWiki (P3) — deferred
+## Phase 3: User Story 2 - Native MediaWiki (P3)
 
-- [ ] T012 [US2] Deferred to M6 (gated on M5 demand); tracked in a new issue
+- [x] T012 [US2] #24: `src/connectors/mediawiki.ts` (connector port + `MediaWikiAuthority`), `src/extract/wikitext.ts` (`mw1`), `connectorFor` kind `mediawiki`; redirect, move and suppressed-revision fixtures in `tests/mediawiki.test.ts` against `tests/mediawiki-server.ts` (synthetic responses only)
 
 ## Phase 4: Polish
 

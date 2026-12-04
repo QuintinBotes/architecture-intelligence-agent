@@ -1,0 +1,24 @@
+{
+  "comment": "Synthetic MediaWiki site for the recorded-response server (tests/mediawiki-server.ts). Reserved .test names, synthetic IDs and tokens; no real wiki. Read is wiki-wide (core MediaWiki): an account without it gets readapidenied. Namespace 100 is never allowlisted. Page 3005 is a redirect.",
+  "site": "wiki.x.test",
+  "accounts": {
+    "synthetic-crawler-token": {"read": true},
+    "synthetic-user-alice": {"read": true},
+    "synthetic-user-nobody": {"read": false}
+  },
+  "pages": [
+    {"pageid": 3001, "ns": 0, "title": "ADR-9 Settlement events", "revisions": [
+      {"revid": 5001, "timestamp": "2026-10-01T09:00:00Z", "text": "= Context =\nSettlement is requested at checkout.\n\n== Decision ==\nCheckout calls Settlement.\n"},
+      {"revid": 5006, "timestamp": "2026-10-15T09:00:00Z", "text": "{{ADR status|accepted}}\n= Context =\nSettlement is requested at '''checkout''' and\nreconciled later.<ref>Checkout calls ledger-reconciler.</ref>\n\n== Decision ==\nCheckout publishes SettlementRequested asynchronously. Settlement consumes SettlementRequested.\n\nTarget date: 2027-Q1\n\n== Consequences ==\n* Retries move to the [[Settlement consumer|consumer]].\n[[Category:ADR]]\n"}]},
+    {"pageid": 3002, "ns": 0, "title": "Checkout overview", "revisions": [
+      {"revid": 5002, "timestamp": "2026-10-20T09:00:00Z", "text": "== Current state ==\nCheckout calls Settlement.\n"}]},
+    {"pageid": 3004, "ns": 0, "title": "Ledger failover design", "revisions": [
+      {"revid": 5004, "timestamp": "2026-10-21T09:00:00Z", "text": "== Decision ==\nLedger failover is manual.\n"}]},
+    {"pageid": 3005, "ns": 0, "title": "Settlement ADR", "redirect": true, "revisions": [
+      {"revid": 5005, "timestamp": "2026-10-22T09:00:00Z", "text": "#REDIRECT [[ADR-9 Settlement events]]\n"}]},
+    {"pageid": 3003, "ns": 4, "title": "Project:Reliability notes", "revisions": [
+      {"revid": 5003, "timestamp": "2026-11-01T09:00:00Z", "text": "== Notes ==\nOn-call owns the runbook.\n"}]},
+    {"pageid": 3100, "ns": 100, "title": "Restricted:Payroll", "revisions": [
+      {"revid": 5100, "timestamp": "2026-11-02T09:00:00Z", "text": "== Notes ==\nNot allowlisted.\n"}]}
+  ]
+}
