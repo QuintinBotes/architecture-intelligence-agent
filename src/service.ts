@@ -14,7 +14,7 @@ import { PolicyBroker } from './policy/broker.ts';
 import { authenticateAudited, type IssuerTrust } from './policy/identity.ts';
 import { impactPaths, type PathsRequest, type PathsResult } from './retrieval/edges.ts';
 import { queryEvidence, requestId, type Envelope, type EvidenceRequest, type EvidenceResult } from './retrieval/lexical.ts';
-import { PublicError } from './util.ts';
+import { findById, PublicError } from './util.ts';
 import { compareSnapshots, type Comparison } from './workflows/compare.ts';
 import { resolveCitation, type Citation, type WorkflowContext } from './workflows/run.ts';
 
@@ -156,7 +156,7 @@ export function createService(deps: ServiceDeps): Service {
 
     resolveCitation: gated('resolveCitation', (c, req: CitationRequest): CitationResult => {
       const cite = resolveCitation(wf(c), req);
-      const coverage = c.ingest.corpus.revisions.find((r) => r.id === c.ingest.corpus.spans.find((s) => s.id === cite.spanHandle)!.revisionId)!.coverage;
+      const coverage = findById(c.ingest.corpus.revisions, findById(c.ingest.corpus.spans, cite.spanHandle)!.revisionId)!.coverage;
       return { schemaVersion: '1', requestId: requestId(c, 'resolveCitation', cite.spanHandle, req.purpose), asOf: c.asOf, coverage, partial: coverage === 'partial', ...cite };
     }),
   };

@@ -49,3 +49,18 @@ export class PublicError extends Error {
 
 /** Every subprocess subcommand this process ran, for the no-external-action tests. */
 export const commandLog: string[] = [];
+
+const idIndexes = new WeakMap<readonly { id: string }[], { len: number; map: Map<string, { id: string }> }>();
+/**
+ * The first element with this id, as `arr.find((x) => x.id === id)` gives, from an index cached per array (#81).
+ * The index is rebuilt when the array's length changes; arrays are never edited in place after they are read.
+ */
+export function findById<T extends { id: string }>(arr: readonly T[], id: string): T | undefined {
+  let ix = idIndexes.get(arr);
+  if (!ix || ix.len !== arr.length) {
+    const map = new Map<string, T>();
+    for (const x of arr) if (!map.has(x.id)) map.set(x.id, x);
+    idIndexes.set(arr, ix = { len: arr.length, map });
+  }
+  return ix.map.get(id) as T | undefined;
+}

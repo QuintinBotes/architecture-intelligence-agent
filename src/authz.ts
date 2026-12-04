@@ -5,7 +5,7 @@ import { MD_PARSER } from './extract/adr.ts';
 import type { Claim, Corpus, Decision, Principal, Purpose, Revision } from './model.ts';
 import type { PolicyBroker } from './policy/broker.ts';
 import { principalOf } from './policy/identity.ts';
-import { PublicError } from './util.ts';
+import { findById, PublicError } from './util.ts';
 
 /** `audience`: a governed wiki export's approved groups (feature 010); [] = ungoverned, deny everyone. */
 export interface SourceRef { instance: string; scope: string; nativeId: string; revision: string; isCurrent: boolean; audience?: string[] }
@@ -71,7 +71,7 @@ export class FixtureAuthority implements SourceAuthority {
 }
 
 export function sourceRef(corpus: Corpus, rev: Revision): SourceRef {
-  const item = corpus.items.find((i) => i.id === rev.itemId)!;
+  const item = findById(corpus.items, rev.itemId)!;
   const scope = item.kind === 'file' ? item.nativeId.split(':')[0] : item.parents[0];
   const aud = item.parents.slice(1).find((p) => p.startsWith(AUDIENCE_PARENT));
   return {
@@ -95,7 +95,7 @@ export const authorityUnavailable = (s: AuthorityStats) => s.decisions > 0 && s.
 export function authorizedView(corpus: Corpus, principal: Principal, broker: PolicyBroker, purposes: Purpose[], stats?: AuthorityStats): Corpus {
   const allowedRev = new Set(
     corpus.revisions
-      .filter((r) => r.coverage !== 'unavailable' && corpus.items.find((i) => i.id === r.itemId)?.lifecycle === 'active')
+      .filter((r) => r.coverage !== 'unavailable' && findById(corpus.items, r.itemId)?.lifecycle === 'active')
       .filter((r) => purposes.every((p) => {
         const { result } = broker.decide(principal, sourceRef(corpus, r), p);
         if (stats) { stats.decisions++; if (result === 'unknown') stats.unknown++; }
@@ -157,7 +157,7 @@ export function supersede(c: Corpus) {
  */
 export function lookup(corpus: Corpus, principal: Principal, broker: PolicyBroker, instance: string, nativeId: string, purpose: Purpose): Revision {
   const item = corpus.items.find((i) => i.instance === instance && i.nativeId === nativeId && i.lifecycle === 'active');
-  const rev = item && corpus.revisions.find((r) => r.id === item.currentRevision);
+  const rev = item?.currentRevision ? findById(corpus.revisions, item.currentRevision) : undefined;
   if (rev && broker.allows(principal, sourceRef(corpus, rev), purpose)) return rev;
   if (!rev) broker.audit?.record({ operation: 'lookup', principal, item: `${instance}|${nativeId}`, purpose, gate: 'absent' });
   throw new PublicError('NOT_FOUND', 'The requested item is not available to this requester.');

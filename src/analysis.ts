@@ -3,7 +3,7 @@
 import { pattern } from './catalog.ts';
 import type { Claim, Corpus, Snapshot } from './model.ts';
 import { walkPaths } from './retrieval/edges.ts';
-import { byKey, hid } from './util.ts';
+import { findById, byKey, hid } from './util.ts';
 
 export type GapClass = 'retained' | 'changed' | 'added-to-target' | 'explicitly-retired' | 'unresolved-omission' | 'disputed' | 'not-comparable' | 'open-question';
 export interface GapRow {
@@ -30,7 +30,7 @@ export function claimsIn(view: Corpus, snap: Snapshot): Claim[] {
   return view.claims.filter(inSnap);
 }
 
-const name = (view: Corpus, id: string) => view.entities.find((e) => e.id === id)?.name ?? id;
+const name = (view: Corpus, id: string) => findById(view.entities, id)?.name ?? id;
 const styleText = (s: string | undefined) =>
   ({ 'sync-http': 'synchronous HTTP call', sync: 'synchronous call', 'async-event': 'asynchronous event' } as Record<string, string>)[s ?? ''] ?? 'interaction (style unspecified)';
 

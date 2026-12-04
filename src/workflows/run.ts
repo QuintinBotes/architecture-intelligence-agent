@@ -9,7 +9,7 @@ import { PolicyBroker } from '../policy/broker.ts';
 import { safe } from '../render.ts';
 import { impactPaths, type EdgePath } from '../retrieval/edges.ts';
 import { queryEvidence, requestId, tokenize, type Envelope } from '../retrieval/lexical.ts';
-import { byKey, PublicError } from '../util.ts';
+import { findById, byKey, PublicError } from '../util.ts';
 
 export interface WorkflowContext {
   ingest: Ingest; authority: SourceAuthority; principal: Principal; audit?: AuditLog;
@@ -36,7 +36,7 @@ export function authorized<T>(ctx: WorkflowContext, purposes: Purpose[], build: 
 export const envelope = (ctx: WorkflowContext, op: string, args: unknown, coverage: Coverage, partial = false): Envelope =>
   ({ schemaVersion: '1', requestId: requestId({ asOf: ctx.ingest.scenario.asOf }, op, args), asOf: ctx.ingest.scenario.asOf, coverage, partial });
 
-export const nameOf = (view: Corpus, id: string) => view.entities.find((e) => e.id === id)?.name ?? id;
+export const nameOf = (view: Corpus, id: string) => findById(view.entities, id)?.name ?? id;
 
 /** Text safe for Markdown and quoted Mermaid labels: no brackets, quotes, directives, URLs or schemes. */
 export const inert = (s: string) =>
@@ -85,8 +85,10 @@ function sections(view: Corpus, claims: Claim[]): Sections {
     kind: k.kind, state: k.state, env: k.env, ...(k.attrs.approval ? { approval: k.attrs.approval } : {}), limitations: k.limitations, evidence: spans([k.id]),
   })).sort(byKey((s) => `${s.text}|${s.claimId}`));
   const runtime = claims.filter((k) => k.kind === 'observed' && !NO_RUNTIME.has(k.env));
-  const source = claims.filter((k) => k.state === 'current' && (k.kind === 'observed' || k.kind === 'inferred') && !runtime.includes(k));
-  const declared = claims.filter((k) => !runtime.includes(k) && !source.includes(k));
+  const rt = new Set(runtime);
+  const source = claims.filter((k) => k.state === 'current' && (k.kind === 'observed' || k.kind === 'inferred') && !rt.has(k));
+  const src = new Set(source);
+  const declared = claims.filter((k) => !rt.has(k) && !src.has(k));
   const all = { sourceEvidence: st(source), declaredIntent: st(declared), observations: st(runtime) };
   const out = { sourceEvidence: all.sourceEvidence.slice(0, MAX_LIST), declaredIntent: all.declaredIntent.slice(0, MAX_LIST), observations: all.observations.slice(0, MAX_LIST) };
   const matched = Object.fromEntries(Object.entries(all).map(([k, v]) => [k, v.length]));
@@ -210,9 +212,9 @@ export interface Citation {
 export function resolveCitation(ctx: WorkflowContext, req: { opaqueHandle: string; purpose: Purpose }): Citation {
   const broker = new PolicyBroker(ctx.authority, ctx.audit);
   const c = ctx.ingest.corpus;
-  const span = c.spans.find((s) => s.id === req.opaqueHandle);
-  const rev = span && c.revisions.find((r) => r.id === span.revisionId);
-  const item = rev && c.items.find((i) => i.id === rev.itemId);
+  const span = findById(c.spans, req.opaqueHandle);
+  const rev = span && findById(c.revisions, span.revisionId);
+  const item = rev && findById(c.items, rev.itemId);
   if (span && rev && item && item.lifecycle === 'active' && rev.coverage !== 'unavailable') {
     const ref = sourceRef(c, rev);
     if ([...new Set<Purpose>(['retrieve', req.purpose])].every((p) => broker.allows(ctx.principal, ref, p))) {
