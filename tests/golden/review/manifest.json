@@ -17,7 +17,7 @@
   "policyEpoch": 1,
   "requester": null,
   "schemaVersion": "1",
-  "tool": "archintel 0.3.0",
+  "tool": "archintel 0.4.0",
   "versions": {
     "mappings": "architect-1@2026-11-25",
     "markdown": "md2",
