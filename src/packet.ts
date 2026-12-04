@@ -45,7 +45,7 @@ export function scenarioSnapshots(ingest: Ingest, view: Corpus): { baseline: Sna
   return {
     baseline: findSnap((s) => s.scope === `${scenario.baseline.instance}/${scenario.baseline.repo}` && s.revisionIds.length > 0
       && view.revisions.some((r) => s.revisionIds.includes(r.id) && r.nativeRevision === ingest.baselineCommit)),
-    target: findSnap((s) => s.scope === `${scenario.target.instance}/${scenario.target.page}` && s.label.endsWith(`v${scenario.target.version}`)),
+    target: findSnap((s) => s.state === 'target' && s.scope === `${scenario.target.instance}/${scenario.target.page}` && s.label.endsWith(`v${scenario.target.version}`)),
   };
 }
 
@@ -55,6 +55,8 @@ export function targetNotFormed(ingest: Ingest, view: Corpus): string | null {
   const item = view.items.find((i) => i.instance === instance && i.nativeId === page);
   const rev = item && view.revisions.find((r) => r.itemId === item.id && r.nativeRevision === String(version));
   if (!rev) return null; // denied and absent look the same
+  // A page with no Decision section forms a `current` snapshot, never a target (#80).
+  if (view.snapshots.some((s) => s.state !== 'target' && s.revisionIds.includes(rev.id))) return 'The target page is not a decision record (no Decision section); no comparison was made.';
   const spans = new Set(view.spans.filter((s) => s.revisionId === rev.id).map((s) => s.id));
   const own = view.claims.filter((k) => k.evidence.some((e) => spans.has(e)));
   const status = own.find((k) => k.predicate === 'status')?.object;
@@ -62,13 +64,18 @@ export function targetNotFormed(ingest: Ingest, view: Corpus): string | null {
   return own.some((k) => k.predicate === 'superseded_by') ? 'The target decision declares itself superseded; no comparison was made.' : null;
 }
 
+/** Said instead of an empty gap ledger when a formed target contributes no claim compare() can use (#80). */
+export const EMPTY_TARGET = 'The target states nothing this version can compare; no gaps were derived.';
+
 export function buildPacket(req: PacketRequest, view: Corpus): Packet {
   const { scenario, versions } = req.ingest;
   const { baseline, target } = scenarioSnapshots(req.ingest, view);
   // Missing and forbidden look the same: a generic reason, no names. A readable target page may say why it is no target.
-  const abstained = !baseline || !target
+  const unavailable = !baseline || !target
     ? (!target && targetNotFormed(req.ingest, view)) || 'Comparable baseline and target evidence is not available to this requester.' : null;
-  const gaps = abstained ? [] : compare(view, baseline!, target!, scenario.asOf);
+  const gaps = unavailable ? [] : compare(view, baseline!, target!, scenario.asOf);
+  // compare() yields no row only when the target has no interaction claim, so an empty ledger is an empty target.
+  const abstained = unavailable ?? (gaps.length ? null : EMPTY_TARGET);
   const imp = impact(view, scenario.impactSubject, 2);
   const options = interactionOptions(gaps, req.constraints ?? {});
 
