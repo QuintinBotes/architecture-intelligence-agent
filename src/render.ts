@@ -1,7 +1,7 @@
 // Local, inert renderings of one packet (ADR-008). Every label comes from authorized claims.
 import type { Packet } from './packet.ts';
 import type { Claim, Corpus } from './model.ts';
-import { sha256, stableStringify } from './util.ts';
+import { findById, sha256, stableStringify } from './util.ts';
 
 export const TOOL_VERSION = 'archintel 0.1.0';
 const LEGEND = 'observed = seen in a source revision; declared = stated in a document or configuration; inferred = derived from cited premises; proposed = possible future choice';
@@ -17,7 +17,7 @@ function context(p: Packet): Ctx {
   const handle = new Map(p.cited.map((s, i) => [s, `E${i + 1}`]));
   return { p, v: p.view, handle, claim: new Map(p.view.claims.map((k) => [k.id, k])) };
 }
-const ename = (c: Ctx, id: string) => c.v.entities.find((e) => e.id === id)?.name ?? id;
+const ename = (c: Ctx, id: string) => findById(c.v.entities, id)?.name ?? id;
 
 /** Evidence handles supporting a claim, premises included. */
 function cites(c: Ctx, ids: string[]): string[] {
@@ -68,9 +68,9 @@ function mermaid(c: Ctx, which: 'baseline' | 'target'): string {
 
 function citationsJson(c: Ctx) {
   return c.p.cited.map((sid) => {
-    const s = c.v.spans.find((x) => x.id === sid)!;
-    const r = c.v.revisions.find((x) => x.id === s.revisionId)!;
-    const item = c.v.items.find((i) => i.id === r.itemId)!;
+    const s = findById(c.v.spans, sid)!;
+    const r = findById(c.v.revisions, s.revisionId)!;
+    const item = findById(c.v.items, r.itemId)!;
     return {
       handle: c.handle.get(sid), spanId: sid, source: item.instance, item: item.nativeId, revision: r.nativeRevision,
       bodyDigest: r.bodyDigest, selector: s.selector, quoteDigest: s.quoteDigest, locator: s.sourceLocator,
