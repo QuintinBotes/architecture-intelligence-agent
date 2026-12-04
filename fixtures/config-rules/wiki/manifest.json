@@ -1,0 +1,10 @@
+{
+  "format": "archintel-wiki-export/1",
+  "instance": "wiki-cfg",
+  "exportedAt": "2026-12-01T00:00:00Z",
+  "complete": true,
+  "pages": [
+    {"id": "92", "space": "WEB", "parent": "space-WEB", "versions": [
+      {"version": 1, "file": "pages/92/1.md", "authoredAt": "2026-11-28T09:00:00Z"}]}
+  ]
+}
