@@ -70,14 +70,14 @@ describe('US1 verified principal, mapped identity', () => {
     }
   });
 
-  test('US1-3: two upstream accounts sharing an email are not joined; only the subject maps', () => {
+  test('US1-3: two upstream accounts sharing an email are not joined; only the subject maps', async () => {
     const c = cfg();
     for (const n of ['reviewer', 'sre']) Object.assign(c.principals[n], { email: 'shared@x.test' });
     const authority = new FixtureAuthority(c);
     const p = authenticate(token('sub-0001', { email: 'shared@x.test' }), [T1], now());
-    const view = (who = p) => authorizedView(run.ingest.corpus, who, new PolicyBroker(authority), ['retrieve']);
-    assert.ok(!view().items.some((i) => i.nativeId === '99'), 'the reviewer does not inherit the sre account');
-    assert.ok(view(authority.principal('sre')).items.some((i) => i.nativeId === '99'), 'control: sre sees it');
+    const view = async (who = p) => await authorizedView(run.ingest.corpus, who, new PolicyBroker(authority), ['retrieve']);
+    assert.ok(!(await view()).items.some((i) => i.nativeId === '99'), 'the reviewer does not inherit the sre account');
+    assert.ok((await view(authority.principal('sre'))).items.some((i) => i.nativeId === '99'), 'control: sre sees it');
   });
 
   test('T007: CLI review --token writes byte-identical files to --principal for the same subject', async () => {
@@ -116,60 +116,60 @@ describe('US1 verified principal, mapped identity', () => {
 });
 
 describe('US2 purpose-aware decisions', () => {
-  test('US2-1: allowed to retrieve but not export: the packet fails closed and nothing is written', () => {
+  test('US2-1: allowed to retrieve but not export: the packet fails closed and nothing is written', async () => {
     const p = authenticate(token('sub-0003'), [T1], now());
     const broker = new PolicyBroker(run.authority);
-    assert.deepEqual(broker.decide(p, refOf('81'), 'retrieve'), { result: 'allow', epoch: run.authority.epoch });
-    assert.deepEqual(broker.decide(p, refOf('81'), 'export'), { result: 'deny', epoch: run.authority.epoch });
+    assert.deepEqual(await broker.decide(p, refOf('81'), 'retrieve'), { result: 'allow', epoch: run.authority.epoch });
+    assert.deepEqual(await broker.decide(p, refOf('81'), 'export'), { result: 'deny', epoch: run.authority.epoch });
     const out = join(tmp(), 'review');
-    assert.throws(() => writeOutput(out, reviewPacket({ ingest: run.ingest, authority: run.authority, principal: p }).files),
+    await assert.rejects(async () => writeOutput(out, (await reviewPacket({ ingest: run.ingest, authority: run.authority, principal: p })).files),
       (e: unknown) => e instanceof PublicError && e.code === 'POLICY_BLOCK');
     assert.equal(existsSync(out), false);
   });
 
-  test('US2-2 / FR-004: an unknown, offline, failing or malformed authority answer is a deny', () => {
+  test('US2-2 / FR-004: an unknown, offline, failing or malformed authority answer is a deny', async () => {
     const p = run.authority.principal('reviewer');
     const offline = new FixtureAuthority(cfg());
     offline.offline = true;
-    const failing: SourceAuthority = { epoch: 1, check() { throw new Error('upstream timeout'); } };
-    const odd: SourceAuthority = { epoch: 1, check: () => 'maybe' as Decision };
+    const failing: SourceAuthority = { epoch: 1, async check() { throw new Error('upstream timeout'); } };
+    const odd: SourceAuthority = { epoch: 1, check: async () => 'maybe' as Decision };
     for (const a of [offline, failing, odd]) {
       const broker = new PolicyBroker(a);
-      assert.equal(broker.decide(p, refOf('81'), 'retrieve').result, 'unknown');
-      assert.equal(broker.allows(p, refOf('81'), 'retrieve'), false);
-      assert.equal(authorizedView(run.ingest.corpus, p, broker, ['retrieve']).revisions.length, 0);
+      assert.equal((await broker.decide(p, refOf('81'), 'retrieve')).result, 'unknown');
+      assert.equal(await broker.allows(p, refOf('81'), 'retrieve'), false);
+      assert.equal((await authorizedView(run.ingest.corpus, p, broker, ['retrieve'])).revisions.length, 0);
     }
   });
 
-  test('US2-3 / T13 / SC-002: denied and nonexistent items give identical public responses; only the audit tells them apart', () => {
+  test('US2-3 / T13 / SC-002: denied and nonexistent items give identical public responses; only the audit tells them apart', async () => {
     const audit = new AuditLog('test-key', 't1', 'req-t13');
     const broker = new PolicyBroker(run.authority, audit);
     const p = run.authority.principal('reviewer');
-    const publicResponse = (id: string) => {
-      try { lookup(run.ingest.corpus, p, broker, 'wiki-a', id, 'retrieve'); } catch (e) {
+    const publicResponse = async (id: string) => {
+      try { await lookup(run.ingest.corpus, p, broker, 'wiki-a', id, 'retrieve'); } catch (e) {
         assert.ok(e instanceof PublicError);
         return JSON.stringify({ code: e.code, message: e.message, keys: Object.keys(e) });
       }
       assert.fail(`${id} was returned`);
     };
-    assert.equal(publicResponse('99'), publicResponse('98'));
-    assert.equal(lookup(run.ingest.corpus, p, broker, 'wiki-a', '81', 'retrieve').id, run.ingest.corpus.items.find((i) => i.nativeId === '81')!.currentRevision);
+    assert.equal(await publicResponse('99'), await publicResponse('98'));
+    assert.equal((await lookup(run.ingest.corpus, p, broker, 'wiki-a', '81', 'retrieve')).id, run.ingest.corpus.items.find((i) => i.nativeId === '81')!.currentRevision);
     assert.deepEqual(audit.events.map((e) => [e.operation, e.gate]), [['decide', 'deny'], ['lookup', 'absent'], ['decide', 'allow']]);
   });
 
-  test('edge: no grant is reused; every decision asks the authority live', () => {
+  test('edge: no grant is reused; every decision asks the authority live', async () => {
     const a = new FixtureAuthority(cfg());
     const broker = new PolicyBroker(a);
     const p = a.principal('sre');
-    assert.equal(broker.allows(p, refOf('99'), 'retrieve'), true);
+    assert.equal(await broker.allows(p, refOf('99'), 'retrieve'), true);
     a.revokeGroup('sre', 'sre-private');
-    assert.deepEqual(broker.decide(p, refOf('99'), 'retrieve'), { result: 'deny', epoch: 2 });
+    assert.deepEqual(await broker.decide(p, refOf('99'), 'retrieve'), { result: 'deny', epoch: 2 });
     assert.equal(a.calls.length, 2);
   });
 
-  test('T010 edge: group membership changes mid-request; the final check uses the live answer', () => {
+  test('T010 edge: group membership changes mid-request; the final check uses the live answer', async () => {
     const a = new FixtureAuthority(cfg());
-    const { files, packet } = reviewPacket({ ingest: run.ingest, authority: a, principal: a.principal('sre'), hooks: { beforeFinalCheck: () => a.revokeGroup('sre', 'sre-private') } });
+    const { files, packet } = await reviewPacket({ ingest: run.ingest, authority: a, principal: a.principal('sre'), hooks: { beforeFinalCheck: () => a.revokeGroup('sre', 'sre-private') } });
     assert.doesNotMatch(Object.values(files).join('\n'), /ledger-reconciler/i);
     assert.ok(packet.policyEpoch > 1);
   });

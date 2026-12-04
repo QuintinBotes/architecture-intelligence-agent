@@ -61,9 +61,9 @@ export function loadCases(corpus: string, split: string): EvalCase[] {
 }
 
 /** The pipeline's answer for one principal: the same call `archintel review` makes. */
-export function outcome(run: FixtureRun, actor: string): Outcome {
+export async function outcome(run: FixtureRun, actor: string): Promise<Outcome> {
   try {
-    const { packet, files } = reviewPacket({ ingest: run.ingest, authority: run.authority, principal: run.authority.principal(actor) });
+    const { packet, files } = await reviewPacket({ ingest: run.ingest, authority: run.authority, principal: run.authority.principal(actor) });
     return { kind: packet.abstained ? 'abstained' : 'answered', files, packet };
   } catch (e) {
     if (!(e instanceof PublicError)) throw e;
@@ -236,7 +236,7 @@ export async function runEval(opts: { corpus: string; split: string; runs?: Map<
     const results: CaseResult[] = [];
     for (const c of cases) {
       if (!runs.has(c.system)) runs.set(c.system, await ingestFixture(fixturePath(c.system)));
-      results.push(grade(c, outcome(runs.get(c.system)!, c.actor)));
+      results.push(grade(c, await outcome(runs.get(c.system)!, c.actor)));
     }
     const systems = Object.fromEntries([...new Set(cases.map((c) => c.system))].sort().map((s) => [s, {
       ...runs.get(s)!.ingest.versions,

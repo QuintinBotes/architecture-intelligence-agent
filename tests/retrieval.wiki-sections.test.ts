@@ -13,8 +13,8 @@ import { PolicyBroker } from '../src/policy/broker.ts';
 import { queryEvidence } from '../src/retrieval/lexical.ts';
 
 const ctx = { asOf: '2026-12-03T00:00:00Z' };
-const ask = (r: FixtureRun, who: string, query: string) =>
-  queryEvidence(authorizedView(r.ingest.corpus, r.authority.principal(who), new PolicyBroker(r.authority), ['retrieve']), { concern: 'test', query }, ctx);
+const ask = async (r: FixtureRun, who: string, query: string) =>
+  queryEvidence(await authorizedView(r.ingest.corpus, r.authority.principal(who), new PolicyBroker(r.authority), ['retrieve']), { concern: 'test', query }, ctx);
 
 // A page md2 reads no statement from: no Decision section, requirements as prose, a list and a code block.
 const RFC = `---
@@ -57,7 +57,7 @@ before(async () => {
 });
 after(async () => { await run.cleanup(); await without.cleanup(); });
 
-const onPage = (r: ReturnType<typeof ask>, page: string) => r.hits.filter((h) => h.locator.startsWith(`resolver:wiki-a/${page}/1#`));
+const onPage = (r: Awaited<ReturnType<typeof ask>>, page: string) => r.hits.filter((h) => h.locator.startsWith(`resolver:wiki-a/${page}/1#`));
 
 describe('wiki section spans (#84)', () => {
   test('a page with no statements gets one span per heading section plus its preamble, and no claims', () => {
@@ -72,31 +72,31 @@ describe('wiki section spans (#84)', () => {
     assert.ok(!c.claims.some((k) => k.evidence.some((e) => ids.has(e))), 'section spans carry no claims');
   });
 
-  test('found by its title and by a term from its body', () => {
-    assert.ok(onPage(ask(run, 'reviewer', 'RFC-12 Checkout package layout'), '70').length);
-    assert.ok(onPage(ask(run, 'reviewer', 'layout'), '70').length, 'a title word found in no section text (#90)');
-    const body = onPage(ask(run, 'reviewer', 'pnpm'), '70');
+  test('found by its title and by a term from its body', async () => {
+    assert.ok(onPage(await ask(run, 'reviewer', 'RFC-12 Checkout package layout'), '70').length);
+    assert.ok(onPage(await ask(run, 'reviewer', 'layout'), '70').length, 'a title word found in no section text (#90)');
+    const body = onPage(await ask(run, 'reviewer', 'pnpm'), '70');
     assert.deepEqual(body.map((h) => h.selector.heading), ['Requirements'], 'one section holds the code block, not its parent too (#90)');
-    assert.ok(onPage(ask(run, 'reviewer', 'quillwort'), '70').length, 'text before the first heading');
+    assert.ok(onPage(await ask(run, 'reviewer', 'quillwort'), '70').length, 'text before the first heading');
   });
 
-  test('a term only inside an HTML comment is never found', () => {
-    for (const who of ['reviewer', 'sre']) for (const q of ['zanzibarword', 'marmosetword', 'disregard']) assert.deepEqual(ask(run, who, q).hits, [], `${who} ${q}`);
+  test('a term only inside an HTML comment is never found', async () => {
+    for (const who of ['reviewer', 'sre']) for (const q of ['zanzibarword', 'marmosetword', 'disregard']) assert.deepEqual((await ask(run, who, q)).hits, [], `${who} ${q}`);
   });
 
-  test('a restricted page\'s sections are found only by a principal who may see it, and do not change others\' results', () => {
-    assert.ok(onPage(ask(run, 'sre', 'quokkaword failover'), '71').length);
-    assert.deepEqual(ask(run, 'reviewer', 'quokkaword').hits, []);
-    for (const q of ['runbook failover', 'pnpm settlement', 'restricted settlement checkout']) assert.deepEqual(ask(run, 'reviewer', q), ask(without, 'reviewer', q), q);
+  test('a restricted page\'s sections are found only by a principal who may see it, and do not change others\' results', async () => {
+    assert.ok(onPage(await ask(run, 'sre', 'quokkaword failover'), '71').length);
+    assert.deepEqual((await ask(run, 'reviewer', 'quokkaword')).hits, []);
+    for (const q of ['runbook failover', 'pnpm settlement', 'restricted settlement checkout']) assert.deepEqual(await ask(run, 'reviewer', q), await ask(without, 'reviewer', q), q);
   });
 
-  test('on a page with statements, sections do not repeat the title and yield to the statements they hold (#90)', () => {
+  test('on a page with statements, sections do not repeat the title and yield to the statements they hold (#90)', async () => {
     // "interaction" is only in page 81 v6's title (and its heading-only H1): only statement spans carry it.
-    const title = ask(run, 'reviewer', 'interaction').hits.map((h) => h.locator);
+    const title = (await ask(run, 'reviewer', 'interaction')).hits.map((h) => h.locator);
     assert.ok(title.length && title.every((l) => l.startsWith('resolver:wiki-a/81/6#')), title.join());
     assert.deepEqual(title.filter((l) => /#L\d+-L\d+$/.test(l)), [], 'no section span');
     // Page 99's Findings section holds both matched statement lines: the statements are the hits.
-    assert.deepEqual(ask(run, 'sre', 'ledger-reconciler finance').hits.map((h) => h.selector.lines), [[11, 11], [10, 10]]);
+    assert.deepEqual((await ask(run, 'sre', 'ledger-reconciler finance')).hits.map((h) => h.selector.lines), [[11, 11], [10, 10]]);
   });
 
   test('a Confluence storage page gets section spans through the same path', () => {

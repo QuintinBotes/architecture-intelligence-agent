@@ -140,21 +140,21 @@ describe('US3 audit without private text', () => {
     assert.ok(events.some((e) => e.requestId === q[0].requestId && e.operation === 'decide' && e.purpose === 'retrieve'), 'its policy decisions are audited');
   });
 
-  test('#27: the packet names the requester by the audit\'s keyed handle, never the unkeyed hash', () => {
+  test('#27: the packet names the requester by the audit\'s keyed handle, never the unkeyed hash', async () => {
     const authority = new FixtureAuthority(loadJson<AuthorityConfig>(fixturePath('checkout', 'authority.json')));
-    const packet = (key?: string, tenant = 't1') => {
+    const packet = async (key?: string, tenant = 't1') => {
       const audit = key === undefined ? undefined : new AuditLog(key, tenant, 'r');
-      return { audit, ...reviewPacket({ ingest: produced, authority, principal: authority.principal('reviewer'), audit }) };
+      return { audit, ...(await reviewPacket({ ingest: produced, authority, principal: authority.principal('reviewer'), audit })) };
     };
-    const a = packet('k1');
+    const a = await packet('k1');
     assert.match(a.packet.principal!, /^[0-9a-f]{24}$/);
     assert.equal(a.packet.principal, a.audit!.events[0].principal, 'the handle the audit trail records');
-    assert.equal(packet('k1').packet.principal, a.packet.principal, 'stable under a pinned key');
-    for (const other of [packet('k2'), packet('k1', 't2')]) assert.notEqual(other.packet.principal, a.packet.principal);
-    assert.equal(packet().packet.principal, null, 'no audit trail, no requester handle');
+    assert.equal((await packet('k1')).packet.principal, a.packet.principal, 'stable under a pinned key');
+    for (const other of [await packet('k2'), await packet('k1', 't2')]) assert.notEqual(other.packet.principal, a.packet.principal);
+    assert.equal((await packet()).packet.principal, null, 'no audit trail, no requester handle');
     const random = new AuditLog('per-run-random', 't1', 'r', undefined, false);
-    assert.equal(reviewPacket({ ingest: produced, authority, principal: authority.principal('reviewer'), audit: random }).packet.principal, null, 'no configured key, no requester handle');
-    for (const p of [a, packet()]) assert.ok(!Object.values(p.files).join('\n').includes(UNKEYED));
+    assert.equal((await reviewPacket({ ingest: produced, authority, principal: authority.principal('reviewer'), audit: random })).packet.principal, null, 'no configured key, no requester handle');
+    for (const p of [a, await packet()]) assert.ok(!Object.values(p.files).join('\n').includes(UNKEYED));
     // End to end: the CLI packet's requester is its review event's principal.
     const manifest = JSON.parse(readFileSync(join(dir, 'out0', 'manifest.json'), 'utf8'));
     assert.equal(manifest.requester, events.find((e) => e.operation === 'review')!.principal);

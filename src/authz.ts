@@ -5,7 +5,7 @@ import { MD_PARSER } from './extract/adr.ts';
 import type { Claim, Corpus, Decision, Principal, Purpose, Revision } from './model.ts';
 import type { PolicyBroker } from './policy/broker.ts';
 import { principalOf } from './policy/identity.ts';
-import { findById, PublicError } from './util.ts';
+import { findById, mapLimit, PublicError } from './util.ts';
 
 /** `audience`: a governed wiki export's approved groups (feature 010); [] = ungoverned, deny everyone. */
 export interface SourceRef { instance: string; scope: string; nativeId: string; revision: string; isCurrent: boolean; audience?: string[] }
@@ -15,7 +15,7 @@ export const AUDIENCE_PARENT = 'audience:';
 
 /** The port a real source implements through delegated reads (GitHub, Confluence). Only the policy broker calls it. */
 export interface SourceAuthority {
-  check(principal: Principal, ref: SourceRef, purpose: Purpose): Decision;
+  check(principal: Principal, ref: SourceRef, purpose: Purpose): Promise<Decision>;
   readonly epoch: number;
 }
 
@@ -39,7 +39,7 @@ export class FixtureAuthority implements SourceAuthority {
     return principalOf(this.#cfg.tenant, this.#cfg.issuer, p.subject);
   }
 
-  check(principal: Principal, ref: SourceRef, purpose: Purpose): Decision {
+  async check(principal: Principal, ref: SourceRef, purpose: Purpose): Promise<Decision> {
     const decision = this.#decide(principal, ref, purpose);
     this.calls.push({ subject: principal.subject, ref, purpose, decision });
     return decision;
@@ -80,6 +80,15 @@ export function sourceRef(corpus: Corpus, rev: Revision): SourceRef {
   };
 }
 
+/** Every ref allowed for every purpose, checked in order up to the first refusal; serial, because a recheck follows a view whose decisions live authorities still hold. */
+export async function allowsAll(broker: PolicyBroker, principal: Principal, refs: SourceRef[], purposes: Purpose[]): Promise<boolean> {
+  for (const ref of refs) for (const p of purposes) if (!await broker.allows(principal, ref, p)) return false;
+  return true;
+}
+
+/** Revisions checked at once: live authorities cache per scope or coalesce, so a small bound keeps cache misses from flooding the source. */
+const AUTHZ_CONCURRENCY = 16;
+
 /** Decision counts from one authorizedView call. */
 export interface AuthorityStats { decisions: number; unknown: number }
 /**
@@ -92,17 +101,17 @@ export const authorityUnavailable = (s: AuthorityStats) => s.decisions > 0 && s.
  * The corpus as the principal may see it for every given purpose. Unknown decisions exclude
  * (fail closed). A claim survives only if all its evidence and all its premises survive.
  */
-export function authorizedView(corpus: Corpus, principal: Principal, broker: PolicyBroker, purposes: Purpose[], stats?: AuthorityStats): Corpus {
-  const allowedRev = new Set(
-    corpus.revisions
-      .filter((r) => r.coverage !== 'unavailable' && findById(corpus.items, r.itemId)?.lifecycle === 'active')
-      .filter((r) => purposes.every((p) => {
-        const { result } = broker.decide(principal, sourceRef(corpus, r), p);
-        if (stats) { stats.decisions++; if (result === 'unknown') stats.unknown++; }
-        return result === 'allow';
-      }))
-      .map((r) => r.id),
-  );
+export async function authorizedView(corpus: Corpus, principal: Principal, broker: PolicyBroker, purposes: Purpose[], stats?: AuthorityStats): Promise<Corpus> {
+  const candidates = corpus.revisions.filter((r) => r.coverage !== 'unavailable' && findById(corpus.items, r.itemId)?.lifecycle === 'active');
+  const allowed = await mapLimit(candidates, AUTHZ_CONCURRENCY, async (r) => {
+    for (const p of purposes) {
+      const { result } = await broker.decide(principal, sourceRef(corpus, r), p);
+      if (stats) { stats.decisions++; if (result === 'unknown') stats.unknown++; }
+      if (result !== 'allow') return false;
+    }
+    return true;
+  });
+  const allowedRev = new Set(candidates.filter((_, i) => allowed[i]).map((r) => r.id));
   const spans = corpus.spans.filter((s) => allowedRev.has(s.revisionId));
   const spanIds = new Set(spans.map((s) => s.id));
   const byId = new Map(corpus.claims.map((k) => [k.id, k]));
@@ -155,10 +164,10 @@ export function supersede(c: Corpus) {
  * One item's current revision by native ID. Denied and nonexistent throw the same public error;
  * only the internal audit tells them apart (FR-007, T13).
  */
-export function lookup(corpus: Corpus, principal: Principal, broker: PolicyBroker, instance: string, nativeId: string, purpose: Purpose): Revision {
+export async function lookup(corpus: Corpus, principal: Principal, broker: PolicyBroker, instance: string, nativeId: string, purpose: Purpose): Promise<Revision> {
   const item = corpus.items.find((i) => i.instance === instance && i.nativeId === nativeId && i.lifecycle === 'active');
   const rev = item?.currentRevision ? findById(corpus.revisions, item.currentRevision) : undefined;
-  if (rev && broker.allows(principal, sourceRef(corpus, rev), purpose)) return rev;
+  if (rev && await broker.allows(principal, sourceRef(corpus, rev), purpose)) return rev;
   if (!rev) broker.audit?.record({ operation: 'lookup', principal, item: `${instance}|${nativeId}`, purpose, gate: 'absent' });
   throw new PublicError('NOT_FOUND', 'The requested item is not available to this requester.');
 }

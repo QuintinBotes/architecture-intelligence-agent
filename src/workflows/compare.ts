@@ -93,7 +93,7 @@ function compareView(ctx: WorkflowContext, view: Corpus, req: CompareRequest): C
   };
 }
 
-export const compareSnapshots = (ctx: WorkflowContext, req: CompareRequest): Comparison => authorized(ctx, READ, (view) => compareView(ctx, view, req));
+export const compareSnapshots = (ctx: WorkflowContext, req: CompareRequest): Promise<Comparison> => authorized(ctx, READ, (view) => compareView(ctx, view, req));
 
 // ---- Options under constraints (T05, R5) ----
 
@@ -119,7 +119,7 @@ export interface Options extends Envelope {
  * Wraps interactionOptions (unchanged, so the M1 packet is too): each option is assessed against
  * the supplied constraints. Nothing is preferred until all are supplied; no number is produced.
  */
-export function compareOptions(ctx: WorkflowContext, req: CompareRequest & { constraints: Constraints }): Options {
+export function compareOptions(ctx: WorkflowContext, req: CompareRequest & { constraints: Constraints }): Promise<Options> {
   const c = req.constraints;
   for (const [k, v] of Object.entries(c)) {
     if (v !== undefined && !ALLOWED[k as keyof Constraints]?.includes(v)) throw new PublicError('BAD_REQUEST', `Unknown constraint or value: ${k}.`);
@@ -175,7 +175,7 @@ export interface Proposal extends Envelope {
   cited: string[]; files: Record<string, string>;
 }
 
-export function migrationProposal(ctx: WorkflowContext, req: CompareRequest): Proposal {
+export function migrationProposal(ctx: WorkflowContext, req: CompareRequest): Promise<Proposal> {
   return authorized(ctx, DRAFT, (view) => {
     const cmp = compareView(ctx, view, req);
     const spans = spanIndex(view);

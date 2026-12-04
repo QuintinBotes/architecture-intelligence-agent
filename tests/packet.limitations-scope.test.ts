@@ -20,7 +20,7 @@ function restrictedVariant() {
     '"pages/99/1.md", "authoredAt": "2026-11-10T09:00:00Z"},\n      {"version": 2, "file": "pages/99/2.md", "authoredAt": "2026-11-11T09:00:00Z"}'));
   return dir;
 }
-const files = (r: FixtureRun, who: string) => reviewPacket({ ingest: r.ingest, authority: r.authority, principal: r.authority.principal(who) }).files;
+const files = async (r: FixtureRun, who: string) => (await reviewPacket({ ingest: r.ingest, authority: r.authority, principal: r.authority.principal(who) })).files;
 
 let present: FixtureRun, absent: FixtureRun;
 before(async () => {
@@ -36,13 +36,13 @@ describe('run limitations are scoped to the requester (#76)', () => {
     assert.match(texts, /resolver:wiki-a\/99\/2 exceeds 1 MiB and was not read/);
   });
 
-  test('noninterference: the reviewer packet is byte-identical with the restricted page present or absent', () => {
-    assert.deepEqual(files(present, 'reviewer'), files(absent, 'reviewer'));
-    assert.doesNotMatch(files(present, 'reviewer')['limitations.json'], /wiki-a\/99/);
+  test('noninterference: the reviewer packet is byte-identical with the restricted page present or absent', async () => {
+    assert.deepEqual(await files(present, 'reviewer'), await files(absent, 'reviewer'));
+    assert.doesNotMatch((await files(present, 'reviewer'))['limitations.json'], /wiki-a\/99/);
   });
 
-  test('the principal granted the restricted space sees its limitations', () => {
-    const f = files(present, 'sre');
+  test('the principal granted the restricted space sees its limitations', async () => {
+    const f = await files(present, 'sre');
     for (const name of ['limitations.json', 'proposal.md']) {
       assert.match(f[name], /resolver:wiki-a\/99\/1: 1 sentence in \W*Findings\W* was not interpreted/, name);
       assert.match(f[name], /resolver:wiki-a\/99\/2 exceeds 1 MiB and was not read/, name);

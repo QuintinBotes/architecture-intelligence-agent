@@ -13,7 +13,7 @@ export interface ViewNode { id: string; name: string; type: string; evidence: st
 export interface ViewEdge { claimId: string; from: string; to: string; predicate: string; kind: string; env: string; evidence: string[] }
 export interface Views extends Envelope { scope: string; abstained: string | null; nodes: ViewNode[]; edges: ViewEdge[]; cited: string[]; files: Record<string, string> }
 
-export function c4Views(ctx: WorkflowContext, req: { scope: string }): Views {
+export function c4Views(ctx: WorkflowContext, req: { scope: string }): Promise<Views> {
   return authorized(ctx, DRAFT, (view) => {
     const spans = spanIndex(view);
     const all = view.claims.filter((k) => k.state === 'current' && PREDICATES.has(k.predicate) && LEVEL.test(k.subject) && LEVEL.test(k.object))

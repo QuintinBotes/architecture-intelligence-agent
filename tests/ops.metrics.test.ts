@@ -72,8 +72,8 @@ describe('no private text or IDs in metrics or logs (T12, SC-003)', () => {
     for (const who of ['reviewer', 'sre', 'guest']) {
       const principal = run.authority.principal(who);
       const audit = new AuditLog('test-only-audit-key', principal.tenant, `req-${who}`);
-      try { reviewPacket({ ingest: run.ingest, authority: run.authority, principal, audit }); } catch { /* guest has no export right */ }
-      const view = authorizedView(run.ingest.corpus, principal, new PolicyBroker(run.authority), ['retrieve']);
+      try { await reviewPacket({ ingest: run.ingest, authority: run.authority, principal, audit }); } catch { /* guest has no export right */ }
+      const view = await authorizedView(run.ingest.corpus, principal, new PolicyBroker(run.authority), ['retrieve']);
       queryEvidence(view, { concern: 'canary', query: `settlement ${CANARY}` }, { asOf: run.ingest.scenario.asOf });
       logs += audit.events.map(logLine).join('');
     }

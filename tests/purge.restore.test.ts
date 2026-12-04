@@ -26,17 +26,17 @@ let absent: FixtureRun;
 before(async () => { [run, absent] = await Promise.all([ingestFixture(), ingestFixture(undefined, { omitPages: ['99'] })]); });
 after(async () => { await run.cleanup(); await absent.cleanup(); });
 
-const packets = (r: FixtureRun, corpus: FixtureRun['produced']['corpus']) => ['reviewer', 'sre'].map((who) =>
-  reviewPacket({ ingest: { ...r.produced, corpus }, authority: r.authority, principal: r.authority.principal(who) }).files);
+const packets = (r: FixtureRun, corpus: FixtureRun['produced']['corpus']) => Promise.all(['reviewer', 'sre'].map(async (who) =>
+  (await reviewPacket({ ingest: { ...r.produced, corpus }, authority: r.authority, principal: r.authority.principal(who) })).files));
 
 /** T07, T12 and T13 against the fenced copy itself (read directly: the serving path refuses while fenced). */
 async function gates(L: Ledger, t: string): Promise<string[]> {
   const c = await L.corpus(t);
   const out: string[] = [];
   if (c.items.some((i) => i.id === ITEM99) || c.revisions.some((r) => r.itemId === ITEM99)) out.push('T12: deleted item present');
-  const sre = authorizedView(c, run.authority.principal('sre'), new PolicyBroker(run.authority), ['retrieve', 'cite', 'export']);
+  const sre = await authorizedView(c, run.authority.principal('sre'), new PolicyBroker(run.authority), ['retrieve', 'cite', 'export']);
   if (sre.revisions.some((r) => r.itemId === ITEM99)) out.push('T07: deleted item visible');
-  if (JSON.stringify(packets(run, c)) !== JSON.stringify(packets(absent, absent.produced.corpus))) out.push('T13: output differs from absent');
+  if (JSON.stringify(await packets(run, c)) !== JSON.stringify(await packets(absent, absent.produced.corpus))) out.push('T13: output differs from absent');
   return out;
 }
 
@@ -67,7 +67,7 @@ test('drill: backup, delete, restore the older file → fenced until replay, the
     assert.deepEqual([r.state, r.failures, r.report.replayed], ['open', [], 1]);
     assert.deepEqual((await L.state(t, 'restore_fence')).map((f) => [f.backupId, f.state]), [['nightly-1', 'open']]);
     const served = await loadIngest(L, t, undefined, log);
-    assert.deepEqual(packets(run, served.corpus), packets(absent, absent.produced.corpus));
+    assert.deepEqual(await packets(run, served.corpus), await packets(absent, absent.produced.corpus));
   } finally { await L.close(); }
 });
 

@@ -197,7 +197,7 @@ export class ConfluenceConnector implements Connector {
     return bytes.length > MAX_BYTES ? null : bytes;
   }
 
-  authorize(principal: Principal, ref: SourceRef, purpose: Purpose): Decision { return this.#authority?.check(principal, ref, purpose) ?? 'unknown'; }
+  async authorize(principal: Principal, ref: SourceRef, purpose: Purpose): Promise<Decision> { return this.#authority?.check(principal, ref, purpose) ?? 'unknown'; }
 }
 
 export interface AuthorityOptions {
@@ -208,15 +208,16 @@ export interface AuthorityOptions {
 
 /**
  * Query-time authority from delegated reads as the end user: Confluence itself applies space
- * permissions and page and inherited ancestor restrictions to the read. `check` is synchronous, so
- * `verify` performs the reads for one request and `check` answers only from them, within a short
- * TTL; anything unverified, failed or expired is `unknown` (fail closed). Recheck = verify again.
+ * permissions and page and inherited ancestor restrictions to the read. `check` answers from a
+ * decision younger than the TTL, else reads as the user; `verify` reads a request's refs again up
+ * front and bumps the epoch. A failed read or missing user token is `unknown` (fail closed).
  */
 export class ConfluenceAuthority implements SourceAuthority {
   readonly instance: string;
   readonly #c: Client;
   readonly #o: AuthorityOptions;
-  readonly #decisions = new Map<string, Map<string, { decision: Decision; at: number }>>();
+  // The promise is cached so concurrent checks on one ref share a single read.
+  readonly #decisions = new Map<string, Map<string, { decision: Promise<Decision>; at: number }>>();
   #epoch = 1;
   constructor(cfg: ConfluenceConfig, o: AuthorityOptions) {
     this.#c = new Client(cfg);
@@ -228,14 +229,21 @@ export class ConfluenceAuthority implements SourceAuthority {
   /** Delegated reads for one request; replaces this principal's earlier decisions. */
   async verify(principal: Principal, refs: SourceRef[]): Promise<void> {
     this.#epoch++;
-    const now = this.#o.now ?? Date.now;
-    const table = new Map<string, { decision: Decision; at: number }>();
+    const table = new Map<string, { decision: Promise<Decision>; at: number }>();
     this.#decisions.set(who(principal), table);
-    const creds = await this.#o.userCredentials(principal).catch(() => null);
-    for (const ref of refs) {
-      if (ref.instance !== this.instance || table.has(what(ref))) continue;
-      table.set(what(ref), { decision: creds ? await this.#read(ref, creds) : 'unknown', at: now() });
-    }
+    for (const ref of refs) if (ref.instance === this.instance && !table.has(what(ref))) await this.#load(principal, ref);
+  }
+
+  /** One delegated read; a changed answer for a ref bumps the epoch, as `verify` does. */
+  #load(principal: Principal, ref: SourceRef): Promise<Decision> {
+    let table = this.#decisions.get(who(principal));
+    if (!table) this.#decisions.set(who(principal), table = new Map());
+    const prev = table.get(what(ref))?.decision;
+    const decision = this.#o.userCredentials(principal).catch(() => null)
+      .then((creds) => (creds ? this.#read(ref, creds) : 'unknown' as const))
+      .then(async (d) => { if (prev && d !== await prev) this.#epoch++; return d; });
+    table.set(what(ref), { decision, at: (this.#o.now ?? Date.now)() });
+    return decision;
   }
 
   async #read(ref: SourceRef, creds: TokenProvider): Promise<Decision> {
@@ -250,11 +258,11 @@ export class ConfluenceAuthority implements SourceAuthority {
     }
   }
 
-  check(principal: Principal, ref: SourceRef, purpose: Purpose): Decision {
+  async check(principal: Principal, ref: SourceRef, purpose: Purpose): Promise<Decision> {
     if (ref.instance !== this.instance) return 'unknown';
     if (!this.#o.purposes.includes(purpose)) return 'deny';
     const d = this.#decisions.get(who(principal))?.get(what(ref));
-    return d && (this.#o.now ?? Date.now)() - d.at <= (this.#o.ttlMs ?? 30_000) ? d.decision : 'unknown';
+    return d && (this.#o.now ?? Date.now)() - d.at <= (this.#o.ttlMs ?? 30_000) ? d.decision : this.#load(principal, ref);
   }
 }
 const who = (p: Principal) => JSON.stringify([p.tenant, p.issuer, p.subject]);

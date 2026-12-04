@@ -147,7 +147,7 @@ export class GithubConnector implements Connector {
     return bytes;
   }
 
-  authorize(principal: Principal, ref: SourceRef, purpose: Purpose): Decision { return this.#authority?.check(principal, ref, purpose) ?? 'unknown'; }
+  async authorize(principal: Principal, ref: SourceRef, purpose: Purpose): Promise<Decision> { return this.#authority?.check(principal, ref, purpose) ?? 'unknown'; }
 
   // ---- internals ----
 
@@ -321,12 +321,13 @@ export class GithubConnector implements Connector {
 /**
  * Delegated repository access (FR-004): GitHub answers, per caller and repository, through
  * `GET /repos/{owner}/{repo}/collaborators/{username}/permission` with the installation token.
- * `check` is synchronous (the broker's port), so a request calls `refresh` first and again before
- * its final check; decisions older than `maxAgeMs`, missing, or failed are 'unknown' (fail closed).
+ * `check` answers from a decision younger than `maxAgeMs`, else asks GitHub; `refresh` asks again
+ * for every selected repository. Unselected repositories, failures and timeouts are 'unknown' (fail closed).
  */
 export class GithubAuthority implements SourceAuthority {
   readonly #o: { instance: string; repos: GithubRepo[]; api: GithubApi; users: GithubUser[]; maxAgeMs: number; now: () => number };
-  readonly #decisions = new Map<string, { decision: Decision; at: number }>();
+  // The promise is cached so concurrent checks on one repository share a single request.
+  readonly #decisions = new Map<string, { decision: Promise<Decision>; at: number }>();
   #epoch = 1;
   constructor(o: { instance: string; repos: GithubRepo[]; api: GithubApi; users: GithubUser[]; maxAgeMs?: number; now?: () => number }) {
     this.#o = { ...o, maxAgeMs: o.maxAgeMs ?? 30_000, now: o.now ?? Date.now };
@@ -335,18 +336,22 @@ export class GithubAuthority implements SourceAuthority {
 
   /** Ask GitHub for this principal's access to every selected repository; a changed answer bumps the epoch. */
   async refresh(principal: Principal): Promise<void> {
-    for (const r of this.#o.repos) {
-      const key = `${principal.issuer}|${principal.subject}|${r.id}`;
-      const decision = await this.#ask(principal, r);
-      if (this.#decisions.get(key)?.decision !== decision) this.#epoch++;
-      this.#decisions.set(key, { decision, at: this.#o.now() });
-    }
+    await Promise.all(this.#o.repos.map((r) => this.#load(principal, r)));
   }
 
-  check(principal: Principal, ref: SourceRef, _purpose: Purpose): Decision {
-    if (ref.instance !== this.#o.instance) return 'unknown';
-    const d = this.#decisions.get(`${principal.issuer}|${principal.subject}|${ref.scope}`);
-    return d && this.#o.now() - d.at <= this.#o.maxAgeMs ? d.decision : 'unknown';
+  async check(principal: Principal, ref: SourceRef, _purpose: Purpose): Promise<Decision> {
+    const r = this.#o.repos.find((x) => String(x.id) === ref.scope);
+    if (ref.instance !== this.#o.instance || !r) return 'unknown';
+    const d = this.#decisions.get(`${principal.issuer}|${principal.subject}|${r.id}`);
+    return d && this.#o.now() - d.at <= this.#o.maxAgeMs ? d.decision : this.#load(principal, r);
+  }
+
+  #load(principal: Principal, r: GithubRepo): Promise<Decision> {
+    const key = `${principal.issuer}|${principal.subject}|${r.id}`;
+    const prev = this.#decisions.get(key)?.decision;
+    const decision = this.#ask(principal, r).then(async (d) => { if (d !== await prev) this.#epoch++; return d; });
+    this.#decisions.set(key, { decision, at: this.#o.now() });
+    return decision;
   }
 
   async #ask(principal: Principal, r: GithubRepo): Promise<Decision> {

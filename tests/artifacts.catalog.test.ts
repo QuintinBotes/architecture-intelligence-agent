@@ -23,10 +23,10 @@ before(async () => {
 });
 after(async () => { await reviewed.cleanup(); await cataloged.cleanup(); rmSync(work, { recursive: true, force: true }); });
 
-const packet = (run: FixtureRun) => reviewPacket({ ingest: run.ingest, authority: run.authority, principal: run.authority.principal('reviewer') }).files;
+const packet = async (run: FixtureRun) => (await reviewPacket({ ingest: run.ingest, authority: run.authority, principal: run.authority.principal('reviewer') })).files;
 
-test('SC-001: the checkout packet is byte-identical with components and APIs from catalog evidence', () => {
-  assert.deepEqual(packet(cataloged), packet(reviewed));
+test('SC-001: the checkout packet is byte-identical with components and APIs from catalog evidence', async () => {
+  assert.deepEqual(await packet(cataloged), await packet(reviewed));
 });
 
 test('catalog entries supply the API title, the definition file and component locations', () => {

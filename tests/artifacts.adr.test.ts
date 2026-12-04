@@ -69,7 +69,7 @@ test('checkout ADR-7: the proposed v6 forms no target, the accepted v7 does and 
 
 // #50 (T13): supersession is applied inside the requester's authorized view, so an ADR the requester
 // cannot see, or one that was purged, changes nothing they see.
-test('a hidden or purged accepted ADR does not remove a target the requester can see (#50)', () => {
+test('a hidden or purged accepted ADR does not remove a target the requester can see (#50)', async () => {
   const authority = new FixtureAuthority(loadJson<AuthorityConfig>(fixturePath('checkout', 'authority.json')));
   const corpus = (withAdr: boolean) => {
     const b = builder(loadJson<Mappings>(fixturePath('checkout', 'mappings.json')));
@@ -80,12 +80,12 @@ test('a hidden or purged accepted ADR does not remove a target the requester can
     deriveTargetRules(b);
     return b.c;
   };
-  const view = (c: Corpus, who: string) => authorizedView(c, authority.principal(who), new PolicyBroker(authority), ['retrieve']);
+  const view = async (c: Corpus, who: string) => await authorizedView(c, authority.principal(who), new PolicyBroker(authority), ['retrieve']);
   const targets = (v: Corpus) => v.snapshots.filter((s) => s.state === 'target').map((s) => s.label).sort();
   const [present, absent] = [corpus(true), corpus(false)];
-  assert.equal(stableStringify(view(present, 'reviewer')), stableStringify(view(absent, 'reviewer')), 'hidden ADR present vs absent: identical view');
-  assert.deepEqual(targets(view(present, 'reviewer')), ['wiki-a page 81 v7']);
-  assert.deepEqual(targets(view(present, 'sre')), ['wiki-a page 900 v1'], 'a requester who can see the ADR sees the supersession');
+  assert.equal(stableStringify(await view(present, 'reviewer')), stableStringify(await view(absent, 'reviewer')), 'hidden ADR present vs absent: identical view');
+  assert.deepEqual(targets(await view(present, 'reviewer')), ['wiki-a page 81 v7']);
+  assert.deepEqual(targets(await view(present, 'sre')), ['wiki-a page 900 v1'], 'a requester who can see the ADR sees the supersession');
   for (const i of present.items) if (i.nativeId === '900') i.lifecycle = 'deleted';
-  assert.equal(stableStringify(view(present, 'sre')), stableStringify(view(absent, 'sre')), 'purged ADR present vs absent: identical view');
+  assert.equal(stableStringify(await view(present, 'sre')), stableStringify(await view(absent, 'sre')), 'purged ADR present vs absent: identical view');
 });

@@ -22,7 +22,7 @@ export interface Connector {
   discover(scope: string, cursor?: string): Promise<Page<ItemRef>>;
   /** Bytes of one revision; null when over the size cap (flagged, never truncated). */
   read(ref: ItemRef): Promise<Buffer | null>;
-  authorize(principal: Principal, ref: SourceRef, purpose: Purpose): Decision;
+  authorize(principal: Principal, ref: SourceRef, purpose: Purpose): Promise<Decision>;
   /** Changes at or after `since`, ordered by (at, nativeId, revision). A cursor carries its own query. */
   changes(scope: string, since?: string, cursor?: string): Promise<Page<Change>>;
   reconcile(scope: string, cursor?: string): Promise<Page<Access>>;

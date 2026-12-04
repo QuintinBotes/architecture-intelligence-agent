@@ -1,7 +1,7 @@
 // Optional synthesis step (feature 014, ADR-007). Off by default: the packet is returned exactly as
 // reviewPacket built it and nothing is sent. 'approved' still sends nothing unless the egress gate
 // allows, and every failure (gate, budget, deadline, invalid answer) ends in the template output.
-import { sourceRef } from '../authz.ts';
+import { allowsAll, sourceRef } from '../authz.ts';
 import type { Purpose } from '../model.ts';
 import { reviewPacket, type Packet, type PacketRequest } from '../packet.ts';
 import { PolicyBroker } from '../policy/broker.ts';
@@ -54,15 +54,15 @@ const INSTRUCTIONS = [
 ].join('\n');
 
 export async function reviewWithSynthesis(req: PacketRequest, opts: SynthesisOptions = {}): Promise<{ packet: Packet; files: Record<string, string>; synthesis?: SynthesisResult }> {
-  const out = reviewPacket(req);
+  const out = await reviewPacket(req);
   if (opts.synthesis !== 'approved') return out;
   const broker = new PolicyBroker(req.authority, req.audit);
   const result = await synthesize(req, out.packet, broker, opts);
   // Recheck before returning (constitution III); on change recompute from still-authorized inputs.
   const v = out.packet.view;
   const revs = new Set([...out.packet.cited.map((s) => findById(v.spans, s)!.revisionId), ...v.revisions.map((r) => r.id)]);
-  const still = [...revs].every((rid) => PURPOSES.every((p) => broker.allows(req.principal, sourceRef(v, findById(v.revisions, rid)!), p)));
-  return still ? attach(out.packet, result) : attach(reviewPacket(req).packet, fallback('AUTHORIZATION_CHANGED'));
+  const still = await allowsAll(broker, req.principal, [...revs].map((rid) => sourceRef(v, findById(v.revisions, rid)!)), PURPOSES);
+  return still ? attach(out.packet, result) : attach((await reviewPacket(req)).packet, fallback('AUTHORIZATION_CHANGED'));
 }
 
 const fallback = (reason: string, spansSent = 0): SynthesisResult => ({
@@ -73,7 +73,7 @@ const fallback = (reason: string, spansSent = 0): SynthesisResult => ({
 async function synthesize(req: PacketRequest, packet: Packet, broker: PolicyBroker, opts: SynthesisOptions): Promise<SynthesisResult> {
   let provider: ProviderPort;
   try { provider = opts.provider ?? new HttpsProvider(opts.approval); } catch { return fallback('NOT_APPROVED'); }
-  const gate = egressGate({ packet, principal: req.principal, broker, approval: opts.approval, provider, allowedRegions: opts.allowedRegions ?? [] });
+  const gate = await egressGate({ packet, principal: req.principal, broker, approval: opts.approval, provider, allowedRegions: opts.allowedRegions ?? [] });
   if ('denied' in gate) return fallback(gate.denied);
   const a = opts.approval as Approval;
   const budget = opts.budget ?? new Budget(a.spendCapUsd);

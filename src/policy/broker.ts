@@ -1,6 +1,6 @@
-// The policy broker: the one path to source authorization (FR-005). Every decision is asked live of
-// the source authority and nothing is cached, so no grant outlives its request. Offline, failing
-// or unrecognized answers become 'unknown', and only 'allow' allows (FR-004).
+// The policy broker: the one path to source authorization (FR-005). Every decision is asked of the
+// source authority and the broker caches nothing; a live authority answers within its short TTL.
+// Offline, failing or unrecognized answers become 'unknown', and only 'allow' allows (FR-004).
 import type { SourceAuthority, SourceRef } from '../authz.ts';
 import type { Decision, Principal, Purpose } from '../model.ts';
 import type { AuditLog } from './audit.ts';
@@ -15,10 +15,10 @@ export class PolicyBroker {
 
   get epoch() { return this.#authority.epoch; }
 
-  decide(principal: Principal, ref: SourceRef, purpose: Purpose): { result: Decision; epoch: number } {
+  async decide(principal: Principal, ref: SourceRef, purpose: Purpose): Promise<{ result: Decision; epoch: number }> {
     let result: Decision = 'unknown';
     try {
-      const r = this.#authority.check(principal, ref, purpose);
+      const r = await this.#authority.check(principal, ref, purpose);
       if (r === 'allow' || r === 'deny') result = r;
     } catch { /* source outage: unknown */ }
     const epoch = this.#authority.epoch;
@@ -26,7 +26,7 @@ export class PolicyBroker {
     return { result, epoch };
   }
 
-  allows(principal: Principal, ref: SourceRef, purpose: Purpose): boolean {
-    return this.decide(principal, ref, purpose).result === 'allow';
+  async allows(principal: Principal, ref: SourceRef, purpose: Purpose): Promise<boolean> {
+    return (await this.decide(principal, ref, purpose)).result === 'allow';
   }
 }

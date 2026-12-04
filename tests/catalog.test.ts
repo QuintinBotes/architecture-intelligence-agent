@@ -86,7 +86,7 @@ describe('T08 / SC-001 no forced match (publish-subscribe detector)', () => {
   test('runs over the checkout authorized view: one visible subscriber, so it abstains', async () => {
     const run = await ingestFixture();
     try {
-      const view = authorizedView(run.ingest.corpus, run.authority.principal('reviewer'), new PolicyBroker(run.authority), ['retrieve', 'cite']);
+      const view = await authorizedView(run.ingest.corpus, run.authority.principal('reviewer'), new PolicyBroker(run.authority), ['retrieve', 'cite']);
       const d = detect(view, PUBSUB);
       assert.equal(d.result, 'abstain');
       assert.ok(d.hypotheses.every((h) => h.status === 'abstain' && h.state === 'target'));

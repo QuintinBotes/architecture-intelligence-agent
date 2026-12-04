@@ -275,7 +275,7 @@ async function authority(t: TestContext, purposes: Purpose[] = ['retrieve', 'cit
   const refs = corpus.revisions.map((r) => sourceRef(corpus, r));
   const pagesFor = async (name: string, recheck = true) => {
     if (recheck) await auth.verify(who(name), refs);
-    return authorizedView(corpus, who(name), new PolicyBroker(auth), ['retrieve']).items.map((i) => i.nativeId).sort();
+    return (await authorizedView(corpus, who(name), new PolicyBroker(auth), ['retrieve'])).items.map((i) => i.nativeId).sort();
   };
   return { ...s, auth, corpus, refs, pagesFor, tick: (ms: number) => { now += ms; } };
 }
@@ -295,7 +295,7 @@ test('removal during a query: the recheck before output sees the new restriction
   assert.deepEqual(await pagesFor('alice'), ['2101'], 'recheck before output');
   assert.ok(auth.epoch > epoch);
   const r2001 = corpus.revisions.filter((r) => r.sourceLocator.includes('/2001/')).map((r) => sourceRef(corpus, r));
-  assert.ok(r2001.every((r) => auth.check(who('alice'), r, 'retrieve') === 'deny'));
+  for (const r of r2001) assert.equal(await auth.check(who('alice'), r, 'retrieve'), 'deny');
 });
 
 test('a group removed from a space removes that space\'s content on the next query (US2-2)', async (t) => {
@@ -304,18 +304,29 @@ test('a group removed from a space removes that space\'s content on the next que
   assert.deepEqual(await pagesFor('alice'), ['2001']);
 });
 
-test('unknown fails closed: outage, missing user token, unverified ref, expired decision; purpose policy denies', async (t) => {
-  const { srv, auth, refs, pagesFor, tick } = await authority(t, ['retrieve']);
+test('unknown fails closed: outage, missing user token; purpose policy denies', async (t) => {
+  const { srv, auth, refs, pagesFor } = await authority(t, ['retrieve']);
   srv.faults.push({ path: /^\/wiki\/api\/v2\/pages\//, status: 500, times: 1000 });
   await auth.verify(who('alice'), refs);
-  assert.ok(refs.every((r) => auth.check(who('alice'), r, 'retrieve') === 'unknown'));
+  for (const r of refs) assert.equal(await auth.check(who('alice'), r, 'retrieve'), 'unknown');
   srv.faults.length = 0;
   assert.deepEqual(await pagesFor('mallory'), [], 'no delegated token: unknown');
-  assert.ok(refs.every((r) => auth.check(who('bob'), r, 'retrieve') === 'unknown'), 'bob was never verified');
   assert.deepEqual(await pagesFor('alice'), ['2001', '2101']);
-  assert.equal(auth.check(who('alice'), refs.find((r) => r.nativeId === '2101')!, 'cite'), 'deny', 'cite is not an allowed purpose');
+  assert.equal(await auth.check(who('alice'), refs.find((r) => r.nativeId === '2101')!, 'cite'), 'deny', 'cite is not an allowed purpose');
+});
+
+test('#43: a cache miss reads as the user, within the TTL the cache answers, an expired decision is read again, a failed read denies', async (t) => {
+  const { srv, pagesFor, tick } = await authority(t, ['retrieve']);
+  const reads = () => srv.log.filter((e) => e.token === TOKENS.bob && /\/pages\/\d+/.test(e.url)).length;
+  assert.deepEqual(await pagesFor('bob', false), ['2001', '2002', '2003', '2101'], 'never verified: decided by reads on the miss');
+  const n = reads();
+  assert.ok(n > 0);
+  assert.deepEqual(await pagesFor('bob', false), ['2001', '2002', '2003', '2101']);
+  assert.equal(reads(), n, 'answered from the cache within the TTL');
   tick(1001);
-  assert.deepEqual(await pagesFor('alice', false), [], 'a decision does not outlive its request');
+  srv.faults.push({ path: /^\/wiki\/api\/v2\/pages\//, status: 500, times: 1000 });
+  assert.deepEqual(await pagesFor('bob', false), [], 'expired: read again, and the failed reads are unknown');
+  assert.equal(reads(), 2 * n);
 });
 
 test('a page moved to another space is denied until a fresh sync, even when the user can read it', async (t) => {

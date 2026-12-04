@@ -28,12 +28,12 @@ function keyOf(r: FixtureRun, spanId: string) {
 }
 
 /** Authorize and query; the first call is cold, later identical calls are warm. */
-function measure(r: FixtureRun, q: Question) {
+async function measure(r: FixtureRun, q: Question) {
   const ms: number[] = [];
   let hits: string[] = [];
   for (let i = 0; i <= WARM; i++) {
     const t = performance.now();
-    const view = authorizedView(r.ingest.corpus, r.authority.principal(q.principal), new PolicyBroker(r.authority), ['retrieve']);
+    const view = await authorizedView(r.ingest.corpus, r.authority.principal(q.principal), new PolicyBroker(r.authority), ['retrieve']);
     hits = queryEvidence(view, { concern: q.id, query: q.query, limit: 10 }, { asOf: r.ingest.scenario.asOf }).hits.map((h) => keyOf(r, h.spanHandle));
     ms.push(performance.now() - t);
   }
@@ -42,9 +42,11 @@ function measure(r: FixtureRun, q: Question) {
 
 const pct = (xs: number[], p: number) => { const s = [...xs].sort((a, b) => a - b); return +s[Math.min(s.length - 1, Math.floor(p * s.length))].toFixed(3); };
 
-test('records recall@10, MRR and cold/warm latency (T10 baseline)', () => {
-  const rows = questions.map((q) => {
-    const m = measure(present, q), a = measure(absent, q);
+test('records recall@10, MRR and cold/warm latency (T10 baseline)', async () => {
+  const measured: Awaited<ReturnType<typeof measure>>[][] = [];
+  for (const q of questions) measured.push([await measure(present, q), await measure(absent, q)]); // one at a time, so latencies do not overlap
+  const rows = questions.map((q, i) => {
+    const [m, a] = measured[i];
     const found = q.relevant.filter((k) => m.hits.includes(k)).length;
     const first = m.hits.findIndex((k) => q.relevant.includes(k));
     return { id: q.id, type: q.type, principal: q.principal, hits: m.hits.length,

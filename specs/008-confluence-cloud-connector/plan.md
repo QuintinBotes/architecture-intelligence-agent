@@ -82,9 +82,13 @@ the worker for a fresh decision (item parents are immutable on main).
   version and listed space, else forbidden (hide). Non-storage representations are malformed.
 - **Errors**: 429/503 → rate-limited with Retry-After; other 5xx and timeouts → timeout; 401/403
   → forbidden (never retried); 404 → not-found; 3xx and off-allowlist links → malformed.
-- **Authority**: `SourceAuthority.check` is synchronous, so `verify(principal, refs)` performs the
-  delegated reads for one request and `check` answers from that request's decisions only (TTL,
-  per subject; anything unverified is `unknown`). Recheck before output = verify again.
+- **Authority**: `check` answers from a delegated read at most the TTL (30 s) old, per subject
+  and ref, else reads as the user; a failed read or missing user token is `unknown`.
+  `verify(principal, refs)` reads a request's refs again up front. Recheck before output = verify again.
+- **Async authority port (#43)**: `SourceAuthority.check` returns a promise, so a cache miss reads
+  as the user instead of answering `unknown`. `authorizedView` checks at most 16 revisions at once,
+  so misses do not flood the site. Earlier, the port was synchronous and anything `verify` had not
+  read was `unknown`.
 
 ## Complexity Tracking
 

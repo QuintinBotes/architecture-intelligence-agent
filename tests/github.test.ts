@@ -140,34 +140,46 @@ test('delegated access: only callers GitHub grants read see the repository; remo
   const broker = new PolicyBroker(authority);
   const corpus = await L.corpus(T);
   const reader = principalOf(T, ISSUER, 'sub-reader'), outsider = principalOf(T, ISSUER, 'sub-outsider'), stranger = principalOf(T, ISSUER, 'sub-none');
-  const visible = (p: typeof reader) => authorizedView(corpus, p, broker, ['retrieve', 'cite']).items.length;
+  const visible = async (p: typeof reader) => (await authorizedView(corpus, p, broker, ['retrieve', 'cite'])).items.length;
 
-  assert.equal(visible(reader), 0, 'nothing before a live decision (unknown fails closed)');
-  for (const p of [reader, outsider, stranger]) await authority.refresh(p);
-  assert.equal(visible(reader), SUPPORTED_A.length);
-  assert.equal(visible(outsider), 0, 'permission none → deny');
-  assert.equal(visible(stranger), 0, 'no GitHub identity → deny');
+  const PERM = `${R}/collaborators/reader-x/permission`;
+  const asks = () => srv.requests.filter((r) => r.path === PERM).length;
+  const ref = { instance: SCOPE, scope: '1001', nativeId: '1001:src/pay.py', revision: A, isCurrent: true };
 
-  // Access removed mid-query: the next answer comes only from the final check's refresh.
-  srv.set(`GET ${R}/collaborators/reader-x/permission`, { status: 200, body: { permission: 'none', user: { login: 'reader-x', id: 501 } } });
+  // A cache miss asks GitHub (#43); every file of the repository shares that one answer.
+  assert.equal(await visible(reader), SUPPORTED_A.length, 'decided live on the first check');
+  assert.equal(asks(), 1, 'one request for the whole view, not one per file');
+  assert.equal(await visible(reader), SUPPORTED_A.length);
+  assert.equal(asks(), 1, 'answered from the cache within maxAgeMs');
+  assert.equal(await visible(outsider), 0, 'permission none → deny');
+  assert.equal(await visible(stranger), 0, 'no GitHub identity → deny');
+  assert.equal(await authority.check(reader, { ...ref, scope: '9999', nativeId: '9999:a.py' }, 'retrieve'), 'unknown', 'an unselected repository is never asked');
+
+  // Access removed mid-query: the final check's refresh sees it.
+  srv.set(`GET ${PERM}`, { status: 200, body: { permission: 'none', user: { login: 'reader-x', id: 501 } } });
   const epoch = authority.epoch;
   await authority.refresh(reader);
-  assert.equal(visible(reader), 0);
+  assert.equal(await visible(reader), 0);
   assert.ok(authority.epoch > epoch, 'a changed decision bumps the policy epoch');
 
-  // Failure, a reused login and a stale answer are all unknown.
+  // An expired decision is asked again; a failure or a reused login is unknown (fail closed).
   for (const reply of [{ status: 502, body: {} }, { status: 200, body: { permission: 'admin', user: { login: 'reader-x', id: 999 } } }]) {
-    srv.set(`GET ${R}/collaborators/reader-x/permission`, reply);
-    await authority.refresh(reader);
-    assert.equal(authority.check(reader, { instance: SCOPE, scope: '1001', nativeId: '1001:src/pay.py', revision: A, isCurrent: true }, 'retrieve'), 'unknown');
+    srv.set(`GET ${PERM}`, reply);
+    now += 31_000;
+    const before = asks();
+    assert.equal(await authority.check(reader, ref, 'retrieve'), 'unknown');
+    assert.equal(asks(), before + 1, 'the expired decision was asked again');
   }
-  srv.clear(`GET ${R}/collaborators/reader-x/permission`);
-  await authority.refresh(reader);
-  assert.equal(visible(reader), SUPPORTED_A.length);
+  srv.clear(`GET ${PERM}`);
   now += 31_000;
-  assert.equal(visible(reader), 0, 'decisions do not outlive their request');
+  assert.equal(await visible(reader), SUPPORTED_A.length, 'asked again after expiry');
   const gh = new GithubConnector({ instance: SCOPE, repos: [shop(A)], api: api(srv), authority });
-  assert.equal(gh.authorize(reader, { instance: SCOPE, scope: '1001', nativeId: '1001:src/pay.py', revision: A, isCurrent: true }, 'retrieve'), 'unknown');
+  assert.equal(await gh.authorize(reader, ref, 'retrieve'), 'allow');
+
+  // A source that never answers is unknown once the client times out.
+  srv.set(`GET ${PERM}`, { status: 200, hang: true });
+  const slow = new GithubAuthority({ instance: SCOPE, repos: [shop(A)], api: api(srv, { timeoutMs: 200 }), users });
+  assert.equal(await slow.check(reader, ref, 'retrieve'), 'unknown');
 }));
 
 test('rate limits map to the retry contract; 403 is final and never retried', async () => {

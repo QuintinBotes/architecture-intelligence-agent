@@ -114,7 +114,7 @@ const coverageOf = (revs: Revision[]): Coverage =>
 
 export function createService(deps: ServiceDeps): Service {
   const key = deps.auditKey ?? randomBytes(32).toString('hex');
-  const gated = <Req, Res>(op: Operation, body: (c: Ctx, req: Req) => Res) => async (token: string, req: Req): Promise<Res> => {
+  const gated = <Req, Res>(op: Operation, body: (c: Ctx, req: Req) => Res | Promise<Res>) => async (token: string, req: Req): Promise<Res> => {
     // Before input or tenant data is touched; a rejection is recorded only in the tenant-less partition.
     const principal = await authenticateAudited(token, deps.trust, Date.now() / 1000, key, (events) => deps.ledger.appendAudit(SYSTEM_PARTITION, events));
     const audit = new AuditLog(key, principal.tenant, randomUUID(), undefined, deps.auditKey !== undefined);
@@ -124,7 +124,7 @@ export function createService(deps: ServiceDeps): Service {
       validate(op, req);
       const ingest = await loadIngest(deps.ledger, principal.tenant, undefined, deps.tombstoneLog);
       versions = ingest.versions;
-      return body({ principal, ingest, audit, broker: new PolicyBroker(deps.authority, audit), asOf: ingest.scenario.asOf }, req);
+      return await body({ principal, ingest, audit, broker: new PolicyBroker(deps.authority, audit), asOf: ingest.scenario.asOf }, req);
     } catch (e) {
       errorClass = e instanceof PublicError ? e.code : 'INTERNAL';
       throw e;
@@ -137,16 +137,16 @@ export function createService(deps: ServiceDeps): Service {
   const wf = (c: Ctx): WorkflowContext => ({ ingest: c.ingest, authority: deps.authority, principal: c.principal, audit: c.audit, hooks: deps.hooks });
 
   return {
-    queryEvidence: gated('queryEvidence', (c, req: EvidenceRequest) => queryEvidence(view(c, ['retrieve']), req, c)),
-    impactPaths: gated('impactPaths', (c, req: PathsRequest) => impactPaths(view(c, ['retrieve']), req, c)),
+    queryEvidence: gated('queryEvidence', async (c, req: EvidenceRequest) => queryEvidence(await view(c, ['retrieve']), req, c)),
+    impactPaths: gated('impactPaths', async (c, req: PathsRequest) => impactPaths(await view(c, ['retrieve']), req, c)),
 
     // Feature 012 workflows: the same typed errors and view recheck as `archintel workflow compare|cite`.
-    compareSnapshots: gated('compareSnapshots', (c, req: CompareRequest): CompareResult =>
+    compareSnapshots: gated('compareSnapshots', (c, req: CompareRequest): Promise<CompareResult> =>
       compareSnapshots(wf(c), { ...req, mappingVersion: req.mappingVersion ?? c.ingest.versions.mappings })),
 
-    draftPacket: gated('draftPacket', (c, req: DraftRequest): DraftResult => {
+    draftPacket: gated('draftPacket', async (c, req: DraftRequest): Promise<DraftResult> => {
       // The same authorize → build → recheck-before-render loop as `archintel review`.
-      const { packet, files } = reviewPacket({ ingest: c.ingest, authority: deps.authority, principal: c.principal, audit: c.audit, constraints: req.constraints, hooks: deps.hooks });
+      const { packet, files } = await reviewPacket({ ingest: c.ingest, authority: deps.authority, principal: c.principal, audit: c.audit, constraints: req.constraints, hooks: deps.hooks });
       const coverage = packet.abstained ? 'unsupported' : coverageOf(packet.view.revisions);
       return {
         schemaVersion: '1', requestId: requestId(c, 'draftPacket', req.constraints ?? null), asOf: c.asOf, coverage, partial: coverage === 'partial',
@@ -154,8 +154,8 @@ export function createService(deps: ServiceDeps): Service {
       };
     }),
 
-    resolveCitation: gated('resolveCitation', (c, req: CitationRequest): CitationResult => {
-      const cite = resolveCitation(wf(c), req);
+    resolveCitation: gated('resolveCitation', async (c, req: CitationRequest): Promise<CitationResult> => {
+      const cite = await resolveCitation(wf(c), req);
       const coverage = findById(c.ingest.corpus.revisions, findById(c.ingest.corpus.spans, cite.spanHandle)!.revisionId)!.coverage;
       return { schemaVersion: '1', requestId: requestId(c, 'resolveCitation', cite.spanHandle, req.purpose), asOf: c.asOf, coverage, partial: coverage === 'partial', ...cite };
     }),
