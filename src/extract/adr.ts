@@ -17,7 +17,7 @@ export interface MarkdownFacts {
   headings: Heading[];
   statements: Statement[];
   targetDate: string | null;
-  uninterpreted: number; // sentences in decision/finding sections no rule matched
+  uninterpreted: Record<string, number>; // per section heading: sentences or diagram lines in decision/finding sections no rule matched
 }
 
 const NAME = String.raw`([A-Za-z][\w.\-]*)`;
@@ -35,8 +35,12 @@ const RULES: { re: RegExp; build: (m: RegExpExecArray) => Omit<Statement, 'line'
 ];
 const style = (w: string) => (w.toLowerCase() === 'asynchronously' ? 'async-event' : 'sync');
 const INTERPRETED_SECTIONS = /^(decision|decision outcome|findings|current state)$/i;
+// Mermaid sequence diagrams: solid arrows are calls (`-)` async); dotted arrows are replies and are not read.
+const ARROW = /^(.+?)\s*(-->>|--\)|-->|->>|-\)|->)\s*[+-]?\s*([^:]+?)\s*(?::\s*(.*?))?$/;
+const PARTICIPANT = /^(?:participant|actor)\s+(.+?)(?:\s+as\s+(.+?))?$/i;
 
-export function extractMarkdown(text: string): MarkdownFacts {
+/** `idsOf` gives the reviewed mapping ids a name resolves to; diagram participants must resolve to exactly one. */
+export function extractMarkdown(text: string, idsOf: (name: string) => string[] = () => []): MarkdownFacts {
   const lines = text.split('\n');
   let body = 0;
   let frontmatter: Record<string, string> = {};
@@ -92,21 +96,46 @@ export function extractMarkdown(text: string): MarkdownFacts {
     headings.filter((h) => h.startLine <= line && line <= h.endLine).sort((a, b) => b.level - a.level)[0] ?? null;
 
   const statements: Statement[] = [];
-  let uninterpreted = 0;
+  const uninterpreted: Record<string, number> = {};
   let targetDate: string | null = null;
   let envHeading: Heading | null = null, env: string | undefined;
+  // An open fenced block: its marker, info string, whether it is a sequence diagram (null until its first line), participant labels.
+  let fence: { marker: string; info: string; seq: boolean | null; labels: Map<string, string> } | null = null;
+  const resolved = (n: string | undefined) => (n && idsOf(n).length === 1 ? n : undefined);
   for (let i = body; i < visible.length; i++) {
     const raw = visible[i].trim();
+    const f = /^(`{3,}|~{3,})\s*(.*)$/.exec(raw);
+    if (fence && f && raw.startsWith(fence.marker) && !f[2]) { fence = null; continue; }
+    if (!fence && f) { fence = { marker: f[1], info: f[2].toLowerCase(), seq: null, labels: new Map() }; continue; }
     if (!raw || raw.startsWith('#')) continue;
     const heading = headingAt(i + 1);
     if (!heading || !INTERPRETED_SECTIONS.test(heading.text)) continue;
     if (heading !== envHeading) { envHeading = heading; env = undefined; }
+    const skip = () => { uninterpreted[heading.text] = (uninterpreted[heading.text] ?? 0) + 1; };
+    if (fence) {
+      if (raw.startsWith('%%')) continue;
+      if (fence.seq === null) { fence.seq = fence.info === 'mermaid' && raw === 'sequenceDiagram'; if (fence.seq) continue; }
+      if (!fence.seq) { skip(); continue; }
+      const p = PARTICIPANT.exec(raw);
+      if (p) { if (p[2]) fence.labels.set(p[1], p[2]); continue; }
+      const a = ARROW.exec(raw);
+      if (!a) { skip(); continue; }
+      const name = (x: string) => resolved(fence!.labels.get(x)) ?? resolved(x);
+      const from = name(a[1]), to = name(a[3]);
+      const event = [to, a[4]].find((n) => resolved(n) && idsOf(n!)[0].startsWith('event:'));
+      // Unresolved participants, self-arrows and dotted replies are counted, never guessed at.
+      if (a[2].startsWith('--') || !from || !(to || event) || a[1] === a[3] || (!event && idsOf(from)[0] === idsOf(to!)[0])) { skip(); continue; }
+      const base = { subject: from, env, line: i + 1, heading, text: raw };
+      statements.push(event ? { ...base, predicate: 'publishes', object: event, style: 'async-event' }
+        : { ...base, predicate: 'calls', object: to!, style: a[2] === '-)' ? 'async-event' : 'sync' });
+      continue;
+    }
     for (const s of raw.split(/(?<=\.)\s+/)) {
       const sentence = s.replace(/\.$/, '');
       const td = /^target date:\s*(\d{4}-(?:Q[1-4]|\d{2}(?:-\d{2})?))$/i.exec(sentence);
       if (td) { targetDate = td[1]; continue; }
       const rule = RULES.map((r) => ({ r, m: r.re.exec(sentence) })).find((x) => x.m);
-      if (!rule) { uninterpreted++; continue; }
+      if (!rule) { skip(); continue; }
       const st = rule.r.build(rule.m!);
       // md1: an environment named in a sentence applies to later sentences of the same section.
       env = st.env ?? env;

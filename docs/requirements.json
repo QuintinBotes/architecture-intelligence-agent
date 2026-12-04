@@ -60,6 +60,7 @@
         { "file": "tests/workflows.test.ts", "name": "^(compareSnapshots|history) " },
         { "file": "tests/analysis.compare.test.ts" },
         { "file": "tests/artifacts.adr.test.ts" },
+        { "file": "tests/artifacts.md-diagram.test.ts" },
         { "file": "tests/artifacts.ingest.test.ts" },
         { "file": "tests/artifacts.catalog.test.ts" }
       ],
