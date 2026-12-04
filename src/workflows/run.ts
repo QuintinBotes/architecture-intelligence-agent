@@ -67,7 +67,13 @@ export interface Sections {
   sourceEvidence: Statement[]; declaredIntent: Statement[];
   deployedBehavior: { known: boolean; text: string; observations: Statement[] };
   cited: string[];
+  /** Per capped list (sourceEvidence, declaredIntent, observations; history adds revisions): authorized matches before the cap. */
+  matched: Record<string, number>; truncated: Record<string, boolean>;
 }
+
+/** Per-list cap for ask and history, as queryEvidence caps hits: lists keep their deterministic order, then the first MAX_LIST. */
+export const MAX_LIST = 50;
+const anyTruncated = (t: Record<string, boolean>) => Object.values(t).some(Boolean);
 
 const NO_RUNTIME = new Set(['source-only', 'unspecified']);
 /** Source evidence, declared intent and runtime observations kept apart; runtime unknown unless observed. */
@@ -81,7 +87,9 @@ function sections(view: Corpus, claims: Claim[]): Sections {
   const runtime = claims.filter((k) => k.kind === 'observed' && !NO_RUNTIME.has(k.env));
   const source = claims.filter((k) => k.state === 'current' && (k.kind === 'observed' || k.kind === 'inferred') && !runtime.includes(k));
   const declared = claims.filter((k) => !runtime.includes(k) && !source.includes(k));
-  const out = { sourceEvidence: st(source), declaredIntent: st(declared), observations: st(runtime) };
+  const all = { sourceEvidence: st(source), declaredIntent: st(declared), observations: st(runtime) };
+  const out = { sourceEvidence: all.sourceEvidence.slice(0, MAX_LIST), declaredIntent: all.declaredIntent.slice(0, MAX_LIST), observations: all.observations.slice(0, MAX_LIST) };
+  const matched = Object.fromEntries(Object.entries(all).map(([k, v]) => [k, v.length]));
   return {
     sourceEvidence: out.sourceEvidence, declaredIntent: out.declaredIntent,
     deployedBehavior: {
@@ -90,6 +98,7 @@ function sections(view: Corpus, claims: Claim[]): Sections {
         : 'Unknown: no approved runtime observation is in visible evidence, so what is deployed and how it behaves is not known.',
     },
     cited: [...new Set(Object.values(out).flat().flatMap((s) => s.evidence))].sort(),
+    matched, truncated: Object.fromEntries(Object.entries(matched).map(([k, n]) => [k, n > MAX_LIST])),
   };
 }
 
@@ -121,7 +130,7 @@ export function ask(ctx: WorkflowContext, req: { question: string }): Answer {
       ? [`A source revision, decision record or catalog entry that names ${terms.length ? terms.join(', ') : 'the subject of the question'}.`, ...(RUNTIME_Q.test(req.question) ? [RUNTIME_EVIDENCE] : [])]
       : !s.deployedBehavior.known && RUNTIME_Q.test(req.question) ? [RUNTIME_EVIDENCE] : [];
     const coverage = coverageOf(view, s.cited);
-    return { ...envelope(ctx, 'ask', req.question, coverage, coverage === 'partial' || !!res?.truncated), question: req.question, abstained, wouldAnswer, ...s };
+    return { ...envelope(ctx, 'ask', req.question, coverage, coverage === 'partial' || !!res?.truncated || anyTruncated(s.truncated)), question: req.question, abstained, wouldAnswer, ...s };
   });
 }
 
@@ -143,7 +152,7 @@ export function historyAsOf(ctx: WorkflowContext, req: { asOf: string }): Histor
     }
     const effective = [...latest.values()];
     const s = sections(view, claimsIn(view, { revisionIds: effective.map((r) => r.id) } as Snapshot));
-    const revisions = effective.map((r) => {
+    const all = effective.map((r) => {
       const ref = sourceRef(view, r);
       return { instance: ref.instance, item: ref.nativeId, revision: r.nativeRevision, authoredAt: r.authoredAt! };
     }).sort(byKey((r) => `${r.instance}|${r.item}`));
@@ -151,7 +160,11 @@ export function historyAsOf(ctx: WorkflowContext, req: { asOf: string }): Histor
       ...(view.revisions.some((r) => !r.authoredAt) ? ['Revisions without an authored time are left out.'] : []),
       'Authorization is today\'s: a revision visible then but not now is not used.',
     ];
-    return { ...envelope(ctx, 'historyAsOf', req.asOf, coverageOf(view, s.cited)), at: req.asOf, revisions, limitations, ...s };
+    const matched = { ...s.matched, revisions: all.length }, truncated = { ...s.truncated, revisions: all.length > MAX_LIST };
+    return {
+      ...envelope(ctx, 'historyAsOf', req.asOf, coverageOf(view, s.cited), anyTruncated(truncated)),
+      at: req.asOf, revisions: all.slice(0, MAX_LIST), limitations, ...s, matched, truncated,
+    };
   });
 }
 

@@ -25,7 +25,8 @@ node src/cli.ts eval run --corpus eval/corpus/v1 --split dev --out build/eval-re
 | `baseline.mmd`, `target.mmd` | Paired Mermaid views; every edge names its evidence class and handles |
 | `gaps.json` | Gap rows, impact paths and every claim with premises |
 | `citations.json` | Evidence handles → source, pinned revision, selector, quote digest |
-| `proposal.md`, `adr-proposed.md` | Draft proposal and MADR-style Proposed ADR |
+| `proposal.md`, `adr-proposed.md` | Draft proposal and MADR-style Proposed ADR; per-file limitations are grouped by reason (count and three example paths) |
+| `limitations.json` | Every limitation of the run, ungrouped |
 | `manifest.json` | Versions, input digest, file digests, export notice |
 
 Try `--principal sre` (sees a restricted note) or `--principal guest` (no export right: nothing is written).

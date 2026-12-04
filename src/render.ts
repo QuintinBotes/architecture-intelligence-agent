@@ -89,6 +89,27 @@ function gapsJson(c: Ctx) {
   };
 }
 
+/** Per-file limitation lines (from ingest) and the reason class each is grouped under; capture group 1 is the path. */
+const PER_FILE: [RegExp, string][] = [
+  [/^(.+)@\S+: partial coverage \(([^:)]+).*$/, 'partial coverage ($2)'],
+  [/^(.+)@\S+ exceeds the size cap and was not read$/, 'exceeds the size cap, not read'],
+  [/^(.+)@\S+ is not UTF-8 text and was not read$/, 'not UTF-8 text, not read'],
+  [/^Extractor evidence for (.+) did not match the pinned blob and was dropped$/, 'extractor evidence did not match the pinned blob, dropped'],
+];
+
+/** Other limitations verbatim first, then per-file ones as one line per reason: count and three example paths. */
+function groupedLimitations(all: string[]): string[] {
+  const other: string[] = [], groups = new Map<string, string[]>();
+  for (const l of all) {
+    const hit = PER_FILE.find(([re]) => re.test(l));
+    if (!hit) { other.push(l); continue; }
+    const reason = l.replace(hit[0], hit[1]);
+    groups.set(reason, [...(groups.get(reason) ?? []), hit[0].exec(l)![1]]);
+  }
+  return [...other, ...[...groups].map(([reason, paths]) =>
+    `${paths.length} file${paths.length === 1 ? '' : 's'}: ${reason}, e.g. ${paths.slice(0, 3).join(', ')}; full list in limitations.json`)];
+}
+
 function proposal(c: Ctx): string {
   const p = c.p;
   const out: string[] = [];
@@ -121,7 +142,7 @@ function proposal(c: Ctx): string {
     out.push('');
   }
   out.push('## Assumptions', '', '- Entity identities rest on the reviewed mapping recorded in the manifest.', '- The target is read as written; its approval status is shown, not inferred.', '');
-  out.push('## Limitations and coverage', '', ...p.limitations.map((l) => `- ${md(l)}`), '');
+  out.push('## Limitations and coverage', '', ...groupedLimitations(p.limitations).map((l) => `- ${md(l)}`), '');
   const next = [...new Set(p.gaps.map((g) => g.nextAction))];
   out.push('## Next observation', '', ...(next.length ? next.map((n) => `- ${md(n)}`) : ['- None: no comparison was possible with visible evidence.']), '');
   if (p.options.options.length) out.push('## Rollback criteria for any migration', '', '- Any increase in lost or duplicated messages beyond the approved budget.', '- Recovery after a dependency outage exceeds the agreed time.', '');
@@ -159,6 +180,7 @@ export function renderFiles(p: Packet): Record<string, string> {
     'citations.json': stableStringify(citationsJson(c)),
     'proposal.md': proposal(c),
     'adr-proposed.md': adr(c),
+    'limitations.json': stableStringify({ schemaVersion: '1', limitations: p.limitations }),
   };
   const inputDigest = sha256(stableStringify({ revisions: p.view.revisions.map((r) => r.bodyDigest).sort(), concern: p.concern, asOf: p.asOf, versions: p.versions }));
   files['manifest.json'] = stableStringify({

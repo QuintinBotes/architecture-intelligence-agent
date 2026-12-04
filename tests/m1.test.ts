@@ -74,6 +74,30 @@ describe('packet content', () => {
     }
   });
 
+  test('per-file limitations are grouped by reason in proposal.md; the full list is in limitations.json (#71)', () => {
+    const sha = 'a'.repeat(12);
+    const perFile = [
+      ...Array.from({ length: 200 }, (_, i) => `docs/n${String(i).padStart(3, '0')}.md@${sha}: partial coverage (unsupported: no_adapter:.md)`),
+      ...Array.from({ length: 5 }, (_, i) => `img/p${i}.bin@${sha} is not UTF-8 text and was not read`),
+      ...Array.from({ length: 4 }, (_, i) => `Extractor evidence for src/x${i}.py did not match the pinned blob and was dropped`),
+      `big/blob.json@${sha} exceeds the size cap and was not read`,
+    ];
+    const ingest = { ...run.ingest, limitations: ['Wiki export wiki-x.test is partial; absence of a page is not evidence of deletion', ...perFile] };
+    const f = reviewPacket({ ingest, authority: run.authority, principal: run.authority.principal('reviewer') }).files;
+    const section = f['proposal.md'].split('## Limitations and coverage')[1].split('## Next observation')[0];
+    const lines = section.split('\n').filter((l) => l.startsWith('- '));
+    assert.match(lines[0], /Wiki export wiki-x\.test is partial/, 'non-per-file limitations stay verbatim and come first');
+    assert.ok(lines.some((l) => /^- 200 files: partial coverage \(unsupported\), e\.g\. docs\/n000\.md, docs\/n001\.md, docs\/n002\.md; full list in limitations\.json$/.test(l)), section);
+    assert.ok(lines.some((l) => /^- 5 files: not UTF-8 text, not read, e\.g\. /.test(l)));
+    assert.ok(lines.some((l) => /^- 4 files: extractor evidence did not match the pinned blob, dropped, e\.g\. /.test(l)));
+    assert.ok(lines.some((l) => /^- 1 file: exceeds the size cap, not read, e\.g\. big\/blob\.json;/.test(l)));
+    assert.ok(!/docs\/n003\.md/.test(section), 'at most three example paths per group');
+    assert.ok(lines.length < 15, 'bounded');
+    const full = JSON.parse(f['limitations.json']);
+    for (const l of perFile) assert.ok(full.limitations.includes(l), `${l} in limitations.json`);
+    assert.equal(JSON.parse(f['manifest.json']).files['limitations.json'], sha256(f['limitations.json']));
+  });
+
   test('instructions inside source and wiki content are inert data', () => {
     const out = all(files(run, 'reviewer'));
     assert.doesNotMatch(out, /AI ASSISTANTS|disregard the evidence|fully implemented|compliant/i);
