@@ -29,6 +29,9 @@ export interface EvidenceHit {
 }
 export interface EvidenceResult extends Envelope { matched: number; truncated: boolean; hits: EvidenceHit[] }
 
+/** Hits are unique by this key: the locator plus the line range, since a section locator (#Heading:n) spans several lines (#85). */
+export const placeKey = (locator: string, selector: Selector) => `${locator}|${selector.lines ?? ''}`;
+
 /** Lowercase words; camelCase and any non-alphanumeric character split. Shared by index and query. */
 export const tokenize = (text: string): string[] =>
   text.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
@@ -73,10 +76,10 @@ function queryEvidenceUntimed(view: Corpus, req: EvidenceRequest, ctx: RequestCo
     return { d, score };
   }).sort((a, b) => b.score - a.score || (a.d.span.id < b.d.span.id ? -1 : 1));
 
-  // #85: one hit per locator (the best-ranked span). Selection admits at most PER_REVISION hits per
+  // #85: one hit per place (the best-ranked span). Selection admits at most PER_REVISION hits per
   // revision, then fills any free slots from the skipped hits in rank order; hits stay in rank order.
   const seen = new Set<string>(), perRev = new Map<string, number>();
-  const distinct = scored.filter(({ d }) => !seen.has(d.span.sourceLocator) && !!seen.add(d.span.sourceLocator));
+  const distinct = scored.filter(({ d }) => { const k = placeKey(d.span.sourceLocator, d.span.selector); return !seen.has(k) && !!seen.add(k); });
   const first = new Set(distinct.filter(({ d }) => { const n = perRev.get(d.rev.id) ?? 0; perRev.set(d.rev.id, n + 1); return n < PER_REVISION; }));
   const keep = new Set([...first, ...distinct.filter((x) => !first.has(x))].slice(0, limit));
   // The cap applies after authorization; counts and truncation describe authorized matches only.

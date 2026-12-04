@@ -8,7 +8,7 @@ import type { AuditLog } from '../policy/audit.ts';
 import { PolicyBroker } from '../policy/broker.ts';
 import { safe } from '../render.ts';
 import { impactPaths, type EdgePath } from '../retrieval/edges.ts';
-import { queryEvidence, requestId, tokenize, type Envelope } from '../retrieval/lexical.ts';
+import { placeKey, queryEvidence, requestId, tokenize, type Envelope } from '../retrieval/lexical.ts';
 import { findById, byKey, PublicError } from '../util.ts';
 
 export interface WorkflowContext {
@@ -122,9 +122,9 @@ export function ask(ctx: WorkflowContext, req: { question: string }): Answer {
   return authorized(ctx, READ, (view) => {
     const terms = [...new Set(tokenize(req.question).filter((t) => !STOP.has(t)))];
     const res = terms.length ? queryEvidence(view, { concern: req.question, query: terms.join(' ') }, { asOf: ctx.ingest.scenario.asOf }) : null;
-    // Hits are unique by locator (#85): every authorized span at a hit's locator is evidence there.
-    const locs = new Set(res?.hits.map((h) => h.locator) ?? []);
-    const hit = new Set(view.spans.filter((x) => locs.has(x.sourceLocator)).map((x) => x.id));
+    // Hits are unique by place (#85): every authorized span at a hit's place is evidence there.
+    const places = new Set(res?.hits.map((h) => placeKey(h.locator, h.selector)) ?? []);
+    const hit = new Set(view.spans.filter((x) => places.has(placeKey(x.sourceLocator, x.selector))).map((x) => x.id));
     const spans = spanIndex(view);
     // Current-state answers use current revisions only; earlier versions are for historyAsOf.
     const current = claimsIn(view, { revisionIds: view.revisions.filter((r) => sourceRef(view, r).isCurrent).map((r) => r.id) } as Snapshot);

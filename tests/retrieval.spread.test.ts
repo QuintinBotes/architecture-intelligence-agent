@@ -1,4 +1,4 @@
-// #85: query hits are unique by locator and spread across revisions (at most PER_REVISION each
+// #85: query hits are unique by locator and line range and spread across revisions (at most PER_REVISION each
 // before other revisions fill in). Synthetic authorized views; queryEvidence runs after authorizedView.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -45,4 +45,11 @@ test('spans sharing a locator produce one hit, the best-scoring span (ties by sp
   const r = queryEvidence(view, { concern: 'test', query: 'ledger settlement' }, ctx);
   assert.deepEqual(r.hits.map((h) => [h.locator, h.spanHandle]), [['resolver:repo/a.ts#L5-L5', 'span_0001'], ['resolver:repo/a.ts#L9-L9', 'span_0002']]);
   assert.deepEqual([r.matched, r.truncated, r.partial], [4, false, false], 'collapsed duplicates are not truncation');
+});
+
+test('a section locator over several lines keeps one hit per line range', () => {
+  const view = corpus([{ name: 'adr.md', title: 'adr', spans: [[15, ['ledger']], [16, ['ledger']]] }]);
+  for (const s of view.spans) s.sourceLocator = 'resolver:wiki.test/81/7#Decision:1';
+  const r = queryEvidence(view, { concern: 'test', query: 'ledger' }, ctx);
+  assert.deepEqual(r.hits.map((h) => h.selector.lines), [[15, 15], [16, 16]]);
 });
