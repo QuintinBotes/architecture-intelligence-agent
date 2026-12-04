@@ -46,6 +46,7 @@
       "id": "R2", "title": "Explain what runs; observation vs declaration; runtime unknown",
       "evidence": [
         { "file": "tests/ingest.http-host.test.ts" },
+        { "file": "tests/ingest.dropped-evidence.test.ts" },
         { "file": "tests/m1.test.ts", "name": "absent runtime evidence" },
         { "file": "tests/workflows.test.ts", "name": "^ask " },
         { "file": "tests/artifacts.ingest.test.ts" },
