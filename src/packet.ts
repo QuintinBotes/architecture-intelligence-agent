@@ -5,7 +5,7 @@ import type { Ingest } from './ingest.ts';
 import type { Corpus, Principal, Purpose, Snapshot } from './model.ts';
 import type { AuditLog } from './policy/audit.ts';
 import { PolicyBroker } from './policy/broker.ts';
-import { PublicError, sha256, stableStringify } from './util.ts';
+import { findById, PublicError, sha256, stableStringify } from './util.ts';
 import { renderFiles } from './render.ts';
 import { countFallback, timed } from './ops/metrics.ts';
 
@@ -116,9 +116,9 @@ function reviewPacketUntimed(req: PacketRequest): { packet: Packet; files: Recor
     if (!view.revisions.length) throw new PublicError('POLICY_BLOCK', 'No evidence is available to this requester for export.');
     const packet = buildPacket(req, view);
     req.hooks?.beforeFinalCheck?.();
-    const citedRevs = new Set([...packet.cited.map((s) => view.spans.find((x) => x.id === s)!.revisionId), ...packet.view.revisions.map((r) => r.id)]);
+    const citedRevs = new Set([...packet.cited.map((s) => findById(view.spans, s)!.revisionId), ...packet.view.revisions.map((r) => r.id)]);
     const stillAllowed = [...citedRevs].every((rid) => {
-      const rev = req.ingest.corpus.revisions.find((r) => r.id === rid)!;
+      const rev = findById(req.ingest.corpus.revisions, rid)!;
       return PURPOSES.every((p) => broker.allows(req.principal, sourceRef(req.ingest.corpus, rev), p));
     });
     if (stillAllowed) return { packet, files: renderFiles(packet) };
