@@ -151,6 +151,7 @@ export function ingest(input: IngestInput): IngestResult {
     const r = revByPath.get(ev.path);
     // The extractor's blob hash must equal our own digest of the bytes we read.
     if (!r || `sha256:${ev.objectHash}` !== r.rev.bodyDigest) {
+      if (r) r.rev.coverage = 'partial'; // its code facts are incomplete (#68)
       limitations.push(`Extractor evidence for ${ev.path} did not match the pinned blob and was dropped`);
       return null;
     }
