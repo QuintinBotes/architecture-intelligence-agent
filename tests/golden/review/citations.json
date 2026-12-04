@@ -7,7 +7,7 @@
     "handle": "E1",
     "item": "81",
     "locator": "resolver:wiki-a/81/7#Decision:1",
-    "parser": "md1",
+    "parser": "md2",
     "quoteDigest": "sha256:563f9a7d76836c3244924446bdab39ab1b7fc30cb7187e3ded3bbcaa0585877c",
     "revision": "7",
     "selector": {
@@ -79,7 +79,7 @@
     "handle": "E4",
     "item": "81",
     "locator": "resolver:wiki-a/81/7#Decision:1",
-    "parser": "md1",
+    "parser": "md2",
     "quoteDigest": "sha256:d8f0c7ac7799290292f55ed8945280138dcdebac1e562e461494b38f0c5f8fa8",
     "revision": "7",
     "selector": {

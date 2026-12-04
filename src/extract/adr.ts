@@ -1,9 +1,10 @@
-// md1: deterministic extraction of declared statements from Markdown decision records and notes.
+// md2: deterministic extraction of declared statements from Markdown decision records and notes.
+// md2 = md1 plus fenced mermaid sequence diagrams and per-section uninterpreted counts; fenced lines are never prose.
 // The grammar is deliberately small; sentences it cannot read are counted, never guessed at.
 // Text is data: HTML comments and anything resembling an instruction are never interpreted.
 import { parseYAML } from '../../vendor/unknot/yaml.mjs';
 
-export const MD_PARSER = 'md1';
+export const MD_PARSER = 'md2';
 
 export interface Heading { text: string; level: number; occurrence: number; startLine: number; endLine: number }
 export interface Statement {
@@ -137,7 +138,7 @@ export function extractMarkdown(text: string, idsOf: (name: string) => string[] 
       const rule = RULES.map((r) => ({ r, m: r.re.exec(sentence) })).find((x) => x.m);
       if (!rule) { skip(); continue; }
       const st = rule.r.build(rule.m!);
-      // md1: an environment named in a sentence applies to later sentences of the same section.
+      // md2: an environment named in a sentence applies to later sentences of the same section.
       env = st.env ?? env;
       statements.push({ ...st, env, line: i + 1, heading, text: s });
     }

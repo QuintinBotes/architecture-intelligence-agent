@@ -1,4 +1,4 @@
-// Issue #70 (R3): md1 reads fenced mermaid sequence diagrams in interpreted sections, and ingest says
+// Issue #70 (R3): md2 reads fenced mermaid sequence diagrams in interpreted sections, and ingest says
 // how many sentences of which section it did not read. Synthetic names only.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -47,7 +47,7 @@ test('a decision record with a sequence diagram and prose yields the diagram cla
     'component:checkout publishes event:SettlementRequested async-event production @In production, checkout publishes SettlementRequested.',
   ]);
   // Two prose sentences, a self-arrow, an unmapped participant, a dotted reply, a note and the code block line.
-  assert.deepEqual(lim, ['resolver:wiki-t/70/1: 7 sentences in "Decision" were not interpreted (md1)']);
+  assert.deepEqual(lim, ['resolver:wiki-t/70/1: 7 sentences in "Decision" were not interpreted (md2)']);
   assert.equal(b.c.revisions[0].coverage, 'partial');
   assert.ok(!b.c.claims.some((k) => k.object.includes('Fraud')), 'an unmapped participant is counted, not guessed');
 });

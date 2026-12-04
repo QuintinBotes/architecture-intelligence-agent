@@ -363,7 +363,7 @@ export function addWikiVersion(b: Builder, instance: string, v: WikiVersion, cap
   }
   const skipped = Object.entries(md.uninterpreted).map(([h, n]) => `${rev.sourceLocator}: ${n} ${n === 1 ? 'sentence' : 'sentences'} in "${h}" ${n === 1 ? 'was' : 'were'} not interpreted (${MD_PARSER})`);
   if (skipped.length) rev.coverage = 'partial';
-  // md1 decision records: frontmatter status and supersession links are declared claims on the record.
+  // md2 decision records: frontmatter status and supersession links are declared claims on the record.
   const fm = md.frontmatter;
   const ref = fm.id ?? `${instance}/${nativeId}`;
   const fmClaim = (key: string, predicate: string, object: string) => {

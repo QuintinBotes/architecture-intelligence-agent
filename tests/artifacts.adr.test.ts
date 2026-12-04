@@ -1,5 +1,5 @@
 // Feature 009, US2 AS1 (R2, R3; T02): ADR status and supersession are declared claims, and only
-// accepted, non-superseded decisions form target snapshots. Markdown is ours (md1); no extractor runs.
+// accepted, non-superseded decisions form target snapshots. Markdown is ours (md2); no extractor runs.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { addWikiVersion, builder, deriveTargetRules, fixturePath, loadJson, type Mappings } from '../src/ingest.ts';

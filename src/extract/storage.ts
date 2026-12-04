@@ -1,7 +1,7 @@
-// cfs1: Confluence Cloud storage format (XHTML) → canonical Markdown-like text for the md1
+// cfs1: Confluence Cloud storage format (XHTML) → canonical Markdown-like text for the md2
 // extractor (docs/support-matrix-confluence.md). Deterministic and inert: markup is data, nothing
 // is fetched, and macros and embeds are never resolved: each leaves a visible label in place of
-// its content. Blocks become lines separated by a blank line; headings become `#` lines, so md1
+// its content. Blocks become lines separated by a blank line; headings become `#` lines, so md2
 // gives citations heading + occurrence + line selectors over this text.
 import { sha256 } from '../util.ts';
 
