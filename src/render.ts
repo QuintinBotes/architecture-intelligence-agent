@@ -3,7 +3,7 @@ import type { Packet } from './packet.ts';
 import type { Claim, Corpus } from './model.ts';
 import { findById, sha256, stableStringify } from './util.ts';
 
-export const TOOL_VERSION = 'archintel 0.1.0';
+export const TOOL_VERSION = 'archintel 0.2.0';
 const LEGEND = 'observed = seen in a source revision; declared = stated in a document or configuration; inferred = derived from cited premises; proposed = possible future choice';
 
 /** Strip anything Mermaid or Markdown could treat as active content. */
