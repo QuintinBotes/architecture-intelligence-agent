@@ -12,6 +12,8 @@ import { hid } from '../util.ts';
 import { timed } from '../ops/metrics.ts';
 
 export const MAX_LIMIT = 12;
+/** Hits one revision may take before other revisions' hits fill the remaining slots (#85). */
+export const PER_REVISION = 3;
 const K1 = 1.2, B = 0.75;
 
 export interface Envelope { schemaVersion: '1'; requestId: string; asOf: string; coverage: Coverage; partial: boolean }
@@ -71,13 +73,19 @@ function queryEvidenceUntimed(view: Corpus, req: EvidenceRequest, ctx: RequestCo
     return { d, score };
   }).sort((a, b) => b.score - a.score || (a.d.span.id < b.d.span.id ? -1 : 1));
 
+  // #85: one hit per locator (the best-ranked span). Selection admits at most PER_REVISION hits per
+  // revision, then fills any free slots from the skipped hits in rank order; hits stay in rank order.
+  const seen = new Set<string>(), perRev = new Map<string, number>();
+  const distinct = scored.filter(({ d }) => !seen.has(d.span.sourceLocator) && !!seen.add(d.span.sourceLocator));
+  const first = new Set(distinct.filter(({ d }) => { const n = perRev.get(d.rev.id) ?? 0; perRev.set(d.rev.id, n + 1); return n < PER_REVISION; }));
+  const keep = new Set([...first, ...distinct.filter((x) => !first.has(x))].slice(0, limit));
   // The cap applies after authorization; counts and truncation describe authorized matches only.
-  const hits = scored.slice(0, limit).map(({ d, score }) => ({
+  const hits = distinct.filter((x) => keep.has(x)).map(({ d, score }) => ({
     spanHandle: d.span.id, locator: d.span.sourceLocator, selector: d.span.selector, kind: d.item.kind,
     scope: `${d.item.instance}/${sourceRef(view, d.rev).scope}`, coverage: d.rev.coverage, title: d.rev.title, snippet: d.snippet,
     score: Math.round(score * 1e6) / 1e6,
   }));
-  const truncated = scored.length > hits.length;
+  const truncated = distinct.length > hits.length;
   const coverage: Coverage = ctx.authorityUnavailable ? 'unavailable'
     : !hits.length ? 'unsupported' : hits.some((h) => h.coverage !== 'supported') ? 'partial' : 'supported';
   return {

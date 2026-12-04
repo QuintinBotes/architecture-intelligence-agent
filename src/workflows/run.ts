@@ -120,7 +120,9 @@ export function ask(ctx: WorkflowContext, req: { question: string }): Answer {
   return authorized(ctx, READ, (view) => {
     const terms = [...new Set(tokenize(req.question).filter((t) => !STOP.has(t)))];
     const res = terms.length ? queryEvidence(view, { concern: req.question, query: terms.join(' ') }, { asOf: ctx.ingest.scenario.asOf }) : null;
-    const hit = new Set(res?.hits.map((h) => h.spanHandle) ?? []);
+    // Hits are unique by locator (#85): every authorized span at a hit's locator is evidence there.
+    const locs = new Set(res?.hits.map((h) => h.locator) ?? []);
+    const hit = new Set(view.spans.filter((x) => locs.has(x.sourceLocator)).map((x) => x.id));
     const spans = spanIndex(view);
     // Current-state answers use current revisions only; earlier versions are for historyAsOf.
     const current = claimsIn(view, { revisionIds: view.revisions.filter((r) => sourceRef(view, r).isCurrent).map((r) => r.id) } as Snapshot);
