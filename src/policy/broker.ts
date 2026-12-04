@@ -1,5 +1,5 @@
 // The policy broker: the one path to source authorization (FR-005). Every decision is asked of the
-// source authority and the broker caches nothing; a live authority answers within its short TTL.
+// source authority; a live authority shares a decision only within one request, i.e. one broker.
 // Offline, failing or unrecognized answers become 'unknown', and only 'allow' allows (FR-004).
 import type { SourceAuthority, SourceRef } from '../authz.ts';
 import type { Decision, Principal, Purpose } from '../model.ts';
@@ -18,7 +18,7 @@ export class PolicyBroker {
   async decide(principal: Principal, ref: SourceRef, purpose: Purpose): Promise<{ result: Decision; epoch: number }> {
     let result: Decision = 'unknown';
     try {
-      const r = await this.#authority.check(principal, ref, purpose);
+      const r = await this.#authority.check(principal, ref, purpose, this); // one broker per request
       if (r === 'allow' || r === 'deny') result = r;
     } catch { /* source outage: unknown */ }
     const epoch = this.#authority.epoch;

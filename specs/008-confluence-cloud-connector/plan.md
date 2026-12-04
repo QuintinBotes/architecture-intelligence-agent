@@ -82,13 +82,12 @@ the worker for a fresh decision (item parents are immutable on main).
   version and listed space, else forbidden (hide). Non-storage representations are malformed.
 - **Errors**: 429/503 → rate-limited with Retry-After; other 5xx and timeouts → timeout; 401/403
   → forbidden (never retried); 404 → not-found; 3xx and off-allowlist links → malformed.
-- **Authority**: `check` answers from a delegated read at most the TTL (30 s) old, per subject
-  and ref, else reads as the user; a failed read or missing user token is `unknown`.
-  `verify(principal, refs)` reads a request's refs again up front. Recheck before output = verify again.
-- **Async authority port (#43)**: `SourceAuthority.check` returns a promise, so a cache miss reads
-  as the user instead of answering `unknown`. `authorizedView` checks at most 16 revisions at once,
-  so misses do not flood the site. Earlier, the port was synchronous and anything `verify` had not
-  read was `unknown`.
+- **Authority**: `check` reads as the user once per subject and ref per request (the broker is
+  the request) and answers at most the TTL (30 s) old; a failed read or missing user token is `unknown`.
+- **Async authority port (#43)**: `SourceAuthority.check` returns a promise and takes the request,
+  so the authority reads as the user itself instead of answering `unknown`. Decisions are request-scoped: a view and its recheck share one answer, a later request asks again (spec 005: no cached positive grant is reused across requests).
+  `authorizedView` checks at most 16 revisions at once, so reads do not flood the site. Earlier, the
+  port was synchronous and anything `verify` (now removed) had not read was `unknown`.
 
 ## Complexity Tracking
 

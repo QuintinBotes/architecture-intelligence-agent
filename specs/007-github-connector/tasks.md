@@ -38,13 +38,13 @@ description: "Task list for 007-github-connector"
 
 ## Phase 5: User Story 3 - Delegated access (P1)
 
-- [x] T017 [US3] Test: reader allowed, `none` denied, unmapped denied; removal during a query caught by the final check's refresh; failure, user-ID mismatch and stale decisions unknown
+- [x] T017 [US3] Test: reader allowed, `none` denied, unmapped denied; one request per repository for a view and its recheck; removal between two requests denied in the second; failure, timeout and user-ID mismatch unknown; an answer older than 30 s asked again (#43)
 - [x] T018 [US3] Implement `GithubAuthority` (collaborator permission endpoint, request-scoped decisions, epoch bump on change)
 
 ## Phase 6: Bounded failure and read-only proof
 
 - [x] T019 Test: 429/secondary/primary limit → retried with the wait as floor; 403 never retried; 401 re-mint once
-- [x] T020 Test: GET only across backfill, incremental, reconcile and access refresh; POST refused in code; host allowlist, TLS, off-host redirect, timeout
+- [x] T020 Test: GET only across backfill, incremental, reconcile and an access check; POST refused in code; host allowlist, TLS, off-host redirect, timeout
 - [x] T021 [P] Write `docs/support-matrix-github.md` with a test per row; update `docs/traceability.md` R1/R7
 
 ## Phase 7: Live verification — BLOCKED

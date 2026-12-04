@@ -13,10 +13,42 @@ export interface SourceRef { instance: string; scope: string; nativeId: string; 
 /** Item parent that carries a format-2 export audience; never parents[0], so a page's own parent cannot spoof it. */
 export const AUDIENCE_PARENT = 'audience:';
 
-/** The port a real source implements through delegated reads (GitHub, Confluence). Only the policy broker calls it. */
+/**
+ * The port a real source implements through delegated reads (GitHub, Confluence). Only the policy broker
+ * calls it. `request` identifies one request (the broker passes itself): a decision is shared only within it.
+ */
 export interface SourceAuthority {
-  check(principal: Principal, ref: SourceRef, purpose: Purpose): Promise<Decision>;
+  check(principal: Principal, ref: SourceRef, purpose: Purpose, request: object): Promise<Decision>;
   readonly epoch: number;
+}
+
+/**
+ * A live authority's decisions, shared only within one request, so no positive grant is reused by a
+ * later request (spec 005). Concurrent checks of one key in a request share one source call; an
+ * answer older than `maxAgeMs` is asked again; failures are 'unknown'; a changed answer bumps the epoch.
+ */
+export class RequestDecisions {
+  readonly #requests = new WeakMap<object, Map<string, { decision: Promise<Decision>; at: number }>>();
+  readonly #last = new Map<string, Decision>(); // only to detect a change; never answers a check
+  readonly #maxAgeMs: number;
+  readonly #now: () => number;
+  epoch = 1;
+  constructor(maxAgeMs: number, now: () => number) { this.#maxAgeMs = maxAgeMs; this.#now = now; }
+
+  get(request: object, key: string, ask: () => Promise<Decision>): Promise<Decision> {
+    let memo = this.#requests.get(request);
+    if (!memo) this.#requests.set(request, memo = new Map());
+    const d = memo.get(key);
+    if (d && this.#now() - d.at <= this.#maxAgeMs) return d.decision;
+    const decision = ask().catch(() => 'unknown' as const).then((x) => {
+      const prev = this.#last.get(key);
+      this.#last.set(key, x);
+      if (prev !== undefined && prev !== x) this.epoch++;
+      return x;
+    });
+    memo.set(key, { decision, at: this.#now() });
+    return decision;
+  }
 }
 
 interface FixturePrincipal { subject: string; groups: string[]; purposes: Purpose[] }

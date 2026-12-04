@@ -3,7 +3,7 @@
 // shape (tests/confluence-server.ts); live use is blocked on a read-only grant and approvals (#8).
 // Identity: instance `confluence:<site>` + page ID; revision = page version; scope = `space:<id>`.
 import type { LookupFunction } from 'node:net';
-import type { SourceAuthority, SourceRef } from '../authz.ts';
+import { RequestDecisions, type SourceAuthority, type SourceRef } from '../authz.ts';
 import { storageToText } from '../extract/storage.ts';
 import type { Decision, Principal, Purpose } from '../model.ts';
 import { byKey, PublicError } from '../util.ts';
@@ -197,7 +197,7 @@ export class ConfluenceConnector implements Connector {
     return bytes.length > MAX_BYTES ? null : bytes;
   }
 
-  async authorize(principal: Principal, ref: SourceRef, purpose: Purpose): Promise<Decision> { return this.#authority?.check(principal, ref, purpose) ?? 'unknown'; }
+  async authorize(principal: Principal, ref: SourceRef, purpose: Purpose): Promise<Decision> { return this.#authority?.check(principal, ref, purpose, {}) ?? 'unknown'; }
 }
 
 export interface AuthorityOptions {
@@ -208,43 +208,22 @@ export interface AuthorityOptions {
 
 /**
  * Query-time authority from delegated reads as the end user: Confluence itself applies space
- * permissions and page and inherited ancestor restrictions to the read. `check` answers from a
- * decision younger than the TTL, else reads as the user; `verify` reads a request's refs again up
- * front and bumps the epoch. A failed read or missing user token is `unknown` (fail closed).
+ * permissions and page and inherited ancestor restrictions to the read. Each request reads once
+ * per caller and ref (decisions are request-scoped and at most the TTL old). A failed read or a
+ * missing user token is `unknown` (fail closed).
  */
 export class ConfluenceAuthority implements SourceAuthority {
   readonly instance: string;
   readonly #c: Client;
   readonly #o: AuthorityOptions;
-  // The promise is cached so concurrent checks on one ref share a single read.
-  readonly #decisions = new Map<string, Map<string, { decision: Promise<Decision>; at: number }>>();
-  #epoch = 1;
+  readonly #decisions: RequestDecisions;
   constructor(cfg: ConfluenceConfig, o: AuthorityOptions) {
     this.#c = new Client(cfg);
     this.instance = `confluence:${cfg.site}`;
     this.#o = o;
+    this.#decisions = new RequestDecisions(o.ttlMs ?? 30_000, o.now ?? Date.now);
   }
-  get epoch() { return this.#epoch; }
-
-  /** Delegated reads for one request; replaces this principal's earlier decisions. */
-  async verify(principal: Principal, refs: SourceRef[]): Promise<void> {
-    this.#epoch++;
-    const table = new Map<string, { decision: Promise<Decision>; at: number }>();
-    this.#decisions.set(who(principal), table);
-    for (const ref of refs) if (ref.instance === this.instance && !table.has(what(ref))) await this.#load(principal, ref);
-  }
-
-  /** One delegated read; a changed answer for a ref bumps the epoch, as `verify` does. */
-  #load(principal: Principal, ref: SourceRef): Promise<Decision> {
-    let table = this.#decisions.get(who(principal));
-    if (!table) this.#decisions.set(who(principal), table = new Map());
-    const prev = table.get(what(ref))?.decision;
-    const decision = this.#o.userCredentials(principal).catch(() => null)
-      .then((creds) => (creds ? this.#read(ref, creds) : 'unknown' as const))
-      .then(async (d) => { if (prev && d !== await prev) this.#epoch++; return d; });
-    table.set(what(ref), { decision, at: (this.#o.now ?? Date.now)() });
-    return decision;
-  }
+  get epoch() { return this.#decisions.epoch; }
 
   async #read(ref: SourceRef, creds: TokenProvider): Promise<Decision> {
     if (!ID.test(ref.nativeId) || !ID.test(ref.revision)) return 'deny';
@@ -258,11 +237,13 @@ export class ConfluenceAuthority implements SourceAuthority {
     }
   }
 
-  async check(principal: Principal, ref: SourceRef, purpose: Purpose): Promise<Decision> {
+  async check(principal: Principal, ref: SourceRef, purpose: Purpose, request: object): Promise<Decision> {
     if (ref.instance !== this.instance) return 'unknown';
     if (!this.#o.purposes.includes(purpose)) return 'deny';
-    const d = this.#decisions.get(who(principal))?.get(what(ref));
-    return d && (this.#o.now ?? Date.now)() - d.at <= (this.#o.ttlMs ?? 30_000) ? d.decision : this.#load(principal, ref);
+    return this.#decisions.get(request, JSON.stringify([who(principal), what(ref)]), async () => {
+      const creds = await this.#o.userCredentials(principal).catch(() => null);
+      return creds ? this.#read(ref, creds) : 'unknown';
+    });
   }
 }
 const who = (p: Principal) => JSON.stringify([p.tenant, p.issuer, p.subject]);
