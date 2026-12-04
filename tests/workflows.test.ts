@@ -10,7 +10,7 @@ import { ingestFixture, type FixtureRun } from '../src/demo.ts';
 import { fixturePath, loadJson } from '../src/ingest.ts';
 import { PublicError, stableStringify } from '../src/util.ts';
 import { compareOptions, compareSnapshots, migrationProposal, type CompareRequest } from '../src/workflows/compare.ts';
-import { ask, historyAsOf, impactOf, resolveCitation, type WorkflowContext } from '../src/workflows/run.ts';
+import { ask, historyAsOf, impactOf, MAX_LIST, resolveCitation, type WorkflowContext } from '../src/workflows/run.ts';
 import { c4Views } from '../src/workflows/views.ts';
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'archintel-wf-'));
@@ -36,6 +36,29 @@ const variant = async (edit: (dir: string) => void) => {
 };
 const editFile = (p: string, f: (s: string) => string) => writeFileSync(p, f(readFileSync(p, 'utf8')));
 const NUMBERS = /[$€£]|\bUSD\b|\d+\s*(?:%|ms\b|s\b|hours?|days?|weeks?|months?|engineers?|FTE)/i;
+
+/**
+ * The fixture plus `n` synthetic claims on a checkout source span and `n` copies of wiki page 81
+ * (same space, so the same grants), to exceed the ask and history list caps.
+ */
+const bulk = (r: FixtureRun, n: number): WorkflowContext => {
+  const c = r.ingest.corpus;
+  const src = c.claims.find((k) => k.kind === 'observed' && k.state === 'current' && k.subject.startsWith('code:checkout/'))!;
+  const page = c.items.find((i) => i.instance === 'wiki-a' && i.nativeId === '81')!;
+  const rev = c.revisions.find((x) => x.id === page.currentRevision)!;
+  const spans = c.spans.filter((s) => s.revisionId === rev.id);
+  const claims = c.claims.filter((k) => k.evidence.some((e) => spans.some((s) => s.id === e)) && !k.premises.length);
+  const corpus = { ...c, items: [...c.items], revisions: [...c.revisions], spans: [...c.spans], claims: [...c.claims] };
+  for (let i = 0; i < n; i++) {
+    const t = `-syn${String(i).padStart(3, '0')}`;
+    corpus.claims.push({ ...src, id: src.id + t, object: `component:svc${t}` });
+    corpus.items.push({ ...page, id: page.id + t, nativeId: `81${t}`, currentRevision: rev.id + t });
+    corpus.revisions.push({ ...rev, id: rev.id + t, itemId: page.id + t });
+    corpus.spans.push(...spans.map((s) => ({ ...s, id: s.id + t, revisionId: rev.id + t })));
+    corpus.claims.push(...claims.map((k) => ({ ...k, id: k.id + t, evidence: k.evidence.map((e) => e + t) })));
+  }
+  return ctx({ ...r, ingest: { ...r.ingest, corpus } }, 'reviewer');
+};
 
 let run: FixtureRun;
 before(async () => { run = await ingestFixture(); });
@@ -75,6 +98,22 @@ describe('ask (T02, R2)', () => {
       assert.doesNotMatch(stableStringify(a), /team-finance|ledger-reconciler is/);
     } finally { await without.cleanup(); }
     assert.ok(ask(ctx(run, 'sre'), q).declaredIntent.some((s) => s.text === 'ledger-reconciler owned by team-finance'));
+  });
+
+  test('caps each statement list at MAX_LIST and reports matched and truncated (#71)', () => {
+    const c = bulk(run, MAX_LIST + 10);
+    const a = ask(c, { question: 'What runs checkout today?' });
+    assert.equal(a.sourceEvidence.length, MAX_LIST);
+    assert.ok(a.matched.sourceEvidence > MAX_LIST, `matched ${a.matched.sourceEvidence}`);
+    assert.equal(a.truncated.sourceEvidence, true);
+    assert.equal(a.truncated.declaredIntent, a.matched.declaredIntent > MAX_LIST);
+    assert.equal(a.partial, true);
+    assert.deepEqual(a.sourceEvidence.map((s) => s.claimId), ask(c, { question: 'What runs checkout today?' }).sourceEvidence.map((s) => s.claimId), 'deterministic');
+    const shown = new Set([...a.sourceEvidence, ...a.declaredIntent, ...a.deployedBehavior.observations].flatMap((s) => s.evidence));
+    assert.deepEqual(a.cited, [...shown].sort(), 'cited covers the returned statements only');
+    const small = ask(ctx(run, 'reviewer'), { question: 'What runs checkout today?' });
+    assert.deepEqual(small.truncated, { sourceEvidence: false, declaredIntent: false, observations: false });
+    assert.equal(small.matched.sourceEvidence, small.sourceEvidence.length);
   });
 
   test('revocation between build and output: recomputed without the revoked scope', async () => {
@@ -225,6 +264,22 @@ describe('history (R3, US3)', () => {
     const noHistory = new FixtureAuthority({ ...cfg, grants: cfg.grants.map((g) => (g.instance === 'wiki-a' ? { ...g, history: false } : g)) });
     const denied = historyAsOf({ ingest: run.ingest, authority: noHistory, principal: noHistory.principal('reviewer') }, { asOf: '2026-09-15T00:00:00Z' });
     assert.deepEqual([denied.revisions, denied.declaredIntent], [[], []]);
+  });
+});
+
+describe('history caps (#71)', () => {
+  test('revisions and statements are capped at MAX_LIST with matched and truncated reported', () => {
+    const n = MAX_LIST + 10;
+    const h = historyAsOf(bulk(run, n), { asOf: '2026-10-20T00:00:00Z' });
+    assert.equal(h.revisions.length, MAX_LIST);
+    assert.deepEqual([h.matched.revisions, h.truncated.revisions], [n + 1, true]);
+    assert.deepEqual(h.revisions, [...h.revisions].sort((x, y) => (`${x.instance}|${x.item}` < `${y.instance}|${y.item}` ? -1 : 1)), 'deterministic order kept');
+    assert.equal(h.declaredIntent.length, MAX_LIST);
+    assert.ok(h.matched.declaredIntent > MAX_LIST);
+    assert.equal(h.truncated.declaredIntent, true);
+    assert.equal(h.partial, true);
+    const small = historyAsOf(ctx(run, 'reviewer'), { asOf: '2026-10-20T00:00:00Z' });
+    assert.deepEqual([small.matched.revisions, small.truncated.revisions, small.partial], [1, false, false]);
   });
 });
 

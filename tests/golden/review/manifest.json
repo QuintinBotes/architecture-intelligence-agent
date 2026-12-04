@@ -7,6 +7,7 @@
     "baseline.mmd": "sha256:66b50f8822c622d9c70305cf71781f555fee06fc27dd5d935bae2f785f056e1b",
     "citations.json": "sha256:fcf3ee193f48b183a7c8fa2efce2ef529b91a1809bc700ada774516bc907151d",
     "gaps.json": "sha256:249bef02ec60feb718dbad82231ab898bd7ee504599d51c80411dd3e116ae4fa",
+    "limitations.json": "sha256:8d5e2b9b0cc9496aa46b20959089f5e5f0d5460b6956ab1c5b8c9715fdaba311",
     "proposal.md": "sha256:ed4717647c0f50b6fe71e0d69da37590b08acf530e47c0b1ff180b7a582e5b74",
     "target.mmd": "sha256:8e8bb6f24a98a1500897e2e3ab8aa017cd8758308e184eb14c9d64e572cf8c75"
   },
