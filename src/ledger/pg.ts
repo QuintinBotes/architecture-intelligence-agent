@@ -9,7 +9,7 @@ import type { Corpus } from '../model.ts';
 import type { AuditEvent } from '../policy/audit.ts';
 import { PublicError, sha256 } from '../util.ts';
 import { checkTenant, derivations, HEAD_SQL, headParams, REDACT_SQL, removeSql, storedRun, upsertSql, validateCorpus, type Ledger, type Lineage, type PageCommit, type Removal, type RunRecord, type WriteStats } from './port.ts';
-import { col, fromRow, SCHEMA_VERSION, TABLES, table, toRow, type Table } from './schema.ts';
+import { col, corpusReader, fromRow, SCHEMA_VERSION, SPAN_SQL, TABLES, table, toRow, type Table } from './schema.ts';
 import { LINEAGE_SQL, lineageOf, type LineageRow } from './sqlite.ts';
 
 export const APP_ROLE = 'archintel_app';
@@ -118,20 +118,22 @@ export class PgLedger implements Ledger {
   async corpus(tenant: string): Promise<Corpus> {
     return this.tx(tenant, async (q) => {
       // Keyset pages on seq, so only one page of raw rows is held beside the records (#94).
+      const record = corpusReader();
       const read = async (t: Table, where = '', keep: (r: Record<string, unknown>) => boolean = () => true) => {
         const out: Record<string, unknown>[] = [];
+        const sql = t.name === 'span' ? `${SPAN_SQL} WHERE s.seq > $1 ORDER BY s.seq LIMIT ${PAGE}` : `SELECT * FROM ${t.name} WHERE seq > $1 ${where} ORDER BY seq LIMIT ${PAGE}`;
         for (let last = 0, rows: Record<string, unknown>[]; ; last = Number(rows.at(-1)!.seq)) {
-          rows = (await q.query(`SELECT * FROM ${t.name} WHERE seq > $1 ${where} ORDER BY seq LIMIT ${PAGE}`, [last])).rows;
-          for (const row of rows) { const r = fromRow(t, row); if (keep(r)) out.push(r); }
+          rows = (await q.query(sql, [last])).rows;
+          for (const row of rows) { const r = record(t, row); if (keep(r)) out.push(r); }
           if (rows.length < PAGE) return out;
         }
       };
       const revisions = await read(table('revision'), 'AND purged_at IS NULL');
       const live = new Set(revisions.map((r) => r.id));
+      const items = await read(table('item')), spans = await read(table('span'), '', (s) => live.has(s.revisionId as string));
+      const entities = await read(table('entity')); // before claims, so claims share the entity ID strings
       return {
-        items: await read(table('item')), revisions,
-        spans: await read(table('span'), '', (s) => live.has(s.revisionId as string)),
-        claims: await read(table('claim')), entities: await read(table('entity')),
+        items, revisions, spans, claims: await read(table('claim')), entities,
         snapshots: (await read(table('snapshot'))).map((s) => ({ ...s, revisionIds: (s.revisionIds as string[]).filter((r) => live.has(r)) })),
       } as unknown as Corpus;
     });

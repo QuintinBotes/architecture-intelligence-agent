@@ -66,16 +66,56 @@ export function toRow(t: Table, rec: Record<string, unknown>): unknown[] {
 }
 
 /** Column values → model record; optional fields stay absent so records equal the originals. */
-export function fromRow(t: Table, row: Record<string, unknown>): Record<string, unknown> {
+export function fromRow(t: Table, row: Record<string, unknown>, value = (f: string, v: unknown) => (t.json.includes(f) ? JSON.parse(String(v)) : v)): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const f of t.fields) {
     const v = row[col(f)];
     if (t.bool?.includes(f)) { if (Number(v)) out[f] = true; continue; }
     if (f === 'purgedAt' || (v == null && t.optional?.includes(f))) continue; // internal marker, or an absent optional field
-    out[f] = v === null || v === undefined ? null : t.json.includes(f) ? JSON.parse(String(v)) : v;
+    out[f] = v === null || v === undefined ? null : value(f, v);
   }
   return out;
 }
+
+/** Corpus fields whose values repeat across records: one copy is shared (#95). JSON values are shared frozen. */
+const SHARED: Record<string, string[]> = {
+  span: ['id', 'revisionId'], // span IDs are claims' evidence
+  claim: ['kind', 'subject', 'predicate', 'object', 'state', 'env', 'premises', 'limitations', 'attrs', 'createdBy'],
+  entity: ['id', 'type'], // entity IDs are the subjects and objects of claims
+};
+/** The SELECT that reads a span with its locator split off its revision's (`locator_suffix`, null when not derived). */
+export const SPAN_SQL = `SELECT s.*, CASE WHEN substr(s.source_locator, 1, length(r.source_locator)) = r.source_locator
+  THEN substr(s.source_locator, length(r.source_locator) + 1) END AS locator_suffix FROM span s LEFT JOIN revision r ON r.tenant = s.tenant AND r.id = s.revision_id`;
+
+/**
+ * `fromRow` for whole-corpus reads (#95). A large corpus repeats subjects, predicates, attrs and revision IDs millions
+ * of times; each distinct value is held once. A span locator that is its revision's locator plus a suffix (SPAN_SQL)
+ * is rebuilt from the shared revision locator, which V8 keeps as a two-part string instead of a full copy.
+ * Records equal `fromRow`'s; shared JSON values are frozen, so a caller that edited one would fail loudly.
+ */
+export function corpusReader() {
+  const strings = new Map<string, string>(), values = new Map<string, unknown>(), locators = new Map<string, string>();
+  return (t: Table, row: Record<string, unknown>): Record<string, unknown> => {
+    const shared = SHARED[t.name] ?? [];
+    const out = fromRow(t, row, (f, v) => {
+      const json = t.json.includes(f);
+      // Evidence lists are unique per claim, but each span ID in them is already held by its span.
+      if (f === 'evidence') return (JSON.parse(String(v)) as string[]).map((id) => strings.get(id) ?? id);
+      if (!shared.includes(f)) return json ? JSON.parse(String(v)) : v;
+      const map = json ? values : strings;
+      if (!map.has(v as string)) map.set(v as string, json ? deepFreeze(JSON.parse(String(v))) : v);
+      return map.get(v as string);
+    });
+    if (t.name === 'revision') locators.set(out.id as string, out.sourceLocator as string);
+    const suffix = row.locator_suffix as string | null | undefined, prefix = locators.get(out.revisionId as string);
+    if (t.name === 'span' && suffix != null && prefix !== undefined) out.sourceLocator = prefix + suffix;
+    return out;
+  };
+}
+const deepFreeze = <T>(v: T): T => {
+  if (v && typeof v === 'object') { Object.values(v).forEach(deepFreeze); Object.freeze(v); }
+  return v;
+};
 
 /** Additive migrations. Version N's DDL is generated for the dialect by each implementation. */
 export const SCHEMA_VERSION = 2; // 2: span.text (#84)

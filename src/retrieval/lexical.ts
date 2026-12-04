@@ -8,7 +8,7 @@
 // item path, the visible claims it supports rendered as "subject predicate object" with entity
 // names, and for a wiki section span its section text (#84; HTML comments are never stored).
 import { sourceRef } from '../authz.ts';
-import type { Corpus, Coverage, Selector, Span } from '../model.ts';
+import type { Claim, Corpus, Coverage, Revision, Selector, SourceItem, Span } from '../model.ts';
 import { hid } from '../util.ts';
 import { timed } from '../ops/metrics.ts';
 
@@ -50,34 +50,39 @@ function queryEvidenceUntimed(view: Corpus, req: EvidenceRequest, ctx: RequestCo
   const revs = new Map(view.revisions.map((r) => [r.id, r]));
   const items = new Map(view.items.map((i) => [i.id, i]));
   const names = new Map(view.entities.map((e) => [e.id, e.name]));
-  const statements = new Map<string, string[]>();
-  for (const k of view.claims) for (const e of k.evidence) {
-    const s = `${names.get(k.subject) ?? k.subject} ${k.predicate.replace(/_/g, ' ')} ${names.get(k.object) ?? k.object}`;
-    statements.set(e, [...(statements.get(e) ?? []), s]);
-  }
+  // Claims per evidence span; a span's statements are rendered when it is indexed, never held for the whole view (#95).
+  // Most spans support one claim: it is held without an array.
+  const bySpan = new Map<string, Claim | Claim[]>();
+  for (const k of view.claims) for (const e of k.evidence) { const ks = bySpan.get(e); bySpan.set(e, !ks ? k : Array.isArray(ks) ? (ks.push(k), ks) : [ks, k]); }
+  const said = (span: Span) => [...new Set([bySpan.get(span.id) ?? []].flat().map((k) =>
+    `${names.get(k.subject) ?? k.subject} ${k.predicate.replace(/_/g, ' ')} ${names.get(k.object) ?? k.object}`))].sort();
 
   // #90: statement spans carry the page title; a section span does only when its page has no statement
   // spans, so a title query does not return every section of a page in place of its statements.
   const stated = new Set(view.spans.filter((s) => s.text === undefined).map((s) => s.revisionId));
-  const docs = view.spans.filter((s) => !inScope || inScope.has(s.revisionId)).map((span) => {
-    const rev = revs.get(span.revisionId)!, item = items.get(rev.itemId)!;
-    const said = [...new Set(statements.get(span.id) ?? [])].sort();
-    const title = span.text === undefined || !stated.has(rev.id) ? rev.title ?? '' : '';
-    const tokens = tokenize([title, span.selector.heading ?? '', item.nativeId, ...said, span.text ?? ''].join(' '));
-    const tf = new Map<string, number>();
-    for (const t of tokens) tf.set(t, (tf.get(t) ?? 0) + 1);
-    return { span, rev, item, snippet: said.join('; ') || span.text?.replace(/\s+/g, ' ').trim().slice(0, 200) || (rev.title ?? ''), len: tokens.length, tf };
-  });
-
+  // One pass: BM25 statistics count every document, but only documents holding a query term are kept (#95).
   const terms = [...new Set(tokenize(text))];
-  const N = docs.length, avg = docs.reduce((s, d) => s + d.len, 0) / (N || 1);
-  const df = new Map(terms.map((t) => [t, docs.filter((d) => d.tf.has(t)).length]));
-  const scored = docs.filter((d) => terms.some((t) => d.tf.has(t))).map((d) => {
+  const df = terms.map(() => 0);
+  const docs: { span: Span; rev: Revision; item: SourceItem; len: number; tf: number[] }[] = [];
+  let N = 0, total = 0;
+  for (const span of view.spans) {
+    if (inScope && !inScope.has(span.revisionId)) continue;
+    const rev = revs.get(span.revisionId)!, item = items.get(rev.itemId)!;
+    const title = span.text === undefined || !stated.has(rev.id) ? rev.title ?? '' : '';
+    const tokens = tokenize([title, span.selector.heading ?? '', item.nativeId, ...said(span), span.text ?? ''].join(' '));
+    N++; total += tokens.length;
+    const tf = terms.map((t) => tokens.reduce((n, x) => n + (x === t ? 1 : 0), 0));
+    if (!tf.some(Boolean)) continue;
+    tf.forEach((f, i) => { if (f) df[i]++; });
+    docs.push({ span, rev, item, len: tokens.length, tf });
+  }
+  const avg = total / (N || 1);
+  const scored = docs.map((d) => {
     let score = 0;
-    for (const t of terms) {
-      const f = d.tf.get(t) ?? 0, n = df.get(t)!;
+    terms.forEach((_, i) => {
+      const f = d.tf[i], n = df[i];
       if (f) score += Math.log(1 + (N - n + 0.5) / (n + 0.5)) * (f * (K1 + 1)) / (f + K1 * (1 - B + B * d.len / avg));
-    }
+    });
     return { d, score };
   }).sort((a, b) => b.score - a.score || (a.d.span.id < b.d.span.id ? -1 : 1));
 
@@ -93,7 +98,8 @@ function queryEvidenceUntimed(view: Corpus, req: EvidenceRequest, ctx: RequestCo
   // The cap applies after authorization; counts and truncation describe authorized matches only.
   const hits = distinct.filter((x) => keep.has(x)).map(({ d, score }) => ({
     spanHandle: d.span.id, locator: d.span.sourceLocator, selector: d.span.selector, kind: d.item.kind,
-    scope: `${d.item.instance}/${sourceRef(view, d.rev).scope}`, coverage: d.rev.coverage, title: d.rev.title, snippet: d.snippet,
+    scope: `${d.item.instance}/${sourceRef(view, d.rev).scope}`, coverage: d.rev.coverage, title: d.rev.title,
+    snippet: said(d.span).join('; ') || d.span.text?.replace(/\s+/g, ' ').trim().slice(0, 200) || (d.rev.title ?? ''),
     score: Math.round(score * 1e6) / 1e6,
   }));
   const truncated = distinct.length > hits.length;
