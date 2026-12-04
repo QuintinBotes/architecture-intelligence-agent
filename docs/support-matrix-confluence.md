@@ -11,14 +11,14 @@ IAM gate; the "Live" column stays `blocked` until then. Data Center is a separat
 
 | ID | Input | Handling | Live |
 |---|---|---|---|
-| CF-01 | `storage` (XHTML) via `GET /wiki/api/v2/pages/{id}?body-format=storage&version=N` | Supported: converted to canonical Markdown-like text, then read by md1 | blocked |
+| CF-01 | `storage` (XHTML) via `GET /wiki/api/v2/pages/{id}?body-format=storage&version=N` | Supported: converted to canonical Markdown-like text, then read by md2 | blocked |
 | CF-02 | Any other representation (`atlas_doc_format`, `view`, `export_view`, missing body) | Refused as `malformed`; the version is quarantined, never guessed | blocked |
 
 ## Storage-format elements (converter `cfs1`)
 
 | ID | Element | Canonical text | Live |
 |---|---|---|---|
-| CF-03 | `h1`–`h6` | `#`…`######` lines; repeated headings get occurrence numbers (md1), so selectors are heading + occurrence + lines | blocked |
+| CF-03 | `h1`–`h6` | `#`…`######` lines; repeated headings get occurrence numbers (md2), so selectors are heading + occurrence + lines | blocked |
 | CF-04 | `p`, `div`, `blockquote`, `pre`, `section` | One line per block, whitespace collapsed, blocks separated by a blank line | blocked |
 | CF-05 | `ul`, `ol`, `li` (nested) | One `- ` line per item | blocked |
 | CF-06 | `table`, `tr`, `th`, `td` | One line per row, cells joined by ` \| `; block content inside a cell starts a new line | blocked |

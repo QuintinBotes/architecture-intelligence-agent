@@ -73,8 +73,9 @@ export function builder(m: Mappings) {
   const addAliases = (x: { id: string; name: string; aliases: string[] }) => { for (const a of [x.name, ...x.aliases]) alias.set(a.toLowerCase(), (alias.get(a.toLowerCase()) ?? new Set()).add(x.id)); };
   [...m.components, ...m.apis, ...m.events].forEach(addAliases);
   const typeOf = (id: string) => id.split(':')[0];
+  const idsOf = (name: string) => [...(alias.get(name.toLowerCase()) ?? [])].sort();
   const resolveName = (name: string): string => {
-    const ids = [...(alias.get(name.toLowerCase()) ?? [])].sort();
+    const ids = idsOf(name);
     // A name two reviewed mappings claim is given to neither; it names its candidates and needs review.
     if (ids.length > 1) return ent(`ambiguous:${ids.join('|')}`, 'ambiguous', name);
     const id = ids[0];
@@ -82,7 +83,7 @@ export function builder(m: Mappings) {
     // Unknown names stay unresolved rather than merged with a similar entity.
     return ent(`unresolved:${name}`, 'unresolved', name);
   };
-  return { c, entities, ent, addClaim, resolveName, addAliases };
+  return { c, entities, ent, addClaim, resolveName, idsOf, addAliases };
 }
 
 /** A Git path is an item; its identity is revision-local (renames are reviewed links, not identity). */
@@ -306,7 +307,7 @@ export function ingest(input: IngestInput): IngestResult {
     const oversize = w.versions.filter((v) => !v.bytes).length;
     if (oversize) limitations.push(`Wiki export ${w.instance}: ${oversize} page version(s) exceed 1 MiB and were not read`);
     if (w.versions.some((v) => v.audience?.length === 0)) limitations.push(`Wiki export ${w.instance} has pages without a governed audience; they are unavailable to shared search`);
-    for (const v of w.versions) addWikiVersion(b, w.instance, v, input.capturedAt);
+    for (const v of w.versions) limitations.push(...addWikiVersion(b, w.instance, v, input.capturedAt));
   }
   deriveTargetRules(b);
 
@@ -315,8 +316,8 @@ export function ingest(input: IngestInput): IngestResult {
   return { corpus: c, versions, limitations: [...new Set(limitations)].sort() };
 }
 
-/** One wiki page version: item, revision, heading-anchored spans, declared statements and snapshot. */
-export function addWikiVersion(b: Builder, instance: string, v: WikiVersion, capturedAt: string) {
+/** One wiki page version: item, revision, heading-anchored spans, declared statements and snapshot; returns its limitations. */
+export function addWikiVersion(b: Builder, instance: string, v: WikiVersion, capturedAt: string): string[] {
   const { c, ent, addClaim, resolveName } = b;
   const nativeId = v.pageId;
   let item = c.items.find((i) => i.instance === instance && i.nativeId === nativeId);
@@ -327,9 +328,9 @@ export function addWikiVersion(b: Builder, instance: string, v: WikiVersion, cap
     c.items.push(item);
   }
   // Oversize: no revision; an oversize current version leaves the page without a current revision.
-  if (!v.bytes) return;
+  if (!v.bytes) return [];
   const text = canonicalText(v.bytes);
-  const md = extractMarkdown(text);
+  const md = extractMarkdown(text, b.idsOf);
   const rev: Revision = {
     id: hid('rev', instance, nativeId, v.version), itemId: item.id, nativeRevision: String(v.version), capturedAt: capturedAt,
     authoredAt: v.authoredAt, mediaType: 'text/markdown', bodyDigest: sha256(v.bytes), parserVersion: MD_PARSER,
@@ -360,10 +361,9 @@ export function addWikiVersion(b: Builder, instance: string, v: WikiVersion, cap
       createdBy: MD_PARSER,
     });
   }
-  if (md.uninterpreted) {
-    rev.coverage = 'partial';
-  }
-  // md1 decision records: frontmatter status and supersession links are declared claims on the record.
+  const skipped = Object.entries(md.uninterpreted).map(([h, n]) => `${rev.sourceLocator}: ${n} ${n === 1 ? 'sentence' : 'sentences'} in "${h}" ${n === 1 ? 'was' : 'were'} not interpreted (${MD_PARSER})`);
+  if (skipped.length) rev.coverage = 'partial';
+  // md2 decision records: frontmatter status and supersession links are declared claims on the record.
   const fm = md.frontmatter;
   const ref = fm.id ?? `${instance}/${nativeId}`;
   const fmClaim = (key: string, predicate: string, object: string) => {
@@ -388,8 +388,9 @@ export function addWikiVersion(b: Builder, instance: string, v: WikiVersion, cap
   }
   // Only an accepted decision that does not declare itself superseded forms a target; supersession
   // declared by another accepted record is applied in authorizedView. Conflicting accepted records all stay.
-  if (isDecision && (status !== 'accepted' || refs('superseded-by').length)) return;
+  if (isDecision && (status !== 'accepted' || refs('superseded-by').length)) return skipped;
   c.snapshots.push(pageSnapshot(instance, nativeId, v.version, rev, isDecision ? 'target' : 'current'));
+  return skipped;
 }
 
 export const pageSnapshot = (instance: string, pageId: string, version: number, rev: Revision, state: Snapshot['state']): Snapshot => ({

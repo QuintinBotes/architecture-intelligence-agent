@@ -1,7 +1,7 @@
 # Support matrix: architecture artifacts
 
 What feature 009 reads today, through whom, and what is waiting on an upstream fix. Markdown decision
-records are parsed here (md1, `src/extract/adr.ts`); every other artifact is extracted by Proofmesh
+records are parsed here (md2, `src/extract/adr.ts`; md2 is md1 plus sequence diagrams and per-section counts, so revisions read by md1 are re-read rather than kept); every other artifact is extracted by Proofmesh
 (ADR-011, constitution VII) and only imported here. No artifact is templated, evaluated, planned,
 fetched or executed. A "blocked" row would have a watch test that fails when the upstream fix ships; none is blocked now.
 
@@ -9,12 +9,13 @@ Checked against Proofmesh `0.1.0+6e62c51`, store format 0.21 (`scripts/install-p
 
 | Artifact / construct | Status | How | Evidence anchor | Test |
 |---|---|---|---|---|
-| ADR frontmatter `status` | Supported | md1: declared `status` claim on `decision:<id>` | frontmatter line | `tests/artifacts.adr.test.ts` |
-| ADR `supersedes`, `superseded-by`, `supersedes-version` | Supported | md1: declared claims; an accepted record's link removes the superseded target | frontmatter line | `tests/artifacts.adr.test.ts` |
+| ADR frontmatter `status` | Supported | md2: declared `status` claim on `decision:<id>` | frontmatter line | `tests/artifacts.adr.test.ts` |
+| ADR `supersedes`, `superseded-by`, `supersedes-version` | Supported | md2: declared claims; an accepted record's link removes the superseded target | frontmatter line | `tests/artifacts.adr.test.ts` |
 | ADR target snapshots | Supported | only `accepted` and not superseded; conflicting accepted records all kept | — | `tests/artifacts.adr.test.ts` |
-| ADR decision statements | Supported (md1 grammar) | declared target-state claims with their `approval` label; unmatched sentences counted, page `partial` | heading + line | `tests/m1.test.ts` |
+| ADR decision statements | Supported (md2 grammar) | declared target-state claims with their `approval` label; unmatched sentences counted per section, page `partial`, and a run limitation gives the count and section | heading + line | `tests/m1.test.ts`, `tests/artifacts.md-diagram.test.ts` |
+| ADR mermaid `sequenceDiagram` (fenced, in an interpreted section) | Supported (md2 grammar) | `A->>B` and `A->B` → `calls` (style `sync`), `A-)B` → `calls` (style `async-event`); `publishes` the event when B or the message is a reviewed event alias. Participants (`participant X as Label`: label, then id) must resolve to exactly one reviewed mapping; unresolved or ambiguous participants, self-arrows, dotted replies (`-->>`, `-->`, `--)`), notes and other lines are counted, never guessed. Other fenced blocks are counted per line, never read as prose | arrow line | `tests/artifacts.md-diagram.test.ts` |
 | ADR supersession across worker batches | Supported | applied over the whole ledger corpus when it is loaded (`loadIngest`); stored snapshot rows stay immutable | — | `tests/worker.ledger.test.ts` |
-| ADRs as Markdown in Git | Not supported | md1 reads wiki exports only | — | — |
+| ADRs as Markdown in Git | Not supported | md2 reads wiki exports only | — | — |
 | OpenAPI operations | Supported for mapped files | Proofmesh `endpoint` symbols → declared `exposes` for the API a reviewed mapping names | byte and line range (no JSON pointer) | `tests/m1.test.ts` |
 | OpenAPI operations without a reviewed mapping | Supported for cataloged APIs | the catalog API's linked `definition` file names the API whose operations it declares (SC-001) | byte and line range | `tests/artifacts.catalog.test.ts` |
 | OpenAPI remote or relative `$ref` | Partial | Proofmesh unresolved `openapi_external_ref` → `external-ref` coverage, revision `partial`; never fetched | — | `tests/artifacts.ingest.test.ts` |
