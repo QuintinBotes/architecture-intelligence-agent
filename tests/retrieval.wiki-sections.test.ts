@@ -66,7 +66,7 @@ describe('wiki section spans (#84)', () => {
     const spans = c.spans.filter((s) => s.revisionId === rev.id);
     const order = [...spans].sort((a, b) => a.selector.lines![0] - b.selector.lines![0]);
     assert.deepEqual(order.map((s) => [s.selector.heading ?? null, s.selector.occurrence ?? null, s.selector.lines]),
-      [[null, null, [4, 5]], ['RFC-12 Checkout package layout', 1, [6, 21]], ['Requirements', 1, [8, 17]], ['Notes', 1, [18, 21]]]);
+      [[null, null, [4, 5]], ['Requirements', 1, [8, 17]], ['Notes', 1, [18, 21]]], 'sections end at the next heading of any level; the heading-only H1 gets none (#90)');
     for (const s of spans) assert.match(s.sourceLocator, /^resolver:wiki-a\/70\/1#L\d+-L\d+$/);
     const ids = new Set(spans.map((s) => s.id));
     assert.ok(!c.claims.some((k) => k.evidence.some((e) => ids.has(e))), 'section spans carry no claims');
@@ -74,8 +74,9 @@ describe('wiki section spans (#84)', () => {
 
   test('found by its title and by a term from its body', () => {
     assert.ok(onPage(ask(run, 'reviewer', 'RFC-12 Checkout package layout'), '70').length);
+    assert.ok(onPage(ask(run, 'reviewer', 'layout'), '70').length, 'a title word found in no section text (#90)');
     const body = onPage(ask(run, 'reviewer', 'pnpm'), '70');
-    assert.deepEqual(body.map((h) => h.selector.heading).sort(), ['RFC-12 Checkout package layout', 'Requirements']);
+    assert.deepEqual(body.map((h) => h.selector.heading), ['Requirements'], 'one section holds the code block, not its parent too (#90)');
     assert.ok(onPage(ask(run, 'reviewer', 'quillwort'), '70').length, 'text before the first heading');
   });
 
@@ -87,6 +88,15 @@ describe('wiki section spans (#84)', () => {
     assert.ok(onPage(ask(run, 'sre', 'quokkaword failover'), '71').length);
     assert.deepEqual(ask(run, 'reviewer', 'quokkaword').hits, []);
     for (const q of ['runbook failover', 'pnpm settlement', 'restricted settlement checkout']) assert.deepEqual(ask(run, 'reviewer', q), ask(without, 'reviewer', q), q);
+  });
+
+  test('on a page with statements, sections do not repeat the title and yield to the statements they hold (#90)', () => {
+    // "interaction" is only in page 81 v6's title (and its heading-only H1): only statement spans carry it.
+    const title = ask(run, 'reviewer', 'interaction').hits.map((h) => h.locator);
+    assert.ok(title.length && title.every((l) => l.startsWith('resolver:wiki-a/81/6#')), title.join());
+    assert.deepEqual(title.filter((l) => /#L\d+-L\d+$/.test(l)), [], 'no section span');
+    // Page 99's Findings section holds both matched statement lines: the statements are the hits.
+    assert.deepEqual(ask(run, 'sre', 'ledger-reconciler finance').hits.map((h) => h.selector.lines), [[11, 11], [10, 10]]);
   });
 
   test('a Confluence storage page gets section spans through the same path', () => {

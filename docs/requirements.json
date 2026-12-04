@@ -146,8 +146,8 @@
       ]
     },
     {
-      "id": "R10", "title": "Evaluated retrieval upgrades", "ceiling": "partial", "why": "BM25 baseline recorded only; the fixture questions saturate, a comparison needs the larger gold set (M4)",
-      "evidence": [{ "file": "tests/retrieval.baseline.test.ts" }, { "file": "tests/retrieval.spread.test.ts" }],
+      "id": "R10", "title": "Evaluated retrieval upgrades", "ceiling": "partial", "why": "BM25 baseline recorded only; the 7 scored fixture questions are too few for a comparison, which needs the larger gold set (M4)",
+      "evidence": [{ "file": "tests/retrieval.baseline.test.ts" }, { "file": "tests/retrieval.spread.test.ts" }, { "file": "tests/retrieval.wiki-sections.test.ts" }],
       "blockers": []
     },
     {

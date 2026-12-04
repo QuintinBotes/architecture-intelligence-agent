@@ -357,10 +357,14 @@ export function addWikiVersion(b: Builder, instance: string, v: WikiVersion, cap
   const lines = text.split('\n');
   // #84: one span per heading section and one for any text before the first heading (the whole page
   // when it has no headings), so every page is searchable by its body. No claims; comment text is never stored.
+  // #90: a section ends at the next heading of any level, so sections never nest and no text is indexed twice;
+  // a heading with no text under it (often the H1 page title, which retrieval already indexes) gets no span.
   const first = md.headings[0]?.startLine;
-  for (const h of [{ text: '', occurrence: 0, startLine: first ? md.body + 1 : 1, endLine: first ? first - 1 : lines.length }, ...md.headings]) {
+  const sections = md.headings.map((h, i) => ({ ...h, endLine: (md.headings[i + 1]?.startLine ?? lines.length + 1) - 1 }));
+  for (const h of [{ text: '', occurrence: 0, startLine: first ? md.body + 1 : 1, endLine: first ? first - 1 : lines.length }, ...sections]) {
     const body = md.visible.slice(h.startLine - 1, h.endLine).join('\n');
-    if (first && !h.text && !body.trim()) continue;
+    const under = md.visible.slice(h.text ? h.startLine : h.startLine - 1, h.endLine).join('').trim(); // text below the heading line
+    if (first && !under) continue;
     b.addSpan({
       id: hid('span', rev.id, 'section', h.startLine), revisionId: rev.id,
       selector: { ...(h.text ? { heading: h.text, occurrence: h.occurrence } : {}), lines: [h.startLine, h.endLine] },

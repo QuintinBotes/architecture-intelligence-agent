@@ -17,6 +17,10 @@ title, selector heading, item path (`nativeId`), and every visible claim it supp
 `subject-name predicate object-name`. Those statements are the snippet. Wiki section spans (#84)
 also hold their section text with HTML comments blanked (`span.text`, schema version 2); it is
 searchable, and its first 200 characters are the snippet when the span supports no claim.
+Sections do not nest: each runs from its heading to the next heading of any level, and a heading
+with no text below it gets no span (#90). A section span carries the revision title only when its
+page has no statement spans, and a section hit is dropped when a matched statement span of the same
+revision lies in its lines, so the precise statement is the hit (#90).
 Tokens: camelCase split, lowercase, split on non-alphanumerics; no stemming or stopwords (this is
 the baseline feature 013 compares against).
 
