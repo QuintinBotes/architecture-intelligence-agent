@@ -1,0 +1,7 @@
+{
+  "name": "cart",
+  "private": true,
+  "dependencies": {
+    "react": "^18.3.0"
+  }
+}

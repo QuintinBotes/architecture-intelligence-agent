@@ -74,7 +74,7 @@ export function buildPacket(req: PacketRequest, view: Corpus): Packet {
   const unavailable = !baseline || !target
     ? (!target && targetNotFormed(req.ingest, view)) || 'Comparable baseline and target evidence is not available to this requester.' : null;
   const gaps = unavailable ? [] : compare(view, baseline!, target!, scenario.asOf);
-  // compare() yields no row only when the target has no interaction claim, so an empty ledger is an empty target.
+  // compare() yields no row only when the target has no interaction or configuration rule claim, so an empty ledger is an empty target.
   const abstained = unavailable ?? (gaps.length ? null : EMPTY_TARGET);
   const imp = impact(view, scenario.impactSubject, 2);
   const options = interactionOptions(gaps, req.constraints ?? {});

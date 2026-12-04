@@ -1,5 +1,6 @@
 // md2: deterministic extraction of declared statements from Markdown decision records and notes.
 // md2 = md1 plus fenced mermaid sequence diagrams and per-section uninterpreted counts; fenced lines are never prose.
+// Configuration rules (#92) are md2 statements too: they add sentence forms and change no form md2 read before.
 // The grammar is deliberately small; sentences it cannot read are counted, never guessed at.
 // Text is data: HTML comments and anything resembling an instruction are never interpreted.
 import { parseYAML } from '../../vendor/unknot/yaml.mjs';
@@ -9,6 +10,7 @@ export const MD_PARSER = 'md2';
 export interface Heading { text: string; level: number; occurrence: number; startLine: number; endLine: number }
 export interface Statement {
   subject: string; predicate: string; object: string; style?: string; env?: string;
+  settings?: Record<string, string>; // module-federation settings a `shares` rule requires
   line: number; heading: Heading | null; text: string;
 }
 export interface MarkdownFacts {
@@ -24,6 +26,9 @@ export interface MarkdownFacts {
 }
 
 const NAME = String.raw`([A-Za-z][\w.\-]*)`;
+// Configuration rules (#92): a repository path or glob (`*` one segment, `**/` any), a key of one or two segments, a package name.
+const PATH = '`?([\\w.*@/-]+)`?';
+const SETTING = '`?(?:singleton|eager|import: false)`?';
 const RULES: { re: RegExp; build: (m: RegExpExecArray) => Omit<Statement, 'line' | 'heading' | 'text'> }[] = [
   { re: new RegExp(String.raw`^(?:in (\w+), )?${NAME} publishes ${NAME}(?: (asynchronously|synchronously))?\.?$`, 'i'),
     build: (m) => ({ env: m[1]?.toLowerCase(), subject: m[2], predicate: 'publishes', object: m[3], style: m[4] ? style(m[4]) : 'async-event' }) },
@@ -35,6 +40,11 @@ const RULES: { re: RegExp; build: (m: RegExpExecArray) => Omit<Statement, 'line'
     build: (m) => ({ env: m[1]?.toLowerCase(), subject: m[2], predicate: 'retires-call', object: m[3] }) },
   { re: new RegExp(String.raw`^${NAME} is owned by ${NAME}\.?$`, 'i'),
     build: (m) => ({ subject: m[1], predicate: 'owned_by', object: m[2] }) },
+  { re: new RegExp(String.raw`^each \x60?([\w.*@/-]+/package\.json)\x60? declares \x60?([^\s.\x60]+(?:\.[^\s.\x60]+)?)\x60?$`, 'i'),
+    build: (m) => ({ subject: m[1], predicate: 'declares-key', object: m[2] }) },
+  { re: new RegExp(String.raw`^${PATH} shares \x60?([\w.@/-]+)\x60? with (${SETTING}(?:(?:,? and |, )${SETTING})*)$`, 'i'),
+    build: (m) => ({ subject: m[1], predicate: 'shares', object: m[2], settings: Object.fromEntries(m[3].match(/singleton|eager|import: false/gi)!
+      .map((x) => (x.toLowerCase() === 'import: false' ? ['import', 'false'] : [x.toLowerCase(), 'true']))) }) },
 ];
 const style = (w: string) => (w.toLowerCase() === 'asynchronously' ? 'async-event' : 'sync');
 const INTERPRETED_SECTIONS = /^(decision|decision outcome|findings|current state)$/i;
