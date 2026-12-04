@@ -33,10 +33,10 @@ interface V2Page { id: string; status: string; title?: string; spaceId: string; 
 interface V2List<T> { results: T[]; _links?: { next?: string } }
 
 const ID = /^\d{1,20}$/;
-const iso = (t: string) => { const ms = Date.parse(t); if (Number.isNaN(ms)) throw new SourceError('malformed'); return new Date(ms).toISOString(); };
+export const iso = (t: string) => { const ms = Date.parse(t); if (Number.isNaN(ms)) throw new SourceError('malformed'); return new Date(ms).toISOString(); };
 
 /** HTTP status → error class. 403 is never retried (the worker hides); 3xx is never followed. */
-function statusError(status: number, headers: Parameters<typeof retryAfterMs>[0]): SourceError {
+export function statusError(status: number, headers: Parameters<typeof retryAfterMs>[0]): SourceError {
   if (status === 429 || (status === 503 && headers['retry-after'])) return new SourceError('rate-limited', retryAfterMs(headers));
   if (status === 401 || status === 403) return new SourceError('forbidden');
   if (status === 404 || status === 410) return new SourceError('not-found');
@@ -257,5 +257,5 @@ export class ConfluenceAuthority implements SourceAuthority {
     return d && (this.#o.now ?? Date.now)() - d.at <= (this.#o.ttlMs ?? 30_000) ? d.decision : 'unknown';
   }
 }
-const who = (p: Principal) => JSON.stringify([p.tenant, p.issuer, p.subject]);
-const what = (r: SourceRef) => JSON.stringify([r.instance, r.scope, r.nativeId, r.revision, r.isCurrent]);
+export const who = (p: Principal) => JSON.stringify([p.tenant, p.issuer, p.subject]);
+export const what = (r: SourceRef) => JSON.stringify([r.instance, r.scope, r.nativeId, r.revision, r.isCurrent]);
