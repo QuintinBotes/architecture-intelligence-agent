@@ -1,7 +1,6 @@
 // Issue #92 (R3): configuration rules in a decision record are declared target claims, and the gap ledger
-// compares each file a rule's path matches. Configuration facts come from Proofmesh (constitution VII); until
-// proofmesh#1061 ships them every file is "not comparable", never satisfied. The fact contract an importer
-// will meet is exercised here with claims added by hand. Synthetic monorepo, `.test` domains only.
+// compares each file a rule's path matches against the configuration facts Proofmesh gives (constitution VII,
+// proofmesh#1061), imported as specs/018 defines. Synthetic monorepo, `.test` domains only.
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -9,13 +8,12 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { compare } from '../src/analysis.ts';
 import { extractMarkdown } from '../src/extract/adr.ts';
-import { exportCommit, readSnapshotExport, type PmSnapshot } from '../src/extract/proofmesh.ts';
 import { fixturePath, ingest, type IngestResult } from '../src/ingest.ts';
 import type { Claim, Corpus } from '../src/model.ts';
 import { buildFixtureRepo } from '../src/sources/git.ts';
 
 const ASOF = '2026-12-03T00:00:00Z';
-let work: string, run: IngestResult, snap: PmSnapshot;
+let work: string, run: IngestResult;
 before(() => {
   work = mkdtempSync(join(tmpdir(), 'archintel-cfg-'));
   const repo = join(work, 'mono');
@@ -25,7 +23,6 @@ before(() => {
     mappings: { approvedBy: 'architect-1', approvedAt: '2026-11-25', components: [], apis: [], events: [] },
     proofmeshDataDir: join(work, 'pm'), capturedAt: ASOF,
   });
-  snap = readSnapshotExport(exportCommit(repo, B, join(work, 'pm'), 'mono'));
 });
 after(() => rmSync(work, { recursive: true, force: true }));
 
@@ -36,39 +33,22 @@ const gaps = (c: Corpus) => {
 };
 const table = (c: Corpus) => Object.fromEntries(gaps(c).map((r) => [r.subject, r.classification]));
 
-/** The facts an importer of proofmesh#1061 output gives: a `config-read` claim per file, then one claim per key or shared entry. */
-function withFacts(c: Corpus): Corpus {
-  const out = structuredClone(c);
-  const fact = (file: string, predicate: string, object: string, line: number, attrs: Record<string, string> = {}) => {
-    const rev = out.revisions.find((r) => r.title === file)!;
-    const span = { id: `span:${file}:${line}`, revisionId: rev.id, selector: { lines: [line, line] as [number, number] }, quoteDigest: 'sha256:0', sourceLocator: `${rev.sourceLocator}#L${line}` };
-    out.spans.push(span);
-    const k: Claim = {
-      id: `k:${file}:${predicate}:${object}`, kind: 'declared', subject: `path:${file}`, predicate, object, state: 'current', env: 'source-only',
-      validFrom: null, validTo: null, evidence: [span.id], premises: [], limitations: [], attrs, createdBy: 'test/importer-contract',
-    };
-    out.claims.push(k);
-  };
-  for (const f of ['apps/host/package.json', 'apps/cart/package.json', 'apps/checkout/package.json', 'apps/host/module-federation.config.ts']) fact(f, 'config-read', 'read', 1, { outcome: 'read' });
-  fact('apps/host/package.json', 'declares-key', 'federation.name', 5);
-  fact('apps/checkout/package.json', 'declares-key', 'federation.name', 5);
-  fact('apps/cart/package.json', 'declares-key', 'dependencies.react', 5);
-  fact('apps/host/module-federation.config.ts', 'shares', 'react', 5, { singleton: 'true', eager: 'true' });
-  fact('apps/host/module-federation.config.ts', 'shares', 'react-dom', 6, { singleton: 'true' });
-  fact('apps/cart/module-federation.config.ts', 'config-read', 'unreadable', 6, { outcome: 'unreadable', reason: 'a spread in `shared` is not a literal' });
-  return out;
-}
-
 const HOST_REACT = 'apps/host/module-federation.config.ts shares react with eager: true, singleton: true';
 const HOST_DOM = 'apps/host/module-federation.config.ts shares react-dom with eager: true, singleton: true';
 const CART_REACT = 'apps/cart/module-federation.config.ts shares react with import: false';
+const CHECKOUT_REACT = 'apps/checkout/module-federation.config.ts shares react with import: false';
 const key = (pkg: string) => `apps/${pkg}/package.json declares federation.name`;
+const FACTS = new Set(['config-read', 'declares-key', 'shares']);
+const fact = (file: string, predicate: string, object: string) =>
+  run.corpus.claims.find((k) => k.state === 'current' && k.subject === `path:${file}` && k.predicate === predicate && k.object === object)!;
+const lines = (k: Claim) => k.evidence.map((id) => run.corpus.spans.find((s) => s.id === id)!.selector.lines);
 
 test('configuration rules in a decision record are declared target claims; other sentences are counted', () => {
-  const rules = run.corpus.claims.filter((k) => k.predicate === 'declares-key' || k.predicate === 'shares');
+  const rules = run.corpus.claims.filter((k) => k.state === 'target' && (k.predicate === 'declares-key' || k.predicate === 'shares'));
   assert.deepEqual(rules.map((k) => [k.kind, k.state, k.subject, k.predicate, k.object, k.attrs.singleton, k.attrs.eager, k.attrs.import]).sort(), [
     ['declared', 'target', 'path:apps/*/package.json', 'declares-key', 'federation.name', undefined, undefined, undefined],
     ['declared', 'target', 'path:apps/cart/module-federation.config.ts', 'shares', 'react', undefined, undefined, 'false'],
+    ['declared', 'target', 'path:apps/checkout/module-federation.config.ts', 'shares', 'react', undefined, undefined, 'false'],
     ['declared', 'target', 'path:apps/host/module-federation.config.ts', 'shares', 'react', 'true', 'true', undefined],
     ['declared', 'target', 'path:apps/host/module-federation.config.ts', 'shares', 'react-dom', 'true', 'true', undefined],
     ['declared', 'target', 'path:libs/*/package.json', 'declares-key', 'federation.name', undefined, undefined, undefined],
@@ -79,41 +59,55 @@ test('configuration rules in a decision record are declared target claims; other
     ['resolver:wiki-cfg/92/1: 1 sentence in "Decision" was not interpreted (md2)']);
 });
 
+test('Proofmesh configuration facts are imported as config-read, declares-key and shares claims citing the line', () => {
+  const host = fact('apps/host/package.json', 'declares-key', 'federation.name');
+  assert.equal(host.kind, 'declared'); // a .json file
+  assert.match(host.createdBy, /^proofmesh:build@/);
+  assert.deepEqual(lines(host), [[5, 5]]); // "name": "host" under "federation"
+  assert.ok(fact('apps/host/package.json', 'declares-key', 'dependencies.react'), 'a key one level down');
+  assert.equal(fact('apps/cart/package.json', 'declares-key', 'federation.name'), undefined);
+  const dom = fact('apps/host/module-federation.config.ts', 'shares', 'react-dom');
+  assert.equal(dom.kind, 'observed');
+  assert.match(dom.createdBy, /^proofmesh:typescript@/);
+  assert.deepEqual(lines(dom), [[6, 6]]);
+  assert.deepEqual([dom.attrs.singleton, dom.attrs.eager], ['true', undefined], 'singleton, not eager');
+  assert.equal(fact('apps/checkout/module-federation.config.ts', 'shares', 'react').attrs.import, 'false');
+  // A file is read in full, or not: the read cites every fact Proofmesh gave for it.
+  const read = fact('apps/host/package.json', 'config-read', 'read');
+  assert.equal(read.attrs.outcome, 'read');
+  assert.deepEqual(lines(read).map(String).sort(), ['2,2', '3,3', '4,6', '5,5', '7,10', '8,8', '9,9']);
+  // A spread in `shared` leaves the file read in part: its entries are imported, the file is unreadable.
+  const cart = fact('apps/cart/module-federation.config.ts', 'config-read', 'unreadable');
+  assert.equal(cart.attrs.reason, 'Proofmesh read it only in part (framework: partial)');
+  assert.ok(fact('apps/cart/module-federation.config.ts', 'shares', 'react'));
+});
+
 test('without configuration facts every matched file is not comparable, never satisfied', () => {
-  const rows = gaps(run.corpus);
-  assert.deepEqual(table(run.corpus), {
-    [CART_REACT]: 'not-comparable', [HOST_REACT]: 'not-comparable', [HOST_DOM]: 'not-comparable',
-    [key('cart')]: 'not-comparable', [key('checkout')]: 'not-comparable', [key('host')]: 'not-comparable',
-    'libs/*/package.json declares federation.name': 'not-comparable',
-  });
+  const c = { ...run.corpus, claims: run.corpus.claims.filter((k) => k.state !== 'current' || !FACTS.has(k.predicate)) };
+  const rows = gaps(c);
+  assert.ok(rows.length === 8 && rows.every((r) => r.classification === 'not-comparable'));
   assert.ok(rows.every((r) => r.target.claimIds.length === 1 && /^Unknown/.test(r.verdict)), 'each row cites its rule and says unknown');
+  assert.match(rows.find((r) => r.subject === key('host'))!.baseline.text, /^No configuration facts for this file/);
   assert.match(rows.find((r) => r.subject.startsWith('libs/'))!.baseline.text, /No file in visible baseline evidence matches/);
 });
 
-test('with configuration facts: a matching rule, a missing key, partial sharing and an unreadable config', () => {
-  const c = withFacts(run.corpus);
-  const rows = gaps(c);
-  assert.deepEqual(table(c), {
-    [key('host')]: 'retained', [key('checkout')]: 'retained', [HOST_REACT]: 'retained',
+test('with Proofmesh facts: a match, a missing key, singleton but not eager, import: false and an unreadable config', () => {
+  const rows = gaps(run.corpus);
+  assert.deepEqual(table(run.corpus), {
+    [key('host')]: 'retained', [key('checkout')]: 'retained', [HOST_REACT]: 'retained', [CHECKOUT_REACT]: 'retained',
     [key('cart')]: 'added-to-target', [HOST_DOM]: 'changed', [CART_REACT]: 'not-comparable',
     'libs/*/package.json declares federation.name': 'not-comparable',
   });
   const row = (s: string) => rows.find((r) => r.subject === s)!;
-  assert.deepEqual(row(key('host')).baseline.claimIds, ['k:apps/host/package.json:declares-key:federation.name']);
+  assert.deepEqual(row(key('host')).baseline.claimIds, [fact('apps/host/package.json', 'declares-key', 'federation.name').id]);
   // Absence is concluded only from a file read in full, and the row cites that read.
-  assert.deepEqual(row(key('cart')).baseline.claimIds, ['k:apps/cart/package.json:config-read:read']);
+  assert.deepEqual(row(key('cart')).baseline.claimIds, [fact('apps/cart/package.json', 'config-read', 'read').id]);
   assert.match(row(key('cart')).verdict, /^Not satisfied in source\. Target date 2027-Q1 not yet due\.$/);
   assert.equal(row(HOST_DOM).baseline.text, 'Shares react-dom without eager: true (source: not set).');
-  assert.deepEqual(row(CART_REACT).baseline.claimIds, ['k:apps/cart/module-federation.config.ts:config-read:unreadable']);
+  assert.deepEqual(row(CHECKOUT_REACT).baseline.claimIds, [fact('apps/checkout/module-federation.config.ts', 'shares', 'react').id]);
+  assert.deepEqual(row(CART_REACT).baseline.claimIds, [fact('apps/cart/module-federation.config.ts', 'config-read', 'unreadable').id]);
+  assert.equal(row(CART_REACT).baseline.text, 'The file could not be read: Proofmesh read it only in part (framework: partial).');
   assert.match(row(CART_REACT).verdict, /^Unknown/);
-});
-
-test('watch proofmesh#1061: Proofmesh gives no configuration facts for package.json keys or shared entries yet', () => {
-  const at = (path: string, line: number) => [...snap.symbols.map((s) => s.evidence), ...snap.facts.flatMap((f) => f.evidence)]
-    .filter((e) => e.path === path && e.startLine === line);
-  const msg = 'Proofmesh now emits configuration facts (proofmesh#1061): import them as config-read, declares-key and shares claims (specs/018-configuration-rules) and update this test';
-  assert.deepEqual(at('apps/host/package.json', 5), [], msg); // "name": "host" under "federation"
-  assert.deepEqual(at('apps/host/module-federation.config.ts', 5), [], msg); // react: { singleton: true, eager: true }
 });
 
 test('configuration rule forms outside the grammar are counted, never read', () => {

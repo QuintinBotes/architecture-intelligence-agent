@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-04
 
-**Status**: Draft · declared rules and gap rows built; configuration facts wait on [proofmesh#1061](https://github.com/QuintinBotes/proofmesh/issues/1061)
+**Status**: Implemented · configuration facts from Proofmesh `b969a58` ([proofmesh#1061](https://github.com/QuintinBotes/proofmesh/issues/1061), fixed); per-file read status open as [proofmesh#1068](https://github.com/QuintinBotes/proofmesh/issues/1068)
 
 **Milestone**: M4 · **Requirements**: R3 · **Issue**: #92
 
@@ -28,7 +28,7 @@ then compares them with and without configuration facts.
 2. **Given** the same rule and a package read in full without the key, **When** compared, **Then** its row is `added-to-target` and cites the read of that file.
 3. **Given** "`apps/host/module-federation.config.ts` shares `react-dom` with singleton and eager" and a config sharing it as a singleton only, **When** compared, **Then** the row is `changed` and names the setting not met.
 4. **Given** a config that could not be read (for example a spread in `shared`), **When** compared, **Then** the row is `not-comparable` with an "Unknown" verdict, never satisfied.
-5. **Given** a file with no configuration facts at all (today, every file: see Dependencies), **When** compared, **Then** the row is `not-comparable`, never satisfied or violated.
+5. **Given** a file with no configuration facts at all (see Dependencies), **When** compared, **Then** the row is `not-comparable`, never satisfied or violated.
 6. **Given** a rule whose path matches no visible file, **When** compared, **Then** one `not-comparable` row says no visible file matches; hidden and absent look the same.
 
 ## Requirements *(mandatory)*
@@ -47,7 +47,8 @@ then compares them with and without configuration facts.
 
 ## Dependencies
 
-- Configuration facts come from Proofmesh (constitution VII). At pin `3bb152f` Proofmesh gives a `project` symbol and `depends_on_package` for `package.json`, nothing for other keys and nothing for `shared`; a `.json` federation config is `no_adapter`. Filed as [proofmesh#1061](https://github.com/QuintinBotes/proofmesh/issues/1061). Until it ships, every per-file row is `not-comparable`. A watch test fails when Proofmesh starts emitting facts on those lines; the importer then maps them to the FR-002 contract.
+- Configuration facts come from Proofmesh (constitution VII). Since pin `b969a58` ([proofmesh#1061](https://github.com/QuintinBotes/proofmesh/issues/1061)) each package.json key (one and two segments) and each module-federation `shared` entry (JSON, and TS/JS literals) is a `defines_config` fact at its line, with `singleton`, `eager` and `import` as written. Ingest maps them to FR-002: `declares-key` and `shares` cite the fact's evidence, and `config-read` cites every fact of the file. A file Proofmesh read in part (`symbols: partial` from the build adapter, `framework: partial` from the TypeScript adapter, or a disposition detail) is `unreadable` with that as its reason.
+- Open upstream ([proofmesh#1068](https://github.com/QuintinBotes/proofmesh/issues/1068)): Proofmesh gives no per-file configuration read status. So a file read in part for an unrelated reason is also `not-comparable`, the reason names only the capability, and a file with no configuration facts at all (a config without `shared`) has no `config-read` and stays `not-comparable` rather than `added-to-target`.
 
 ## Scope and non-goals
 

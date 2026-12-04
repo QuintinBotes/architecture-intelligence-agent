@@ -22,10 +22,18 @@ export interface PmFact {
   detail: Record<string, string>; source: PmSymbol; target: PmSymbol | null; targetFile: string | null;
   candidates: PmSymbol[]; evidence: PmEvidence[]; adapter: string; adapterVersion: string;
 }
+/**
+ * A configuration fact (proofmesh#1061): a package.json key (module `package.json`) or a module-federation shared
+ * entry (module `module-federation`) read from a file. `partial` says why Proofmesh read the file only in part, else null.
+ */
+export interface PmConfigFact {
+  path: string; module: string; name: string; detail: Record<string, string>; evidence: PmEvidence[];
+  adapter: string; adapterVersion: string; partial: string | null;
+}
 export interface PmSnapshot {
   commit: string; storeFormat: string; exportSchema: string;
   adapters: { id: string; version: string }[]; files: Record<string, string>;
-  symbols: PmSymbol[]; facts: PmFact[];
+  symbols: PmSymbol[]; facts: PmFact[]; config: PmConfigFact[];
   coverage: PmCoverage[]; // what Proofmesh says it did not read, or read only in part
 }
 /** reason is our class; detail is Proofmesh's own disposition detail or unresolved name, verbatim. */
@@ -176,6 +184,20 @@ export function readSnapshotExport(src: Buffer | string): PmSnapshot {
         adapter: r.adapter, adapterVersion: r.adapter_version,
       });
     }
+    // A file a value was not read from is partial: the build adapter marks symbols, the TypeScript adapter framework (proofmesh#1063, #1064).
+    const partialOf = (f: Record<string, string>): string | null => {
+      if (f.disposition !== 'indexed' || f.disposition_detail) return f.disposition_detail ?? f.disposition;
+      const caps = JSON.parse(f.capabilities) as Record<string, string>;
+      const cap = ['symbols', 'framework'].find((k) => caps[k] === 'partial');
+      return cap ? `${cap}: partial` : null;
+    };
+    const config: PmConfigFact[] = (db.prepare(`SELECT a.id, f.path, f.disposition, f.disposition_detail, f.capabilities, x.module, x.name, a.detail, a.adapter, a.adapter_version
+        FROM assertion a JOIN file f ON f.id = a.source_id JOIN external_symbol x ON x.id = a.target_id
+        WHERE a.type = 'defines_config' AND a.source_kind = 'file' AND a.resolution = 'resolved_external' AND a.analysis_mode = 'no_execution'
+        ORDER BY f.path, a.site_byte, x.name`).all() as Record<string, string>[]).map((r) => ({
+      path: r.path, module: r.module, name: r.name, detail: r.detail ? JSON.parse(r.detail) : {},
+      evidence: (evStmt.all(r.id) as Record<string, string & number>[]).map(toEvidence), adapter: r.adapter, adapterVersion: r.adapter_version, partial: partialOf(r),
+    }));
     const coverage: PmCoverage[] = [
       // An indexed file with a detail was read in part (a template, one malformed document of several).
       ...(db.prepare("SELECT path, disposition, disposition_detail FROM file WHERE disposition <> 'indexed' OR disposition_detail IS NOT NULL ORDER BY path").all() as Record<string, string>[])
@@ -191,7 +213,7 @@ export function readSnapshotExport(src: Buffer | string): PmSnapshot {
     return {
       commit: manifest.commit, storeFormat: fmt, exportSchema: m[1], coverage,
       adapters: (manifest.adapters ?? []).map((a: { id: string; version: string }) => ({ id: a.id, version: a.version })),
-      files: manifest.files ?? {}, symbols: [...sym.values()], facts,
+      files: manifest.files ?? {}, symbols: [...sym.values()], facts, config,
     };
   } finally {
     db?.close();

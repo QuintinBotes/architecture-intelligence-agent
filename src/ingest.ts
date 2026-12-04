@@ -284,6 +284,35 @@ export function ingest(input: IngestInput): IngestResult {
       if (f.type === 'dispatches_to' && f.origin === 'contract_match' && f.target) matches.push({ cl, handlerPath: f.target.path, caller: f.source.path });
     }
 
+    // Configuration facts (#92, specs/018): per file, a `config-read` citing what was read, then a `declares-key`
+    // per package.json key and a `shares` per module-federation shared entry. A file read in part is unreadable.
+    const PREDICATE: Record<string, string> = { 'package.json': 'declares-key', 'module-federation': 'shares' };
+    for (const [path, facts] of Map.groupBy(pm.config.filter((f) => PREDICATE[f.module]), (f) => f.path)) {
+      const subject = ent(`path:${path}`, 'path', path), kind = kindOf('configuration_adapter', path);
+      const limitations = kind === 'observed' ? ['Static source evidence: production behavior unknown'] : [];
+      const read: string[] = [];
+      let dropped = 0;
+      for (const f of facts) {
+        const spans = f.evidence.map((e) => spanFor(e, revByPath)).filter((s): s is Span => !!s);
+        if (spans.length < f.evidence.length) dropped++;
+        if (!spans.length) continue;
+        read.push(...spans.map((s) => s.id));
+        addClaim({
+          kind, subject, predicate: PREDICATE[f.module], object: f.name, state: 'current', env: 'source-only',
+          validFrom: null, validTo: null, evidence: spans.map((s) => s.id).sort(), premises: [], limitations,
+          attrs: { ...f.detail, origin: 'configuration_adapter', resolution: 'resolved_external' }, createdBy: tool(f.adapter, f.adapterVersion),
+        });
+      }
+      // Evidence that did not match the pinned blob leaves the file unread here, never read in full.
+      const partial = facts[0].partial ?? (dropped ? 'its evidence did not match the pinned blob' : null);
+      if (read.length) addClaim({
+        kind, subject, predicate: 'config-read', object: partial ? 'unreadable' : 'read', state: 'current', env: 'source-only',
+        validFrom: null, validTo: null, evidence: [...new Set(read)].sort(), premises: [], limitations,
+        attrs: partial ? { outcome: 'unreadable', reason: `Proofmesh read it only in part (${partial})` } : { outcome: 'read' },
+        createdBy: tool(facts[0].adapter, facts[0].adapterVersion),
+      });
+    }
+
     // rules1/http-contract: an observed HTTP client call whose route a contract match ties to a
     // handler in another mapped component suggests a synchronous dependency in source.
     for (const call of calls) {
