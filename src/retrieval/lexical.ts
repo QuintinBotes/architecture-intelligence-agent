@@ -3,11 +3,12 @@
 // frequency, average length) come from the authorized documents only, so hidden documents cannot
 // shift ranking, counts or truncation. A database full-text rank would read all rows' statistics.
 //
-// A span's searchable text is what the view holds about it: its revision title, selector heading,
+// A span's searchable text is what the view holds about it: its revision title (on a wiki section span
+// only when the page has no statement spans, #90), selector heading,
 // item path, the visible claims it supports rendered as "subject predicate object" with entity
 // names, and for a wiki section span its section text (#84; HTML comments are never stored).
 import { sourceRef } from '../authz.ts';
-import type { Corpus, Coverage, Selector } from '../model.ts';
+import type { Corpus, Coverage, Selector, Span } from '../model.ts';
 import { hid } from '../util.ts';
 import { timed } from '../ops/metrics.ts';
 
@@ -55,10 +56,14 @@ function queryEvidenceUntimed(view: Corpus, req: EvidenceRequest, ctx: RequestCo
     statements.set(e, [...(statements.get(e) ?? []), s]);
   }
 
+  // #90: statement spans carry the page title; a section span does only when its page has no statement
+  // spans, so a title query does not return every section of a page in place of its statements.
+  const stated = new Set(view.spans.filter((s) => s.text === undefined).map((s) => s.revisionId));
   const docs = view.spans.filter((s) => !inScope || inScope.has(s.revisionId)).map((span) => {
     const rev = revs.get(span.revisionId)!, item = items.get(rev.itemId)!;
     const said = [...new Set(statements.get(span.id) ?? [])].sort();
-    const tokens = tokenize([rev.title ?? '', span.selector.heading ?? '', item.nativeId, ...said, span.text ?? ''].join(' '));
+    const title = span.text === undefined || !stated.has(rev.id) ? rev.title ?? '' : '';
+    const tokens = tokenize([title, span.selector.heading ?? '', item.nativeId, ...said, span.text ?? ''].join(' '));
     const tf = new Map<string, number>();
     for (const t of tokens) tf.set(t, (tf.get(t) ?? 0) + 1);
     return { span, rev, item, snippet: said.join('; ') || span.text?.replace(/\s+/g, ' ').trim().slice(0, 200) || (rev.title ?? ''), len: tokens.length, tf };
@@ -78,8 +83,11 @@ function queryEvidenceUntimed(view: Corpus, req: EvidenceRequest, ctx: RequestCo
 
   // #85: one hit per place (the best-ranked span). Selection admits at most PER_REVISION hits per
   // revision, then fills any free slots from the skipped hits in rank order; hits stay in rank order.
+  // #90: a section hit is dropped when a statement hit of its revision lies in its lines; the statement is the precise place.
+  const stmts = scored.filter(({ d }) => d.span.text === undefined).map(({ d }) => d.span);
+  const covers = (s: Span) => s.text !== undefined && stmts.some((t) => t.revisionId === s.revisionId && s.selector.lines![0] <= t.selector.lines![0] && t.selector.lines![0] <= s.selector.lines![1]);
   const seen = new Set<string>(), perRev = new Map<string, number>();
-  const distinct = scored.filter(({ d }) => { const k = placeKey(d.span.sourceLocator, d.span.selector); return !seen.has(k) && !!seen.add(k); });
+  const distinct = scored.filter(({ d }) => { const k = placeKey(d.span.sourceLocator, d.span.selector); return !covers(d.span) && !seen.has(k) && !!seen.add(k); });
   const first = new Set(distinct.filter(({ d }) => { const n = perRev.get(d.rev.id) ?? 0; perRev.set(d.rev.id, n + 1); return n < PER_REVISION; }));
   const keep = new Set([...first, ...distinct.filter((x) => !first.has(x))].slice(0, limit));
   // The cap applies after authorization; counts and truncation describe authorized matches only.
