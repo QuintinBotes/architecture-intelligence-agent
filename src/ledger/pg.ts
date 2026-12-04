@@ -21,6 +21,7 @@ export function pgDDL(t: Table): string[] {
   const cols = ['tenant TEXT NOT NULL', ...t.fields.map((f) => `${col(f)} ${t.bool?.includes(f) ? 'INTEGER NOT NULL DEFAULT 0' : 'TEXT'}`), 'seq BIGINT GENERATED ALWAYS AS IDENTITY'];
   const out = [
     `CREATE TABLE IF NOT EXISTS ${t.name} (${cols.join(', ')}, PRIMARY KEY (${['tenant', ...t.key].map(col).join(', ')}))`,
+    ...(t.optional ?? []).map((f) => `ALTER TABLE ${t.name} ADD COLUMN IF NOT EXISTS ${col(f)} TEXT`), // additive migration
     `ALTER TABLE ${t.name} ENABLE ROW LEVEL SECURITY`,
     `ALTER TABLE ${t.name} FORCE ROW LEVEL SECURITY`,
     `DROP POLICY IF EXISTS tenant_isolation ON ${t.name}`,

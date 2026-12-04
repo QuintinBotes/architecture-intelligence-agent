@@ -332,7 +332,7 @@ export function uniqueLimitations(all: Limitation[]): Limitation[] {
   return unique.map(([, l]) => l);
 }
 
-/** One wiki page version: item, revision, heading-anchored spans, declared statements and snapshot; returns its limitations. */
+/** One wiki page version: item, revision, section and statement spans, declared statements and snapshot; returns its limitations. */
 export function addWikiVersion(b: Builder, instance: string, v: WikiVersion, capturedAt: string): Limitation[] {
   const { c, ent, addClaim, resolveName } = b;
   const nativeId = v.pageId;
@@ -355,6 +355,18 @@ export function addWikiVersion(b: Builder, instance: string, v: WikiVersion, cap
   const status = (md.frontmatter.status ?? 'unknown').toLowerCase();
   const isDecision = md.headings.some((h) => /^decision/i.test(h.text));
   const lines = text.split('\n');
+  // #84: one span per heading section and one for any text before the first heading (the whole page
+  // when it has no headings), so every page is searchable by its body. No claims; comment text is never stored.
+  const first = md.headings[0]?.startLine;
+  for (const h of [{ text: '', occurrence: 0, startLine: first ? md.body + 1 : 1, endLine: first ? first - 1 : lines.length }, ...md.headings]) {
+    const body = md.visible.slice(h.startLine - 1, h.endLine).join('\n');
+    if (first && !h.text && !body.trim()) continue;
+    b.addSpan({
+      id: hid('span', rev.id, 'section', h.startLine), revisionId: rev.id,
+      selector: { ...(h.text ? { heading: h.text, occurrence: h.occurrence } : {}), lines: [h.startLine, h.endLine] },
+      quoteDigest: sha256(lines.slice(h.startLine - 1, h.endLine).join('\n')), sourceLocator: `${rev.sourceLocator}#L${h.startLine}-L${h.endLine}`, text: body,
+    });
+  }
   for (const st of md.statements) {
     const h = st.heading!;
     const span: Span = {

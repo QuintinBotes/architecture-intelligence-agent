@@ -47,6 +47,11 @@ export class LocalLedger implements Ledger {
     const v = Number((db.prepare(`SELECT value FROM meta WHERE key = 'schema_version'`).get() as { value?: string } | undefined)?.value ?? 0);
     if (v > SCHEMA_VERSION) throw new PublicError('LEDGER_VERSION', 'Ledger was written by a newer version.');
     db.exec('BEGIN IMMEDIATE'); // take the write lock up front so busy_timeout applies
+    // Additive migration: optional columns a later schema version added (SQLite has no ADD COLUMN IF NOT EXISTS).
+    for (const t of TABLES) for (const f of t.optional ?? []) {
+      const have = (db.prepare(`SELECT name FROM pragma_table_info('${t.name}')`).all() as { name: string }[]).map((r) => r.name);
+      if (have.length && !have.includes(col(f))) db.exec(`ALTER TABLE ${t.name} ADD COLUMN ${col(f)} TEXT`);
+    }
     for (const t of TABLES) for (const s of sqliteDDL(t)) db.exec(s);
     db.prepare(`INSERT INTO meta (key, value) VALUES ('schema_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(String(SCHEMA_VERSION));
     db.exec('COMMIT');

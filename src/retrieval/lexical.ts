@@ -3,9 +3,9 @@
 // frequency, average length) come from the authorized documents only, so hidden documents cannot
 // shift ranking, counts or truncation. A database full-text rank would read all rows' statistics.
 //
-// The ledger stores digests, not bodies, so a span's searchable text is what the view already
-// holds about it: its revision title, selector heading, item path, and the visible claims it
-// supports, rendered as "subject predicate object" with entity names.
+// A span's searchable text is what the view holds about it: its revision title, selector heading,
+// item path, the visible claims it supports rendered as "subject predicate object" with entity
+// names, and for a wiki section span its section text (#84; HTML comments are never stored).
 import { sourceRef } from '../authz.ts';
 import type { Corpus, Coverage, Selector } from '../model.ts';
 import { hid } from '../util.ts';
@@ -58,10 +58,10 @@ function queryEvidenceUntimed(view: Corpus, req: EvidenceRequest, ctx: RequestCo
   const docs = view.spans.filter((s) => !inScope || inScope.has(s.revisionId)).map((span) => {
     const rev = revs.get(span.revisionId)!, item = items.get(rev.itemId)!;
     const said = [...new Set(statements.get(span.id) ?? [])].sort();
-    const tokens = tokenize([rev.title ?? '', span.selector.heading ?? '', item.nativeId, ...said].join(' '));
+    const tokens = tokenize([rev.title ?? '', span.selector.heading ?? '', item.nativeId, ...said, span.text ?? ''].join(' '));
     const tf = new Map<string, number>();
     for (const t of tokens) tf.set(t, (tf.get(t) ?? 0) + 1);
-    return { span, rev, item, snippet: said.join('; ') || (rev.title ?? ''), len: tokens.length, tf };
+    return { span, rev, item, snippet: said.join('; ') || span.text?.replace(/\s+/g, ' ').trim().slice(0, 200) || (rev.title ?? ''), len: tokens.length, tf };
   });
 
   const terms = [...new Set(tokenize(text))];

@@ -19,6 +19,8 @@ export interface MarkdownFacts {
   statements: Statement[];
   targetDate: string | null;
   uninterpreted: Record<string, number>; // per section heading: sentences or diagram lines in decision/finding sections no rule matched
+  visible: string[]; // the text's lines with HTML comments blanked, so line numbers match the source
+  body: number; // 0-based index of the first line after the frontmatter
 }
 
 const NAME = String.raw`([A-Za-z][\w.\-]*)`;
@@ -144,7 +146,7 @@ export function extractMarkdown(text: string, idsOf: (name: string) => string[] 
     }
   }
   const title = frontmatter.title ?? headings.find((h) => h.level === 1)?.text ?? null;
-  return { frontmatter, frontmatterLines, title, headings, statements, targetDate, uninterpreted };
+  return { frontmatter, frontmatterLines, title, headings, statements, targetDate, uninterpreted, visible, body };
 }
 
 /** Start of a quarter or date as an ISO instant; null when unparseable. */
