@@ -10,7 +10,7 @@ import { after, before, describe, test } from 'node:test';
 import pg from 'pg';
 import { ingestFixture, type FixtureRun } from '../src/demo.ts';
 import { LEGACY_LIMITATIONS, loadIngest, runRecord, type Ledger } from '../src/ledger/port.ts';
-import { migratePg, PgLedger } from '../src/ledger/pg.ts';
+import { migratePg, pgDDL, PgLedger } from '../src/ledger/pg.ts';
 import { TABLES } from '../src/ledger/schema.ts';
 import { LocalLedger } from '../src/ledger/sqlite.ts';
 import type { Corpus } from '../src/model.ts';
@@ -293,6 +293,31 @@ describe('postgres ledger', { skip: !PG && 'ARCHINTEL_PG_URL not set' }, () => {
     await c.query(`SELECT set_config('app.tenant', $1, true)`, [tenant]);
     try { await c.query(sql); } finally { await c.query('ROLLBACK'); }
   }));
+
+  test('migration upgrades a version 1 ledger: span.text is added, old rows read back, the ledger keeps working (#84)', async () => {
+    const name = `archintel_v1_${uniq()}`;
+    await admin.query(`CREATE DATABASE ${name}`);
+    const url = (user?: string) => { const u = new URL(PG!); u.pathname = `/${name}`; if (user) { u.username = user; u.password = APP_PASS; } return u.toString(); };
+    const old = new pg.Client({ connectionString: url() });
+    await old.connect();
+    try {
+      // The schema version 1 wrote: the same DDL, with no span.text column.
+      const v1 = TABLES.map((t) => (t.name === 'span' ? { ...t, fields: t.fields.filter((f) => f !== 'text'), optional: undefined } : t));
+      for (const s of [...v1.flatMap(pgDDL), 'CREATE TABLE archintel_meta (key TEXT PRIMARY KEY, value TEXT)', `INSERT INTO archintel_meta VALUES ('schema_version', '1')`]) await old.query(s);
+      await old.query(`INSERT INTO span (tenant, id, revision_id, selector, quote_digest, source_locator) VALUES ('t1', 'span_old', 'rev_x', '{}', 'sha256:x', 'resolver:x')`);
+      await migratePg(url());
+      assert.equal((await old.query(`SELECT value FROM archintel_meta WHERE key = 'schema_version'`)).rows[0].value, '2');
+      const L = await PgLedger.connect(url(APP_USER));
+      try {
+        assert.deepEqual(await L.state('t1', 'span'), [{ id: 'span_old', revisionId: 'rev_x', selector: {}, quoteDigest: 'sha256:x', sourceLocator: 'resolver:x' }]);
+        await L.write('t2', run.produced.corpus, runRecord(run.produced));
+        assert.deepEqual(await L.corpus('t2'), run.produced.corpus);
+      } finally { await L.close(); }
+    } finally {
+      await old.end();
+      await admin.query(`DROP DATABASE ${name}`);
+    }
+  });
 
   test('re-running an unchanged migration takes no table locks, so it cannot deadlock a live writer', async () => {
     await asApp(async (c) => {
