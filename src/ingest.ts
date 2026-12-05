@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import { dateStart, extractMarkdown, MD_PARSER } from './extract/adr.ts';
-import { extractCommit, type PmEvidence, type PmSnapshot } from './extract/proofmesh.ts';
+import { extractCommit, proofmeshBuild, type PmEvidence, type PmSnapshot } from './extract/proofmesh.ts';
 import type { Claim, ClaimKind, Corpus, Entity, Revision, Snapshot, SourceItem, Span } from './model.ts';
 import { commitInfo, listTree, readBlob, resolveCommit } from './sources/git.ts';
 import { AUDIENCE_PARENT } from './authz.ts';
@@ -149,7 +149,7 @@ export function ingest(input: IngestInput): IngestResult {
       });
 
       const pm = extractCommit(src.path, commit, input.proofmeshDataDir, src.repo);
-      versions.proofmesh = `store ${pm.storeFormat}, export ${pm.exportSchema}, adapters ${pm.adapters.map((a) => `${a.id}@${a.version}`).sort().join(' ')}`;
+      versions.proofmesh = `build ${proofmeshBuild()}, store ${pm.storeFormat}, export ${pm.exportSchema}, adapters ${pm.adapters.map((a) => `${a.id}@${a.version}`).sort().join(' ')}`;
       importProofmesh(pm, revByPath);
       for (const cv of pm.coverage) {
         const r = revByPath.get(cv.path);

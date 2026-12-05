@@ -61,11 +61,11 @@ const pmTimeoutMs = () => Number(process.env.ARCHINTEL_PROOFMESH_TIMEOUT_MS) || 
 // Progress lines such as "[3s] discover" say nothing about why a command failed.
 const PROGRESS = /^\[\d+(\.\d+)?m?s\]/;
 
-function pm(dataDir: string, args: string[]): string {
+function pm(dataDir: string | null, args: string[]): string {
   commandLog.push(`proofmesh ${args.slice(0, args[0] === 'repo' || args[0] === 'snapshot' ? 2 : 1).join(' ')}`);
   const timeout = pmTimeoutMs();
   try {
-    return execFileSync(process.env.ARCHINTEL_PROOFMESH ?? 'proofmesh', ['--data-dir', dataDir, ...args], {
+    return execFileSync(process.env.ARCHINTEL_PROOFMESH ?? 'proofmesh', [...(dataDir ? ['--data-dir', dataDir] : []), ...args], {
       env: pmEnv(), stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024, timeout,
     }).toString();
   } catch (e) {
@@ -77,6 +77,10 @@ function pm(dataDir: string, args: string[]): string {
     throw new PublicError('EXTRACTOR_FAILED', `Proofmesh ${args[0]} failed: ${reason}`);
   }
 }
+
+let build: string | undefined;
+/** The Proofmesh build, e.g. `0.1.0+b969a58`: store format and export schema alone do not tell builds apart (#111). */
+export const proofmeshBuild = (): string => (build ??= pm(null, ['--version']).trim());
 
 /** Index one pinned commit and return its parsed export. The working tree is not read. */
 export function extractCommit(repoPath: string, commit: string, dataDir: string, name: string): PmSnapshot {
