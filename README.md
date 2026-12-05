@@ -46,7 +46,7 @@ echo "$TOKEN" > token.jwt
 node src/cli.ts mcp --ledger l --authority fixtures/checkout/authority.json --jwks fixtures/checkout/idp/jwks.json --token-file token.jwt
 ```
 
-HTTP binds 127.0.0.1 only, takes JSON bodies up to 64 KiB, answers within 10 s (else `503` with `Retry-After`), sends no CORS headers, and gives one generic error shape; a hidden and a nonexistent item get the same answer. The MCP server speaks JSON-RPC 2.0 over stdio (`initialize`, `tools/list`, `tools/call`), with one read-only tool per operation; its principal is the token given at start, re-verified on every call. Operator functions (`migrate`, `ingest-fixture`, sync) have no route or tool. The Claude Code plugin in [`integrations/claude-code/`](integrations/claude-code/README.md) only starts `archintel mcp`.
+HTTP binds 127.0.0.1 only, takes JSON bodies up to 64 KiB, answers within 10 s (else `503` with `Retry-After`), sends no CORS headers, and gives one error shape, `{"error":{"code","message"}}`; a hidden and a nonexistent item get the same answer, and a `BAD_REQUEST` (HTTP or MCP) names the first invalid request field and why, never its value. The MCP server speaks JSON-RPC 2.0 over stdio (`initialize`, `tools/list`, `tools/call`), with one read-only tool per operation; its principal is the token given at start, re-verified on every call. Operator functions (`migrate`, `ingest-fixture`, sync) have no route or tool. The Claude Code plugin in [`integrations/claude-code/`](integrations/claude-code/README.md) only starts `archintel mcp`.
 
 ## Dogfooding
 

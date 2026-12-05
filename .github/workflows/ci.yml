@@ -78,3 +78,22 @@ jobs:
           docker run --rm --read-only --tmpfs /tmp --network none --cap-drop ALL --security-opt no-new-privileges \
             -v "$PWD/build/container:/data" archintel:ci
           sudo diff -r tests/golden/review build/container/review # owner-only files of the image user
+      # The README's local pilot: db init, migrate as the owner, worker and review as archintel_svc (#104, #105).
+      - name: Compose pilot on PostgreSQL produces the golden packet
+        env:
+          POSTGRES_PASSWORD: ci-only-pg
+          ARCHINTEL_OWNER_PASSWORD: ci-only-owner
+          ARCHINTEL_APP_PASSWORD: ci-only-app
+        run: |
+          docker compose up --build --detach
+          test "$(docker wait "$(docker compose ps --all --quiet review)")" = 0
+          docker compose cp review:/data/review build/compose-review
+          # .archintel-output differs by design: a review records the revisions it served, the demo does not.
+          sudo diff -r -x .archintel-output tests/golden/review build/compose-review
+      - name: Compose logs
+        if: ${{ failure() }}
+        run: docker compose logs --no-color
+        env:
+          POSTGRES_PASSWORD: ci-only-pg
+          ARCHINTEL_OWNER_PASSWORD: ci-only-owner
+          ARCHINTEL_APP_PASSWORD: ci-only-app

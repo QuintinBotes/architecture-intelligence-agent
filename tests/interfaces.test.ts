@@ -211,7 +211,29 @@ describe('FR-002 principal only from the verified token', () => {
     try {
       for (const c of clients) for (const extra of [{ principal: 'sre' }, { tenant: 't2' }, { subject: 'sub-0002' }]) {
         const a = await c.call('queryEvidence', { concern: 'reconciler', ...extra });
-        assert.deepEqual(strip(a), { ok: false, body: { code: 'BAD_REQUEST', message: 'The request is not valid.' } }, c.name);
+        assert.deepEqual(strip(a), { ok: false, body: { code: 'BAD_REQUEST', message: `The request is not valid: unknown field "${Object.keys(extra)[0]}".` } }, c.name);
+      }
+    } finally { await Promise.all(clients.map((c) => c.close())); }
+  });
+
+  test('BAD_REQUEST names the first offending field and why, never the value, on every client', async () => {
+    const evil = '<script>'.repeat(200);
+    const cases: [string, unknown, string][] = [
+      ['resolveCitation', { handle: evil, purpose: 'cite' }, 'unknown field "handle".'],
+      ['impactPaths', { entityId: 'api:settlement-v1' }, 'field "direction" is required.'],
+      ['impactPaths', { entityId: 'api:settlement-v1', direction: evil }, 'field "direction" must be one of in, out.'],
+      ['impactPaths', { entityId: 'api:settlement-v1', direction: 'in', maxHops: 1.5 }, 'field "maxHops" must be an integer.'],
+      ['queryEvidence', { concern: 'x'.repeat(1025) }, 'field "concern" must be a string of at most 1024 characters.'],
+      ['compareSnapshots', { scope: 'component:checkout' }, 'field "baselineId" is required.'],
+      ['queryEvidence', evil, 'the body must be a JSON object.'],
+      ['queryEvidence', [evil], 'the body must be a JSON object.'],
+    ];
+    const clients = await allClients(svcOf(run), REVIEWER);
+    try {
+      for (const c of clients) for (const [op, input, why] of cases) {
+        const a = await c.call(op, input);
+        assert.deepEqual(strip(a), { ok: false, body: { code: 'BAD_REQUEST', message: `The request is not valid: ${why}` } }, `${c.name} ${op} ${why}`);
+        if (c.name === 'http') assert.equal(a.body.status, 400);
       }
     } finally { await Promise.all(clients.map((c) => c.close())); }
   });
@@ -461,7 +483,7 @@ describe('HTTP hardening', () => {
       const text = await req({ body: '{"concern":"x"}', headers: { 'content-type': 'text/plain' } });
       assert.deepEqual([text.status, (await text.json()).error.code], [415, 'UNSUPPORTED_MEDIA_TYPE']);
       const bad = await req({ body: '{' });
-      assert.deepEqual([bad.status, (await bad.json()).error.code], [400, 'BAD_REQUEST']);
+      assert.deepEqual([bad.status, (await bad.json()).error], [400, { code: 'BAD_REQUEST', message: 'The request is not valid: the body is not JSON.' }]);
       const late = await req({ body: '{"concern":"x"}' });
       assert.deepEqual([late.status, late.headers.get('retry-after'), (await late.json()).error.code], [503, '1', 'TIMEOUT']);
       const pre = await fetch(`http://127.0.0.1:${http.port}/v1/queryEvidence`, { method: 'OPTIONS', headers: { origin: 'https://evil.x.test', 'access-control-request-method': 'POST' } });
