@@ -519,6 +519,8 @@ describe('FR-004 Claude Code plugin is a thin, read-only caller', () => {
   test('manifest and .mcp.json start archintel mcp with a token file; no hooks, commands or agents', () => {
     const manifest = JSON.parse(readFileSync(join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8'));
     assert.equal(manifest.name, 'archintel');
+    // The plugin ships with each release (#112).
+    assert.equal(manifest.version, JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version, 'plugin version follows package.json');
     for (const k of ['hooks', 'commands', 'agents']) {
       assert.ok(!(k in manifest), `manifest declares ${k}`);
       assert.equal(existsSync(join(PLUGIN, k)), false, `${k}/ exists`);
