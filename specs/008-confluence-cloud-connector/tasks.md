@@ -52,7 +52,7 @@ approval and the M3 IAM gate. None of these may be checked against the synthetic
 - [ ] T021 BLOCKED: confirm whether a move creates a version or changes the listing's modified date (today moves are found by reconcile only)
 - [ ] T022 BLOCKED: confirm 429/Retry-After and 503 behavior on the real rate limiter; tune page size and version walk bound
 - [ ] T023 BLOCKED: SC-002 — zero write operations in the source operation log (audit log on the test site)
-- [ ] T024 BLOCKED: wire a CLI/worker entry point with a real token provider (no credentials exist; deliberately not built)
+- [x] T024 CLI/worker entry point: `archintel worker run` and `restore` take `--connectors <file>` with a `confluence` scope (token from `tokenEnv`), tested against the synthetic server in `tests/purge.restore-connectors.test.ts` and `tests/worker.live-context.test.ts` (#55, #60). A real grant and its token provider stay T018
 
 ## Dependencies
 
