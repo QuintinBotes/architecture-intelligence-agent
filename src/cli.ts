@@ -17,7 +17,7 @@ import { authenticateAudited } from './policy/identity.ts';
 import { queryEvidence } from './retrieval/lexical.ts';
 import { appendRejection } from './service.ts';
 import { resolveCommit } from './sources/git.ts';
-import { PublicError, stableStringify } from './util.ts';
+import { PublicError, stableStringify, usageError } from './util.ts';
 import { liveRunContext, reconcileScopes, scopeWorker, type ConnectorConfig } from './worker/scopes.ts';
 import { runJob, runWorker, type Phase, type WorkerOptions } from './worker/worker.ts';
 
@@ -76,7 +76,7 @@ interface Request { ingest: Ingest; authority: FixtureAuthority; principal: Prin
  * run `body` and append one allowlisted audit event, pass or fail. `--principal` names a fixture principal
  * without a token (demo and tests only).
  */
-async function audited(v: Args, operation: AuditEvent['operation'], body: (r: Request) => Promise<number | void>): Promise<number> {
+async function audited(v: Args, operation: AuditEvent['operation'], body: (r: Request) => Promise<void>): Promise<number> {
   const cfg = JSON.parse(readFileSync(v.authority!, 'utf8')) as AuthorityConfig;
   const authority = new FixtureAuthority(cfg);
   // Without a configured key, handles are still pseudonymous but cannot be linked across runs, and packets name no requester.
@@ -94,9 +94,8 @@ async function audited(v: Args, operation: AuditEvent['operation'], body: (r: Re
   try {
     const ingest = await loadIngest(ledger, principal.tenant, undefined, v.tombstones);
     versions = ingest.versions;
-    const code = await body({ ingest, authority, principal, audit }) ?? 0;
-    if (code) errorClass = 'USAGE'; // only `workflow` returns early, on missing arguments
-    return code;
+    await body({ ingest, authority, principal, audit });
+    return 0;
   } catch (e) {
     errorClass = e instanceof PublicError ? e.code : 'INTERNAL';
     throw e;
@@ -109,11 +108,21 @@ async function audited(v: Args, operation: AuditEvent['operation'], body: (r: Re
 const opt = (rest: string[], names: string[]) =>
   parseArgs({ args: rest, options: Object.fromEntries(names.map((n) => [n, { type: 'string' as const }])) }).values as Record<string, string | undefined>;
 
+/** A usage error naming the first missing option or, with `identity`, a missing or doubled requester (#108). */
+function need<K extends string>(v: Args, required: K[], identity = false): asserts v is Args & Record<K, string> {
+  const missing = required.find((n) => !v[n]);
+  if (missing) usageError(`missing --${missing}`);
+  if (!identity) return;
+  if (v.token && v.principal) usageError('--token and --principal are exclusive');
+  if (!v.token && !v.principal) usageError('missing --token or --principal');
+  if (v.token && !v.jwks) usageError('missing --jwks');
+}
+
 async function main(argv: string[]): Promise<number> {
   const [cmd, ...rest] = argv;
   if (cmd === 'demo') {
     const v = opt(rest, ['principal', 'out', 'fixture']);
-    if (!v.principal || !v.out) return usage();
+    need(v, ['principal', 'out']);
     const run = await ingestFixture(v.fixture);
     try {
       const files = await runDemo(v.principal, v.out, run);
@@ -123,19 +132,21 @@ async function main(argv: string[]): Promise<number> {
   }
   if (cmd === 'ingest-fixture') {
     const v = opt(rest, ['ledger', 'fixture']);
-    if (!v.ledger) return usage();
-    const ledger = await openLedger(v.ledger);
+    need(v, ['ledger']);
+    const ledger = await openLedger(v.ledger, { create: true });
     const run = await ingestFixture(v.fixture, { ledger });
     try { process.stdout.write(`wrote run ${runRecord(run.ingest).id} to the ledger for tenant ${run.tenant}\n`); } finally { await run.cleanup(); await ledger.close(); }
     return 0;
   }
   if (cmd === 'worker') {
     const v = opt(rest.slice(1), ['ledger', 'scope', 'fixture', 'phase', 'tombstones', 'connectors', 'tenant', 'mappings', 'scenario']);
-    if (rest[0] !== 'run' || !v.ledger || !v.scope || (v.phase && !['backfill', 'incremental', 'reconcile'].includes(v.phase))) return usage();
+    if (rest[0] !== 'run') usageError(rest[0] ? `unknown worker command ${rest[0]}` : 'missing worker command');
+    need(v, ['ledger', 'scope']);
+    if (v.phase && !['backfill', 'incremental', 'reconcile'].includes(v.phase)) usageError('--phase must be backfill, incremental or reconcile');
     const fixture = v.fixture ?? fixturePath('checkout');
     const connectors = v.connectors ? loadJson<ConnectorConfig>(v.connectors) : {};
     const work = mkdtempSync(join(tmpdir(), 'archintel-worker-'));
-    const ledger = await openLedger(v.ledger);
+    const ledger = await openLedger(v.ledger, { create: true });
     // Test-only fault injection: exit at the n-th occurrence of a named checkpoint (`staged#2`).
     const killAt = process.env.ARCHINTEL_KILL_AT;
     const seen = new Map<string, number>();
@@ -176,11 +187,11 @@ async function main(argv: string[]): Promise<number> {
   }
   if (cmd === 'purge' || cmd === 'restore') {
     const v = opt(rest, ['ledger', 'tenant', 'tombstones', 'staging', 'backup', 'scopes', 'fixture', 'connectors']);
-    if (!v.ledger || !v.tenant || (cmd === 'restore' && (!v.tombstones || !v.backup))) return usage();
+    need(v, cmd === 'restore' ? ['ledger', 'tenant', 'tombstones', 'backup'] : ['ledger', 'tenant']);
     const { purge } = await import('./purge/purge.ts');
     const { restore } = await import('./purge/restore.ts');
     const connectors = v.connectors ? loadJson<ConnectorConfig>(v.connectors) : {};
-    const ledger = await openLedger(v.ledger);
+    const ledger = await openLedger(v.ledger, { create: cmd === 'restore' });
     const work = mkdtempSync(join(tmpdir(), 'archintel-restore-'));
     const now = new Date().toISOString();
     try {
@@ -198,7 +209,7 @@ async function main(argv: string[]): Promise<number> {
   }
   if (cmd === 'review') {
     const v = opt(rest, ['ledger', 'authority', 'principal', 'token', 'jwks', 'out', 'tombstones']);
-    if (!v.ledger || !v.authority || !v.out || !(v.token ? v.jwks : v.principal)) return usage();
+    need(v, ['ledger', 'authority', 'out'], true);
     return audited(v, 'review', async (r) => {
       const { packet, files } = await reviewPacket(r);
       writeOutput(v.out!, files, provenance(packet));
@@ -209,10 +220,9 @@ async function main(argv: string[]): Promise<number> {
     const [sub, ...r] = rest;
     const { runWorkflow, WORKFLOW_ARGS } = await import('./workflows/index.ts');
     const v = opt(r, ['ledger', 'authority', 'principal', 'token', 'jwks', 'out', 'tombstones', ...WORKFLOW_ARGS]);
-    if (!v.ledger || !v.authority || !(v.token ? v.jwks : v.principal)) return usage();
+    need(v, ['ledger', 'authority'], true);
     return audited(v, 'workflow', async (r) => {
-      const result = await runWorkflow(sub, v, r) as { files?: Record<string, string> } | null;
-      if (!result) return usage();
+      const result = await runWorkflow(sub, v, r) as { files?: Record<string, string> };
       if (v.out && result.files) {
         writeOutput(v.out, result.files);
         process.stdout.write(`wrote ${Object.keys(result.files).length} files to ${v.out}\n`);
@@ -222,14 +232,15 @@ async function main(argv: string[]): Promise<number> {
   if (cmd === 'catalog') {
     const [sub, ...r] = rest;
     const v = opt(r, ['format']);
-    if (sub !== 'report' || !['json', 'md', undefined].includes(v.format)) return usage();
+    if (sub !== 'report') usageError(sub ? `unknown catalog command ${sub}` : 'missing catalog command');
+    if (!['json', 'md', undefined].includes(v.format)) usageError('--format must be json or md');
     const { catalogReport } = await import('./catalog.ts');
     process.stdout.write(catalogReport(v.format === 'md' ? 'md' : 'json'));
     return 0;
   }
   if (cmd === 'query') {
     const v = opt(rest, ['ledger', 'authority', 'principal', 'token', 'jwks', 'concern', 'tombstones']);
-    if (!v.ledger || !v.authority || !v.concern || !(v.token ? v.jwks : v.principal)) return usage();
+    need(v, ['ledger', 'authority', 'concern'], true);
     return audited(v, 'queryEvidence', async ({ ingest, authority, principal, audit }) => {
       const stats = { decisions: 0, unknown: 0 };
       const view = await authorizedView(ingest.corpus, principal, new PolicyBroker(authority, audit), ['retrieve'], stats);
@@ -238,7 +249,7 @@ async function main(argv: string[]): Promise<number> {
   }
   if (cmd === 'migrate') {
     const v = opt(rest, ['admin-url']);
-    if (!v['admin-url']) return usage();
+    need(v, ['admin-url']);
     const { migratePg } = await import('./ledger/pg.ts');
     await migratePg(v['admin-url']);
     process.stdout.write('ledger schema is current\n');
@@ -247,7 +258,8 @@ async function main(argv: string[]): Promise<number> {
   if (cmd === 'serve') {
     const v = opt(rest, ['ledger', 'authority', 'jwks', 'port', 'tombstones']);
     const port = Number(v.port ?? 7410);
-    if (!v.ledger || !v.authority || !v.jwks || !Number.isInteger(port) || port < 0 || port > 65535) return usage();
+    need(v, ['ledger', 'authority', 'jwks']);
+    if (!Number.isInteger(port) || port < 0 || port > 65535) usageError('--port must be an integer from 0 to 65535');
     const { openService } = await import('./service.ts');
     const { runHttp } = await import('./interfaces/http.ts');
     const svc = await openService({ ledger: v.ledger, authority: v.authority, jwks: v.jwks, tombstones: v.tombstones });
@@ -257,7 +269,8 @@ async function main(argv: string[]): Promise<number> {
   if (cmd === 'mcp') {
     const v = opt(rest, ['ledger', 'authority', 'jwks', 'token-file', 'tombstones']);
     const token = (v['token-file'] ? readFileSync(v['token-file'], 'utf8') : process.env.ARCHINTEL_TOKEN)?.trim();
-    if (!v.ledger || !v.authority || !v.jwks || !token) return usage();
+    need(v, ['ledger', 'authority', 'jwks']);
+    if (!token) usageError('missing --token-file or ARCHINTEL_TOKEN');
     const { openService } = await import('./service.ts');
     const { mcpServer } = await import('./interfaces/mcp.ts');
     const svc = await openService({ ledger: v.ledger, authority: v.authority, jwks: v.jwks, tombstones: v.tombstones }, token);
@@ -265,16 +278,17 @@ async function main(argv: string[]): Promise<number> {
     return 0;
   }
   if (cmd === 'eval') return (await import('./eval/harness.ts')).evalCli(rest);
-  return cmd ? usage() : (process.stdout.write(USAGE + '\n'), 0);
+  return cmd ? usage(`unknown command ${cmd}`) : (process.stdout.write(USAGE + '\n'), 0);
 }
-const usage = () => (process.stderr.write(USAGE + '\n'), 2);
+const usage = (reason: string) => (process.stderr.write(`archintel: ${reason}\n${USAGE}\n`), 2);
 
 try {
   process.exitCode = await main(process.argv.slice(2));
 } catch (e) {
-  if (e instanceof PublicError) {
+  if (e instanceof PublicError && e.code === 'USAGE') process.exitCode = usage(e.message);
+  else if (e instanceof PublicError) {
     process.stderr.write(`archintel: ${e.code}: ${e.message}\n`);
     process.exitCode = 1;
-  } else if (String((e as { code?: unknown }).code).startsWith('ERR_PARSE_ARGS_')) process.exitCode = usage();
+  } else if (String((e as { code?: unknown }).code).startsWith('ERR_PARSE_ARGS_')) process.exitCode = usage((e as Error).message);
   else throw e;
 }

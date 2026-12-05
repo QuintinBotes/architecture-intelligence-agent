@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
@@ -59,6 +59,7 @@ describe('US1 verified principal, mapped identity', () => {
   test('US1-2 / SC-001: an expired or unsigned token is rejected before any query (no tenant touched)', () => {
     const dir = tmp();
     const ledger = join(dir, 'ledger');
+    mkdirSync(ledger); // an existing ledger: a missing one is LEDGER_MISSING (#106)
     for (const bad of [token('sub-0001', { exp: now() - 3600 }), token('sub-0001').replace(/\.[^.]*$/, '.')]) {
       writeFileSync(join(dir, 'token.jwt'), bad);
       const r = cli(['review', '--ledger', ledger, '--authority', AUTHORITY_FILE, '--token', join(dir, 'token.jwt'), '--jwks', JWKS_FILE, '--out', join(dir, 'out')]);

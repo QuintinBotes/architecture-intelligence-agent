@@ -141,6 +141,10 @@ describe('resolveCitation (T06, T13)', () => {
     assert.deepEqual(await err(() => resolveCitation(ctx(run, 'guest'), { opaqueHandle: run.ingest.corpus.spans[0].id, purpose: 'export' })), denied);
     assert.equal(denied[0], 'NOT_FOUND');
   });
+
+  test('an unknown purpose is a bad request, not a missing citation (#108)', async () => {
+    await assert.rejects(resolveCitation(ctx(run, 'sre'), { opaqueHandle: run.ingest.corpus.spans[0].id, purpose: 'steal' as never }), code('BAD_REQUEST'));
+  });
 });
 
 describe('compareSnapshots (T03, R3)', () => {

@@ -36,6 +36,9 @@ export class FixtureConnector implements Connector {
     this.#authority = opts.authority;
   }
 
+  /** The scopes this source has a feed for. */
+  get scopes(): string[] { return [...this.#feed.keys()]; }
+
   /** Append a change to a scope's feed; the loader and tests are the source's only writers. */
   add(scope: string, change: Change, body?: () => Buffer | null) {
     if (!this.#feed.has(scope)) this.#feed.set(scope, []);

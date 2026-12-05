@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { once } from 'node:events';
-import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -498,6 +498,7 @@ describe('HTTP hardening', () => {
 describe('CLI entry points', () => {
   test('archintel mcp refuses to start with an invalid token, before reading any request', () => {
     const dir = tmp();
+    mkdirSync(join(dir, 'ledger')); // an existing ledger: a missing one is LEDGER_MISSING (#106)
     writeFileSync(join(dir, 'token.jwt'), token('sub-0001', { exp: now() - 3600 }));
     const r = spawnSync(process.execPath, [CLI, 'mcp', '--ledger', join(dir, 'ledger'), '--authority', AUTHORITY_FILE, '--jwks', JWKS_FILE, '--token-file', join(dir, 'token.jwt')], { encoding: 'utf8', input: '' });
     assert.equal(r.status, 1);

@@ -2,7 +2,7 @@
 // supersession declared in a later worker batch is applied against the ledger state.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -37,6 +37,14 @@ test('review on a ledger populated only by the worker matches ingest-fixture: ba
   assert.deepEqual(byId(w['gaps.json']), byId(f['gaps.json']));
   assert.deepEqual(w['citations.json'], f['citations.json']);
   assert.deepEqual(w['manifest.json'].versions, f['manifest.json'].versions);
+});
+
+test('worker run refuses an unknown fixture scope as a usage error and writes nothing (#107)', async () => {
+  const ledger = join(mkdtempSync(join(tmpdir(), 'archintel-wl-')), 'ledger');
+  const e = await cli('worker', 'run', '--ledger', ledger, '--scope', 'nope').then(() => assert.fail('expected exit 2'), (e) => e);
+  assert.equal(e.code, 2);
+  assert.match(e.stderr, /^archintel: unknown scope nope/);
+  assert.equal(existsSync(ledger), false, 'no ledger written');
 });
 
 test('an accepted ADR in a later worker batch removes the target it supersedes (#42)', async () => {
