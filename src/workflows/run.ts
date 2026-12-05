@@ -212,6 +212,7 @@ export interface Citation {
 
 /** Rechecks requester, source, revision and purpose now; denied and nonexistent give the same error. */
 export async function resolveCitation(ctx: WorkflowContext, req: { opaqueHandle: string; purpose: Purpose }): Promise<Citation> {
+  if (!DRAFT.includes(req.purpose)) throw new PublicError('BAD_REQUEST', 'purpose must be retrieve, cite or export.');
   const broker = new PolicyBroker(ctx.authority, ctx.audit);
   const c = ctx.ingest.corpus;
   const span = findById(c.spans, req.opaqueHandle);

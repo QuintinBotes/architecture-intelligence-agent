@@ -55,7 +55,7 @@ async function main() {
   const clients = Number(v.clients), total = Number(v.tasks);
   const work = mkdtempSync(join(tmpdir(), 'archintel-load-'));
   const ledgerLoc = v.ledger ?? join(work, 'ledger');
-  const ledger = await openLedger(ledgerLoc);
+  const ledger = await openLedger(ledgerLoc, { create: true });
   const run = await ingestFixture(undefined, { ledger });
   const corpus = run.ingest.corpus;
   await run.cleanup();

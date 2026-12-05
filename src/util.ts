@@ -47,6 +47,9 @@ export class PublicError extends Error {
   }
 }
 
+/** A CLI usage error: the CLI prints `reason` before the usage text and exits 2 (#108). */
+export function usageError(reason: string): never { throw new PublicError('USAGE', reason); }
+
 /** Every subprocess subcommand this process ran, for the no-external-action tests. */
 export const commandLog: string[] = [];
 

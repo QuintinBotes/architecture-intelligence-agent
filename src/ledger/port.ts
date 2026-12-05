@@ -131,12 +131,15 @@ export const runRecord = (ingest: Ingest): RunRecord => ({
   scenario: ingest.scenario, versions: ingest.versions, limitations: ingest.limitations, baselineCommit: ingest.baselineCommit,
 });
 
-/** Ledger location: a directory (local, one file per tenant) or a postgres:// URL (server). */
-export async function openLedger(location: string): Promise<Ledger> {
+/**
+ * Ledger location: a directory (local, one file per tenant) or a postgres:// URL (server). Only steps that write
+ * evidence pass `create`; any other step on a missing local ledger or tenant fails with LEDGER_MISSING (#106).
+ */
+export async function openLedger(location: string, { create = false } = {}): Promise<Ledger> {
   if (/^postgres(ql)?:\/\//.test(location)) {
     const { PgLedger } = await import('./pg.ts');
     return PgLedger.connect(location);
   }
   const { LocalLedger } = await import('./sqlite.ts');
-  return new LocalLedger(location);
+  return new LocalLedger(location, create);
 }

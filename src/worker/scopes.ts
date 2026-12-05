@@ -11,7 +11,7 @@ import type { Connector } from '../connectors/port.ts';
 import { baseVersions, ingest, loadJson, pageSnapshot, uniqueLimitations, type Limitation, type Mappings, type Scenario } from '../ingest.ts';
 import { runRecord } from '../ledger/port.ts';
 import type { Corpus } from '../model.ts';
-import { hid, PublicError, sha256 } from '../util.ts';
+import { hid, PublicError, sha256, usageError } from '../util.ts';
 import { runJob, type WorkerOptions } from './worker.ts';
 
 /** Keyed by scope (the connector's instance). The token is read from the named environment variable, never the file. */
@@ -22,7 +22,12 @@ export type ConnectorConfig = Record<string, { tokenEnv: string } & (
 
 export function connectorFor(scope: string, fixture: string, work: string, config: ConnectorConfig = {}): Connector {
   const c = config[scope];
-  if (!c) return FixtureConnector.fromFixture(fixture, work);
+  if (!c) {
+    const fx = FixtureConnector.fromFixture(fixture, work);
+    // A typo must not sync an empty scope and report complete coverage (#107).
+    if (!fx.scopes.includes(scope)) usageError(`unknown scope ${scope}: not a fixture scope (${fx.scopes.join(', ')}) and not in --connectors`);
+    return fx;
+  }
   const token = process.env[c.tokenEnv];
   if (!token) throw new PublicError('CONFIG', `Set ${c.tokenEnv} to the read-only token for scope ${scope}`);
   // shortcut: one static token per run (Confluence OAuth bearer, pre-minted GitHub installation token); add refresh when a run outlives one.

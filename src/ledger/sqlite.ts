@@ -1,10 +1,10 @@
 // LocalLedger: node:sqlite, one database file per tenant under a data directory. A request opens
 // only its own tenant's file, so isolation does not depend on query filters (they are kept too).
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { Corpus } from '../model.ts';
-import type { AuditEvent } from '../policy/audit.ts';
+import { SYSTEM_PARTITION, type AuditEvent } from '../policy/audit.ts';
 import { PublicError } from '../util.ts';
 import { checkTenant, derivations, HEAD_SQL, headParams, REDACT_SQL, removeSql, storedRun, upsertSql, validateCorpus, type Ledger, type Lineage, type PageCommit, type Removal, type RunRecord, type WriteStats } from './port.ts';
 import { col, corpusReader, fromRow, SCHEMA_VERSION, SPAN_SQL, TABLES, table, toRow, type Table } from './schema.ts';
@@ -29,18 +29,28 @@ export function sqliteDDL(t: Table): string[] {
   return out;
 }
 
+const ledgerMissing = () => new PublicError('LEDGER_MISSING', 'No ledger exists at this location for this tenant; a worker step creates it.');
+
 export class LocalLedger implements Ledger {
   readonly #dir: string;
   readonly #dbs = new Map<string, DatabaseSync>();
-  constructor(dir: string) { this.#dir = dir; }
+  readonly #create: boolean;
+  /** `create: false` (read and purge steps, #106): open only a tenant file a write step made; the tenant-less audit partition may start in an existing ledger. */
+  constructor(dir: string, create = true) {
+    if (!create && !existsSync(dir)) throw ledgerMissing();
+    this.#dir = dir;
+    this.#create = create;
+  }
 
   /** Open (and migrate) the tenant's database. Exposed for tests and purge (feature 004). */
   db(tenant: string, audit = false): DatabaseSync {
     checkTenant(tenant, audit);
     let db = this.#dbs.get(tenant);
     if (db) return db;
+    const file = join(this.#dir, `${tenant}.db`);
+    if (!this.#create && tenant !== SYSTEM_PARTITION && !existsSync(file)) throw ledgerMissing();
     mkdirSync(this.#dir, { recursive: true, mode: 0o700 });
-    db = new DatabaseSync(join(this.#dir, `${tenant}.db`));
+    db = new DatabaseSync(file);
     // Concurrent query processes share the file: wait (bounded) for a writer instead of failing.
     db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
     db.exec('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)');
