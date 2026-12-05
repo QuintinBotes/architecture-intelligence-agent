@@ -69,14 +69,28 @@ const CHECK: Record<Field['type'], (v: unknown) => boolean> = {
   'string[]': (v) => Array.isArray(v) && v.length <= MAX_ITEMS && v.every(text),
   object: (v) => !!v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length <= MAX_ITEMS && Object.values(v).every(text),
 };
-function validate(op: Operation, input: unknown) {
+const MUST: Record<Field['type'], string> = {
+  string: `a string of at most ${MAX_TEXT} characters`,
+  integer: 'an integer',
+  'string[]': `a list of at most ${MAX_ITEMS} strings of at most ${MAX_TEXT} characters`,
+  object: `an object of at most ${MAX_ITEMS} string values of at most ${MAX_TEXT} characters`,
+};
+/** The first problem with the input: names the caller's field and the schema, never a value. */
+function problem(op: Operation, input: unknown): string | undefined {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return 'the body must be a JSON object';
   const f = fieldsOf(op);
-  const ok = !!input && typeof input === 'object' && !Array.isArray(input) && Object.keys(input).every((k) => Object.hasOwn(f, k))
-    && Object.entries(f).every(([k, x]) => {
-      const v = (input as Record<string, unknown>)[k];
-      return v === undefined ? !x.required : CHECK[x.type](v) && (!x.enum || x.enum.includes(v as string));
-    });
-  if (!ok) throw new PublicError('BAD_REQUEST', 'The request is not valid.');
+  const unknown = Object.keys(input).find((k) => !Object.hasOwn(f, k));
+  if (unknown !== undefined) return `unknown field ${JSON.stringify(unknown.slice(0, 64))}`; // the key is the caller's own: cap and quote it
+  for (const [k, x] of Object.entries(f)) {
+    const v = (input as Record<string, unknown>)[k];
+    if (v === undefined) { if (x.required) return `field "${k}" is required`; continue; }
+    if (x.enum && !x.enum.includes(v as string)) return `field "${k}" must be one of ${x.enum.join(', ')}`;
+    if (!CHECK[x.type](v)) return `field "${k}" must be ${MUST[x.type]}`;
+  }
+}
+function validate(op: Operation, input: unknown) {
+  const why = problem(op, input);
+  if (why) throw new PublicError('BAD_REQUEST', `The request is not valid: ${why}.`);
 }
 
 export interface CompareRequest { baselineId: string; targetId: string; scope: string; mappingVersion?: string }

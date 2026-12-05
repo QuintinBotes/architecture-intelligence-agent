@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { exportCommit, readSnapshotExport, SUPPORTED_STORE_FORMATS } from '../src/extract/proofmesh.ts';
+import { exportCommit, proofmeshBuild, readSnapshotExport, SUPPORTED_STORE_FORMATS } from '../src/extract/proofmesh.ts';
 import { fixturePath } from '../src/ingest.ts';
 import { buildFixtureRepo } from '../src/sources/git.ts';
 import { PublicError } from '../src/util.ts';
@@ -25,6 +25,14 @@ const parts = (b: Buffer) => {
 };
 const rebuild = (header: string, manifest: object, rest: Buffer) => Buffer.concat([Buffer.from(`${header}\n${JSON.stringify(manifest)}\n`), rest]);
 const refuses = (b: Buffer, code: string) => assert.throws(() => readSnapshotExport(b), (e: unknown) => e instanceof PublicError && e.code === code);
+
+test('Proofmesh is the pinned build (#111)', () => {
+  const pin = /PROOFMESH_COMMIT:-([0-9a-f]{40})/.exec(readFileSync(new URL('../scripts/install-proofmesh.sh', import.meta.url), 'utf8'))?.[1];
+  assert.ok(pin, 'scripts/install-proofmesh.sh names a pin');
+  const hash = proofmeshBuild().split('+')[1] ?? '';
+  assert.ok(hash.length >= 7 && pin.startsWith(hash),
+    `Proofmesh is not the pinned build ${pin}; run scripts/install-proofmesh.sh and set ARCHINTEL_PROOFMESH (found ${proofmeshBuild()})`);
+});
 
 test('reads the pinned commit, no-execution facts, and evidence with ranges and blob hashes', () => {
   const s = readSnapshotExport(raw);

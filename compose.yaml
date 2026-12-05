@@ -27,9 +27,12 @@ services:
       - pgdata:/var/lib/postgresql/data
     networks: [backend]
     healthcheck:
-      test: [CMD, pg_isready, -U, postgres]
+      # Over TCP: the entrypoint's temporary init server listens only on the socket, so it never passes.
+      test: [CMD, pg_isready, -U, postgres, -h, 127.0.0.1]
       interval: 2s
       retries: 30
+      start_period: 180s # first boot runs initdb and the init script; slow disks take over a minute
+      start_interval: 2s
 
   # Release step: the only service holding the owning role's credentials.
   migrate:

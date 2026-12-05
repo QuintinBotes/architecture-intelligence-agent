@@ -26,13 +26,17 @@ Back up as the owning role. Encrypt the file at rest and keep 30 days (`docs/sec
    createdb archintel_restore && node scripts/backup.ts restore-pg ledger.dump postgres://…/archintel_restore
    ```
 2. **Check schema and version.** `SELECT value FROM archintel_meta WHERE key = 'schema_version'` (local: table `meta`) must equal `SCHEMA_VERSION` in `src/ledger/schema.ts`; a newer version is refused with `LEDGER_VERSION`. If the release moved forward since the backup, run `node src/cli.ts migrate --admin-url …` (migrations are additive).
-3. **Replay deletions and revocations made after the backup.** For each revision in the deletion incident log, run the `markPurged` command from [deletion-access-incident.md](deletion-access-incident.md) step 3 against the restored ledger. The automatic tombstone log and restore fence are feature 004 (not built): until then this list is manual and the restore must stay closed until it is applied.
+3. **Replay deletions and revocations made after the backup.** Keep the tombstone log separate from the backups and never restore it over a newer copy. While the restored ledger lags that log, `review` and `query` run with `--tombstones <log>` and serve nothing. Then run:
+   ```sh
+   node src/cli.ts restore --ledger <restored> --tenant <id> --tombstones <log> --backup <id> --scopes <git-a,wiki-a> [--connectors <file>]
+   ```
+   It fences the copy, replays the log and purges, and reconciles each scope through the connector `worker run` uses (pass the same `--connectors` file for GitHub, Confluence or MediaWiki scopes). It opens the copy only when the purge inventory is clean and every reconcile listed its scope completely. Otherwise it exits 1 and the copy stays fenced. See [operations.md](../operations.md#runbooks). The log holds only authoritative source deletes. Revisions hidden by hand with `markPurged` ([deletion-access-incident.md](deletion-access-incident.md) step 3) are not in it: re-apply each one from the incident log before reopening.
 4. **Revalidate.** Row-level security must be forced on every table: `SELECT relname FROM pg_class WHERE relkind = 'r' AND relrowsecurity AND NOT relforcerowsecurity` returns nothing. Then check one allowed and one denied principal against the restored ledger, as the application role:
    ```sh
    node src/cli.ts review --ledger <restored> --authority <authority.json> --principal reviewer --out /tmp/restore-check   # writes a packet
    node src/cli.ts review --ledger <restored> --authority <authority.json> --principal guest --out /tmp/restore-guest      # POLICY_BLOCK, writes nothing
    ```
-   Do not run `npm test` against a restored ledger: the suite writes its own tenants. The release candidate's T07/T12 suites run in CI on scratch databases; T13 arrives with feature 013.
+   Do not run `npm test` against a restored ledger: the suite writes its own tenants. The release candidate's T07/T12/T13 suites (`tests/purge.*.test.ts`) run in CI on scratch databases, and `node src/cli.ts eval run` grades the gold corpus.
 5. **Reopen.** Point the query and worker steps at the restored ledger. The platform lead records the restore in the release log.
 
 ## Drill
