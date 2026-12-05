@@ -196,7 +196,7 @@ describe('results follow the inputs', () => {
 describe('no external actions', () => {
   test('only allowlisted local subprocess commands ran', () => {
     const allowed = new Set(['git init', 'git add', 'git commit', 'git rev-parse', 'git ls-tree', 'git cat-file', 'git show',
-      'proofmesh init', 'proofmesh repo list', 'proofmesh repo add', 'proofmesh index', 'proofmesh snapshot export']);
+      'proofmesh --version', 'proofmesh init', 'proofmesh repo list', 'proofmesh repo add', 'proofmesh index', 'proofmesh snapshot export']);
     assert.ok(commandLog.length > 0);
     for (const c of commandLog) assert.ok(allowed.has(c), `unexpected command: ${c}`);
   });
