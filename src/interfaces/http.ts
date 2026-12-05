@@ -42,7 +42,7 @@ export function httpServer(service: Service, limits: HttpLimits = LIMITS): Serve
       if (!/^application\/json(;|$)/i.test(req.headers['content-type'] ?? '')) throw new PublicError('UNSUPPORTED_MEDIA_TYPE', 'Send a JSON body (application/json).');
       const body = await readBody(req, limits.maxBodyBytes);
       let input: unknown;
-      try { input = JSON.parse(body); } catch { throw new PublicError('BAD_REQUEST', 'The request is not valid.'); }
+      try { input = JSON.parse(body); } catch { throw new PublicError('BAD_REQUEST', 'The request is not valid: the body is not JSON.'); }
       const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new PublicError('TIMEOUT', 'The request took too long; retry later.')), limits.timeoutMs); });
       send(200, await Promise.race([service[op](token, input as never), late]));
     } catch (e) {
