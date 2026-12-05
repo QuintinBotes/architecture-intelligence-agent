@@ -56,7 +56,7 @@ Blocked on: a read-only GitHub App (Contents: read, Metadata: read; selected rep
 - [ ] T024 BLOCKED SC-001 on the test repository: pinned replay, edit/move/delete, missed-change recovery, removal during query
 - [ ] T025 BLOCKED SC-002: zero write operations in the live source operation log (`ReadOnlyHttp.log` plus GitHub audit log)
 - [ ] T026 BLOCKED Delegated access with real users: confirm the permission endpoint reflects SSO enforcement, team and base permissions for the approved org
-- [ ] T027 BLOCKED Add an `archintel worker run --connector github` CLI path once there is a live configuration to run
+- [x] T027 CLI path: `archintel worker run` and `restore` take `--connectors <file>` with a `github` scope (token from `tokenEnv`), tested through the CLI against the synthetic server in `tests/purge.restore-connectors.test.ts` and `tests/worker.live-context.test.ts` (#55, #60). The live App installation-token provider stays T022
 - [ ] T028 Close issue #7 only after T022–T026 pass
 
 ## Dependencies
