@@ -15,7 +15,7 @@
   "forbidden": [],
   "expected": [
     {
-      "subject": "apps/web/src/main.ts imports libs/db/index.ts",
+      "subject": "apps/web/src/main.ts imports libs/db/**",
       "predicate": "gap",
       "value": "changed",
       "kind": "gap",
@@ -26,7 +26,7 @@
   "rule": {
     "form": "import",
     "variant": "violation",
-    "subject": "apps/web/src/main.ts imports libs/db/index.ts"
+    "subject": "apps/web/src/main.ts imports libs/db/**"
   },
   "notes": "A static import of the forbidden module, cited on its line."
 }

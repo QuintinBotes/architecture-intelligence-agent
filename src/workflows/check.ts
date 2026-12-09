@@ -163,7 +163,8 @@ function checkView(ctx: WorkflowContext, view: Corpus): CheckResult {
   };
 }
 
-const FINGERPRINT = 'archintel/v1';
+// v2 (#178): an import rule result is one importing file and target group, no longer one import.
+const FINGERPRINT = 'archintel/v2';
 type SarifResult = Record<string, any>;
 
 /**
@@ -177,6 +178,9 @@ export function ratchet(sarif: Record<string, any>, previous: Record<string, any
   if (!prev?.properties || !Array.isArray(prev.results)) throw new PublicError('INVALID_REQUEST', 'The baseline SARIF is not an archintel check run.');
   for (const k of ['baselineScope', 'targetScope'] as const) {
     if (prev.properties[k] !== run.properties[k]) throw new PublicError('INVALID_REQUEST', `The baseline SARIF is from another ${k === 'baselineScope' ? 'source' : 'target'} (${prev.properties[k] ?? 'unknown'}); it was not compared.`);
+  }
+  if (prev.results.length && !prev.results.some((x: SarifResult) => x.fingerprints?.[FINGERPRINT])) {
+    throw new PublicError('INVALID_REQUEST', `The baseline SARIF has no ${FINGERPRINT} fingerprints: an older archintel wrote it. Run check on the baseline again with this version; it was not compared.`);
   }
   const fp = (x: SarifResult) => x.fingerprints?.[FINGERPRINT] as string | undefined;
   const before = new Map((prev.results as SarifResult[]).filter((x) => fp(x) && x.baselineState !== 'absent').map((x) => [fp(x)!, x]));
