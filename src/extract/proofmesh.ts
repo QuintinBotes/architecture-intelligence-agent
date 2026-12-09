@@ -33,7 +33,8 @@ export interface PmConfigFact {
 /** How a configuration reader read a file (proofmesh#1068): `complete`, or `partial` or `failed` with Proofmesh's reason. */
 export interface PmConfigRead { path: string; status: 'complete' | 'partial' | 'failed'; reason: string | null }
 /** A file's import of a repository file (#126): `static`, `dynamic`, `re_export` or `type_only`, with its evidence. */
-export interface PmImport { path: string; target: string; kind: string; evidence: PmEvidence[]; adapter: string; adapterVersion: string }
+/** `package` (#195): `target` is a declared package's import specifier (`lodash/fp`, `node:fs`), not a repository file. */
+export interface PmImport { path: string; target: string; kind: string; evidence: PmEvidence[]; adapter: string; adapterVersion: string; package?: true }
 /** How a language adapter read a file's imports: `complete`, or `partial` when some import did not resolve. */
 export interface PmImportRead { path: string; status: string }
 export interface PmSnapshot {
@@ -217,12 +218,16 @@ export function readSnapshotExport(src: Buffer | string): PmSnapshot {
       const status = importReadStatus((JSON.parse(f.capabilities ?? '{}') as Record<string, string>).imports, f.disposition_detail);
       return status ? [{ path: f.path!, status }] : [];
     });
-    const imports: PmImport[] = (db.prepare(`SELECT a.id, f.path, t.path AS target, a.detail, a.adapter, a.adapter_version
-        FROM assertion a JOIN file f ON f.id = a.source_id JOIN file t ON t.id = a.target_id
-        WHERE a.type = 'imports' AND a.source_kind = 'file' AND a.target_kind = 'file' AND a.resolution = 'resolved' AND a.analysis_mode = 'no_execution'
+    const imports: PmImport[] = (db.prepare(`SELECT a.id, f.path, coalesce(t.path, x.module) AS target, x.module IS NOT NULL AS package, a.detail, a.adapter, a.adapter_version
+        FROM assertion a JOIN file f ON f.id = a.source_id LEFT JOIN file t ON a.target_kind = 'file' AND t.id = a.target_id
+          LEFT JOIN external_symbol x ON a.target_kind = 'external' AND x.id = a.target_id
+        WHERE a.type = 'imports' AND a.source_kind = 'file' AND a.analysis_mode = 'no_execution'
+          AND ((a.target_kind = 'file' AND a.resolution = 'resolved') OR (a.target_kind = 'external' AND a.resolution = 'resolved_external'))
+          AND coalesce(t.path, x.module) IS NOT NULL
         ORDER BY f.path, a.site_byte`).all() as Record<string, string>[]).map((r) => ({
       path: r.path, target: r.target, kind: (r.detail ? JSON.parse(r.detail).kind : undefined) ?? 'static',
       evidence: (evStmt.all(r.id) as Record<string, string & number>[]).map(toEvidence), adapter: r.adapter, adapterVersion: r.adapter_version,
+      ...(Number(r.package) ? { package: true as const } : {}),
     }));
     const config: PmConfigFact[] = (db.prepare(`SELECT a.id, f.path, x.module, x.name, a.detail, a.adapter, a.adapter_version
         FROM assertion a JOIN file f ON f.id = a.source_id JOIN external_symbol x ON x.id = a.target_id

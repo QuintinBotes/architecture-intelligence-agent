@@ -29,6 +29,7 @@ export interface MarkdownFacts {
 const NAME = String.raw`([A-Za-z][\w.\-]*)`;
 // Configuration rules (#92): a repository path or glob (`*` one segment, `**/` any), a key of one or two segments, a package name.
 const PATH = '`?([\\w.*@/-]+)`?';
+const PKG = '`?(?:@[\\w.*-]+/)?[\\w.*:-]+(?:/[\\w.*-]+)*`?';
 const SETTING = '`?(?:singleton|eager|import: false)`?';
 const RULES: { re: RegExp; build: (m: RegExpExecArray) => Omit<Statement, 'line' | 'heading' | 'text'> }[] = [
   { re: new RegExp(String.raw`^(?:in (\w+), )?${NAME} publishes ${NAME}(?: (asynchronously|synchronously))?\.?$`, 'i'),
@@ -46,6 +47,9 @@ const RULES: { re: RegExp; build: (m: RegExpExecArray) => Omit<Statement, 'line'
   { re: new RegExp(String.raw`^${PATH} shares \x60?([\w.@/-]+)\x60? with (${SETTING}(?:(?:,? and |, )${SETTING})*)$`, 'i'),
     build: (m) => ({ subject: m[1], predicate: 'shares', object: m[2], settings: Object.fromEntries(m[3].match(/singleton|eager|import: false/gi)!
       .map((x) => (x.toLowerCase() === 'import: false' ? ['import', 'false'] : [x.toLowerCase(), 'true']))) }) },
+  // #195: no file a path matches imports a declared package; `*` is one segment (`@nestjs/*`, `node:*`).
+  { re: new RegExp(String.raw`^${PATH} does not import packages? (${PKG}(?:(?:,? and |, )${PKG})*)( except type-only imports)?$`, 'i'),
+    build: (m) => ({ subject: m[1], predicate: 'forbids-package', object: list(m[2]), ...(m[3] ? { settings: { except: 'type_only' } } : {}) }) },
   // An import rule (#126): no file a path matches imports a file another path matches.
   { re: new RegExp(String.raw`^${PATH} does not import ${PATH}( except type-only imports)?$`, 'i'),
     build: (m) => ({ subject: m[1], predicate: 'forbids-import', object: m[2], ...(m[3] ? { settings: { except: 'type_only' } } : {}) }) },

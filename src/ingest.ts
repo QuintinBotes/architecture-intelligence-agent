@@ -345,11 +345,13 @@ export function ingest(input: IngestInput): IngestResult {
 
     // Import facts (#126): an `imports` claim per import of a repository file, citing the import, and per file an
     // adapter read an `imports-read`: every import (`read`), only some (`partial`) or a file with none (`none`, #176).
+    // An import of a declared package is `imports-package` (#195), so no path rule ever reads a package name.
     for (const f of pm.imports) {
       const spans = f.evidence.map((e) => spanFor(e, revByPath)).filter((x): x is Span => !!x);
       if (spans.length < f.evidence.length || !spans.length) continue; // unpinned evidence is no fact; the file's read below turns partial
       addClaim({
-        kind: 'observed', subject: ent(`path:${f.path}`, 'path', f.path), predicate: 'imports', object: ent(`path:${f.target}`, 'path', f.target),
+        kind: 'observed', subject: ent(`path:${f.path}`, 'path', f.path), predicate: f.package ? 'imports-package' : 'imports',
+        object: f.package ? ent(`package:${f.target}`, 'package', f.target) : ent(`path:${f.target}`, 'path', f.target),
         state: 'current', env: 'source-only', validFrom: null, validTo: null, evidence: spans.map((x) => x.id).sort(), premises: [],
         limitations: ['Static source evidence: production behavior unknown'], attrs: { kind: f.kind }, createdBy: tool(f.adapter, f.adapterVersion),
       });
@@ -476,7 +478,7 @@ export function addMarkdownClaims(b: Builder, rev: Revision, text: string, md: R
     };
     b.addSpan(span);
     // A configuration rule (#92) names a repository path or glob and a literal key or package, never a mapped entity.
-    const config = ['declares-key', 'shares', 'forbids-import', 'forbids-reach', 'entry-point', 'allows-imports', 'allows-importers', 'independent', 'layers', 'acyclic'].includes(st.predicate);
+    const config = ['declares-key', 'shares', 'forbids-import', 'forbids-package', 'forbids-reach', 'entry-point', 'allows-imports', 'allows-importers', 'independent', 'layers', 'acyclic'].includes(st.predicate);
     // A waiver (#127) names a rule ID and a path glob, never a mapped entity.
     const waiver = st.predicate === 'waives';
     const subject = config ? ent(`path:${st.subject}`, 'path', st.subject) : waiver ? ent(`rule:${st.subject}`, 'rule', st.subject) : resolveName(st.subject);

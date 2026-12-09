@@ -201,8 +201,8 @@ export function importRows(view: Corpus, baseline: Snapshot, B: Claim[], tDecl: 
   const rules = tDecl.filter((k) => IMPORT_RULES.has(k.predicate));
   if (!rules.length) return [];
   const files = snapshotFiles(view, baseline);
-  const path = (id: string) => id.slice('path:'.length);
-  const imports = B.filter((k) => k.predicate === 'imports');
+  const path = (id: string) => id.slice(id.indexOf(':') + 1); // a repository path, or a package for `imports-package`
+  const imports = B.filter((k) => k.predicate === 'imports'), packages = B.filter((k) => k.predicate === 'imports-package');
   const reads = new Map(B.filter((k) => k.predicate === 'imports-read').map((k) => [path(k.subject), k]));
   const unknowns = ['Imports Proofmesh did not resolve, and code loaded without an import, are not checked'];
   const rows: GapRow[] = [];
@@ -281,8 +281,8 @@ export function importRows(view: Corpus, baseline: Snapshot, B: Claim[], tDecl: 
     }
     // #178: one row per importing file and target group (a module, a layer, or the rule's object), citing each import:
     // bounded by files, not imports, and a new file or a new target module is still a new row for the ratchet.
-    const broken = imports.filter((k) => breaks(path(k.subject), path(k.object), k.attrs.kind));
-    const imp = (k: Claim) => `${path(k.object)} (${(k.attrs.kind ?? 'static').replace('_', '-')} import)`;
+    const broken = (rule.predicate === 'forbids-package' ? packages : imports).filter((k) => breaks(path(k.subject), path(k.object), k.attrs.kind));
+    const imp = (k: Claim) => `${k.predicate === 'imports-package' ? 'package ' : ''}${path(k.object)} (${(k.attrs.kind ?? 'static').replace('_', '-')} import)`;
     for (const [key, ks] of Map.groupBy(broken, (k) => `${path(k.subject)} imports ${group(path(k.object))}`)) {
       rows.push(row(key, key, 'changed', { text: ks.length === 1 ? `Imports ${imp(ks[0])}.` : `${ks.length} imports: ${ks.map(imp).join('; ')}.`, claimIds: ks.map((k) => k.id) },
         `Not satisfied in source. ${dueText(rule)}`, 'Ask the owner of the file whether the rule applies to it, then remove the imports or change the rule.'));
@@ -291,7 +291,7 @@ export function importRows(view: Corpus, baseline: Snapshot, B: Claim[], tDecl: 
   }
   return rows;
 }
-const IMPORT_RULES = new Set(['forbids-import', 'forbids-reach', 'entry-point', 'allows-imports', 'allows-importers', 'independent', 'layers', 'acyclic']);
+const IMPORT_RULES = new Set(['forbids-import', 'forbids-package', 'forbids-reach', 'entry-point', 'allows-imports', 'allows-importers', 'independent', 'layers', 'acyclic']);
 const MAX_CYCLES = 10, MAX_PATHS = 10;
 /** For `dir/*`: the child of dir a file is under (the module), or undefined. */
 export const moduleIn = (glob: string) => {
@@ -358,8 +358,14 @@ function importRule(rule: Claim): ImportRule {
     return { what: `layers, top to bottom: ${rule.object}`, held: 'No layer imports a layer above it', inScope: (f) => layerOf(f) >= 0,
       breaks: (a, b) => layerOf(a) >= 0 && layerOf(b) >= 0 && layerOf(a) > layerOf(b), group: (b) => globs(rule.object)[layerOf(b)] ?? b };
   }
-  const toRe = globRegExp(rule.object);
   const typesOk = rule.attrs.except === 'type_only'; // #151: an import only of types does not break the rule
+  if (rule.predicate === 'forbids-package') {
+    // #195: a name matches the package and its subpaths (`lodash` matches `lodash/fp`); `*` is one segment (`@nestjs/*`).
+    const pkgs = globs(rule.object).map(globRegExp), pkgOf = (m: string) => m.split('/').slice(0, m.startsWith('@') ? 2 : 1).join('/');
+    return { what: `${from} does not import package ${rule.object}${typesOk ? ' except type-only imports' : ''}`, held: `No file matching ${from} imports package ${rule.object}`,
+      inScope: (f) => fromRe.test(f), breaks: (a, b, kind) => fromRe.test(a) && pkgs.some((re) => re.test(b) || re.test(pkgOf(b))) && !(typesOk && kind === 'type_only'), group: () => rule.object };
+  }
+  const toRe = globRegExp(rule.object);
   return { what: `${from} does not import ${rule.object}${typesOk ? ' except type-only imports' : ''}`, held: `No file matching ${from} imports a file matching ${rule.object}`,
     inScope: (f) => fromRe.test(f), breaks: (a, b, kind) => fromRe.test(a) && toRe.test(b) && !(typesOk && kind === 'type_only'), group: () => rule.object };
 }
