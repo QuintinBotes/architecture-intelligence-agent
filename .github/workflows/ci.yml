@@ -45,6 +45,9 @@ jobs:
         run: ./scripts/install-proofmesh.sh
       - name: Tests (M1 acceptance and Proofmesh contract; JUnit results for the release report)
         run: ARCHINTEL_PROOFMESH=$PWD/.tools/proofmesh/packages/proofmesh/bin/proofmesh.mjs npm run test:report
+      - name: PostgreSQL service log (only when a step failed; #171)
+        if: failure()
+        run: docker logs --tail 200 "${{ job.services.postgres.id }}" 2>&1
       - name: Demo packet
         run: ARCHINTEL_PROOFMESH=$PWD/.tools/proofmesh/packages/proofmesh/bin/proofmesh.mjs npm run demo
       - name: Evaluation gates (dev split; exits non-zero when the release is blocked)

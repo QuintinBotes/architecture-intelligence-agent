@@ -67,6 +67,11 @@ export const restorePg = (file: string, url: string) => pgTool('pg_restore', url
 
 export interface DrillResult { backupMs: number; restoreMs: number; verifyMs: number; bytes: number; schemaVersion: number; corpusEqual: boolean; rowSecurityForced?: boolean }
 
+/** #171: a drill error names its step, so a lost connection says where it happened. */
+const step = async <T>(name: string, fn: () => T | Promise<T>): Promise<T> => {
+  try { return await fn(); } catch (e) { throw new Error(`restore drill, ${name}: ${(e as Error).message}`, { cause: e }); }
+};
+
 const time = async <T>(fn: () => T | Promise<T>): Promise<[T, number]> => { const t = performance.now(); const v = await fn(); return [v, Math.round(performance.now() - t)]; };
 
 async function sameLedger(a: Ledger, b: Ledger, tenant: string, produced: Ingest) {
@@ -97,25 +102,25 @@ export async function drillPg(produced: Ingest, tenant: string, adminUrl: string
   await admin.connect();
   const open: { close(): Promise<void> }[] = []; // closed before the drop, so no pool sees its connection killed
   try {
-    for (const d of [srcDb, dstDb]) await admin.query(`CREATE DATABASE ${d}`);
-    await migratePg(dbUrl(srcDb));
+    await step('create', async () => { for (const d of [srcDb, dstDb]) await admin.query(`CREATE DATABASE ${d}`); });
+    await step('migrate', () => migratePg(dbUrl(srcDb)));
     const src = await PgLedger.connect(dbUrl(srcDb));
     open.push(src);
-    await src.write(tenant, produced.corpus, runRecord(produced));
+    await step('write', () => src.write(tenant, produced.corpus, runRecord(produced)));
     const file = join(work, 'ledger.dump');
-    const [bytes, backupMs] = await time(() => backupPg(dbUrl(srcDb), file));
-    const [, restoreMs] = await time(() => restorePg(file, dbUrl(dstDb)));
+    const [bytes, backupMs] = await step('dump', () => time(() => backupPg(dbUrl(srcDb), file)));
+    const [, restoreMs] = await step('restore', () => time(() => restorePg(file, dbUrl(dstDb))));
     const dst = await PgLedger.connect(dbUrl(dstDb));
     const c = new pg.Client({ connectionString: dbUrl(dstDb) });
     open.push(dst, { close: () => c.end() });
-    await c.connect();
-    const [corpusEqual, verifyMs] = await time(() => sameLedger(src, dst, tenant, produced));
-    const v = (await c.query(`SELECT value FROM archintel_meta WHERE key = 'schema_version'`)).rows[0].value;
-    const forced = (await c.query(`SELECT count(*)::int AS n FROM pg_class WHERE relname = ANY($1) AND relkind = 'r' AND relforcerowsecurity`, [TABLES.map((t) => t.name)])).rows[0].n;
+    await step('connect to the restored database', () => c.connect());
+    const [corpusEqual, verifyMs] = await step('verify the corpus', () => time(() => sameLedger(src, dst, tenant, produced)));
+    const v = await step('read the schema version', async () => (await c.query(`SELECT value FROM archintel_meta WHERE key = 'schema_version'`)).rows[0].value);
+    const forced = await step('read row-level security', async () => (await c.query(`SELECT count(*)::int AS n FROM pg_class WHERE relname = ANY($1) AND relkind = 'r' AND relforcerowsecurity`, [TABLES.map((t) => t.name)])).rows[0].n);
     return { backupMs, restoreMs, verifyMs, bytes, schemaVersion: Number(v), corpusEqual, rowSecurityForced: forced === TABLES.length };
   } finally {
     for (const o of open) await o.close().catch(() => undefined);
-    for (const d of [srcDb, dstDb]) await admin.query(`DROP DATABASE IF EXISTS ${d} WITH (FORCE)`);
+    await step('drop', async () => { for (const d of [srcDb, dstDb]) await admin.query(`DROP DATABASE IF EXISTS ${d} WITH (FORCE)`); });
     await admin.end();
   }
 }
