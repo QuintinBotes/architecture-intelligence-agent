@@ -42,6 +42,20 @@ test('--worktree checks an untracked file, labels the run, and leaves the checko
   assert.deepEqual(state(), was, 'no ref, index entry or file changed');
 });
 
+test("a file only the user's own ignore file covers is no change and is never checked", () => {
+  const xdg = join(dir, 'xdg');
+  mkdirSync(join(xdg, 'git'), { recursive: true });
+  writeFileSync(join(xdg, 'git', 'ignore'), '*.local.ts\n');
+  rmSync(join(repo, 'libs', 'db', 'new.ts'));
+  writeFileSync(join(repo, 'libs', 'db', 'secret.local.ts'), "import { b } from '../ui/button';\n");
+  const env = { ...process.env, XDG_CONFIG_HOME: xdg };
+  const r = spawnSync(process.execPath, [join(import.meta.dirname, '..', 'src', 'cli.ts'), 'check', '--repo', repo, '--worktree', '--format', 'facts'], { encoding: 'utf8', env });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout).map((f: { ruleId: string; status: string }) => [f.ruleId, f.status]), [['L-1', 'pass']]);
+  const plain = spawnSync(process.execPath, [join(import.meta.dirname, '..', 'src', 'cli.ts'), 'check', '--repo', repo], { encoding: 'utf8', env });
+  assert.doesNotMatch(plain.stderr, /uncommitted changes/, 'not reported as a change either');
+});
+
 test('--worktree is for local mode only', () => {
   assert.match(cli('check', '--ledger', 'L', '--authority', 'A', '--principal', 'p', '--worktree').stderr, /--adr-dir, --mappings and --worktree need --repo/);
 });
