@@ -56,9 +56,11 @@ const USAGE = `usage: archintel <command>
       cite --handle <span> --purpose <retrieve|cite|export>
       query step only: template-only review workflows on the authorized view, rechecked before
       output; JSON on stdout, or files under --out for migrate and views; spawns no process
-  check --ledger <dir|postgres-url> --authority <file> (--token <file> --jwks <file> | --principal <name>) [--out <file>] [--tombstones <file>]
+  check --ledger <dir|postgres-url> --authority <file> (--token <file> --jwks <file> | --principal <name>) [--format sarif|facts|rules] [--out <file|dir>] [--tombstones <file>]
       query step only: every rule in the run's target against its baseline on the authorized view, as SARIF 2.1.0
-      (stdout, or --out); exit 1 when a rule whose target is due fails; undecidable rows are review, never pass
+      (each rule's baseline status holds, aspirational or unverifiable) or, with --format facts, one JSON fact per rule
+      (pass, fail or unknown), or with --format rules one path-scoped Claude Code rules file per rule into --out <dir>;
+      stdout, or --out; exit 1 when a rule whose target is due fails; undecidable is never pass
   serve --ledger <dir|postgres-url> --authority <file> --jwks <file> [--port <n>] [--tombstones <file>]
       local HTTP API on 127.0.0.1: POST /v1/<operation> with a bearer token; query operations only
   mcp --ledger <dir|postgres-url> --authority <file> --jwks <file> (--token-file <file> | env ARCHINTEL_TOKEN) [--tombstones <file>]
@@ -233,15 +235,20 @@ async function main(argv: string[]): Promise<number> {
     });
   }
   if (cmd === 'check') {
-    const v = opt(rest, ['ledger', 'authority', 'principal', 'token', 'jwks', 'out', 'tombstones']);
+    const v = opt(rest, ['ledger', 'authority', 'principal', 'token', 'jwks', 'out', 'tombstones', 'format']);
     need(v, ['ledger', 'authority'], true);
-    const { check } = await import('./workflows/check.ts');
+    if (!['sarif', 'facts', 'rules', undefined].includes(v.format)) usageError('--format must be sarif, facts or rules');
+    if (v.format === 'rules' && !v.out) usageError('missing --out');
+    const { check, facts, renderRules } = await import('./workflows/check.ts');
     let errors = 0;
     await audited(v, 'compareSnapshots', async (r) => {
       const res = await check(r);
       errors = res.errors;
-      if (v.out) writeFileSync(v.out, stableStringify(res.sarif));
-      else process.stdout.write(stableStringify(res.sarif));
+      if (v.format === 'rules') writeOutput(v.out!, renderRules(res));
+      else {
+        const body = stableStringify(v.format === 'facts' ? facts(res) : res.sarif);
+        if (v.out) writeFileSync(v.out, body); else process.stdout.write(body);
+      }
       process.stderr.write(`check: ${res.errors} failing, ${res.warnings} not yet due, ${res.review} to review, ${res.passed} passing\n`);
     });
     return errors ? 1 : 0;

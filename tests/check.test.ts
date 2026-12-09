@@ -2,13 +2,13 @@
 // and fails only on a due rule the source breaks; a row that cannot be decided is review, never pass.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { ingestFixture, type FixtureRun } from '../src/demo.ts';
 import { fixturePath } from '../src/ingest.ts';
-import { check } from '../src/workflows/check.ts';
+import { check, facts, renderRules, statusOf } from '../src/workflows/check.ts';
 
 let run: FixtureRun;
 before(async () => { run = await ingestFixture(); });
@@ -31,7 +31,8 @@ test('SARIF 2.1.0: each gap row is a result; a change not yet due is a warning, 
   assert.deepEqual(change.locations[0].physicalLocation, { artifactLocation: { uri: 'checkout/pay.py' }, region: { startLine: 10, endLine: 14 } }, 'the source line, through the inferred claim\'s premises');
   assert.match(change.relatedLocations[0].physicalLocation.artifactLocation.uri, /^resolver:wiki-a\//, 'the decision record that states the rule');
   const ruleIds = new Set((r.sarif as Record<string, any>).runs[0].tool.driver.rules.map((x: { id: string }) => x.id));
-  assert.ok(results(r.sarif).every((x) => ruleIds.has(x.ruleId)), 'every result names a declared rule');
+  assert.deepEqual(results(r.sarif).map((x) => ruleIds.has(x.ruleId)), [true, false, false], 'only a row with a target statement names a rule');
+  assert.equal(results(r.sarif)[1].ruleId, undefined);
 });
 
 test('once the target date has passed, the same change is an error', async () => {
@@ -49,8 +50,46 @@ test('CLI: SARIF on stdout, exit 0 without due failures; a missing option is a u
     assert.equal(ok.status, 0, ok.stderr);
     assert.equal(results(JSON.parse(ok.stdout)).length, 3);
     assert.match(ok.stderr, /0 failing, 1 not yet due, 2 to review, 0 passing/);
+    const f = cli('check', '--ledger', join(dir, 'ledger'), '--authority', fixturePath('checkout', 'authority.json'), '--principal', 'reviewer', '--format', 'facts');
+    assert.deepEqual(JSON.parse(f.stdout).map((x: { status: string }) => x.status), ['fail']);
+    assert.match(cli('check', '--ledger', 'L', '--authority', 'A', '--principal', 'reviewer', '--format', 'csv').stderr, /--format must be sarif, facts or rules/);
+    assert.match(cli('check', '--ledger', 'L', '--authority', 'A', '--principal', 'reviewer', '--format', 'rules').stderr, /missing --out/);
+    const rulesDir = join(dir, '.claude', 'rules', 'archintel');
+    assert.equal(cli('check', '--ledger', join(dir, 'ledger'), '--authority', fixturePath('checkout', 'authority.json'), '--principal', 'reviewer', '--format', 'rules', '--out', rulesDir).status, 0);
+    const md = readdirSync(rulesDir).filter((n) => n.endsWith('.md'));
+    assert.equal(md.length, 1);
+    assert.match(readFileSync(join(rulesDir, md[0]), 'utf8'), /^---\npaths:/);
     const bad = cli('check', '--ledger', join(dir, 'ledger'), '--principal', 'reviewer');
     assert.notEqual(bad.status, 0);
     assert.match(bad.stderr, /missing --authority/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('#128: each rule has a baseline status; the checkout rule the source breaks is aspirational, not yet due', async () => {
+  const r = await check(ctx());
+  assert.deepEqual(r.rules.map((x) => [x.status, x.due, x.rows]), [['aspirational', false, 1]]);
+  assert.ok(r.rules[0].evidence.length >= 2, 'the source line and the decision record');
+  assert.equal((r.sarif as Record<string, any>).runs[0].tool.driver.rules[0].properties.baselineStatus, 'aspirational');
+  assert.equal(statusOf(new Set(['pass'])), 'holds');
+  assert.equal(statusOf(new Set(['pass', 'review'])), 'unverifiable', 'one undecided file keeps the rule from holding');
+  assert.equal(statusOf(new Set(['review'])), 'unverifiable');
+  assert.equal(statusOf(new Set(['pass', 'review', 'fail'])), 'aspirational');
+});
+
+test('#130: one scorecard fact per rule; unknown is never pass', async () => {
+  const r = await check(ctx());
+  assert.deepEqual(facts(r).map((f) => [f.status, f.due, f.baseline === r.baseline, f.asOf]), [['fail', false, true, run.ingest.scenario.asOf]]);
+  assert.equal(facts({ ...r, rules: [{ ...r.rules[0], status: 'unverifiable' }] })[0].status, 'unknown');
+});
+
+test('#129: a path-scoped Claude Code rules file per rule; a rule with no path is never written global', async () => {
+  const r = await check(ctx());
+  assert.deepEqual(r.rules.map((x) => [x.paths, x.locations]), [[['checkout/**/*'], ['checkout/pay.py#L10-L14']]]);
+  const files = renderRules(r);
+  const [[name, text]] = Object.entries(files);
+  assert.match(name, /^archintel-[A-Za-z0-9-]+\.md$/);
+  assert.match(text, /^---\npaths:\n  - "checkout\/\*\*\/\*"\n---\n/, 'paths frontmatter Claude Code reads');
+  assert.match(text, /Aspirational: the baseline source breaks this rule.*not yet due/);
+  assert.match(text, /- `checkout\/pay\.py#L10-L14`/);
+  assert.deepEqual(renderRules({ ...r, rules: [{ ...r.rules[0], paths: [] }] }), {});
 });

@@ -61,8 +61,14 @@ HTTP binds 127.0.0.1 only, takes JSON bodies up to 64 KiB, answers within 10 s (
 | `retained`, `explicitly-retired` | `kind: pass` | 0 |
 | `not-comparable`, `unresolved-omission`, `disputed`, `open-question` | `kind: review`, never a pass | 0 |
 
+Each rule also gets a baseline status: `holds` (every row passes), `aspirational` (the source breaks it, so it states a target, not the code) or `unverifiable` (some file could not be decided). Two more outputs carry it:
+
+- `--format facts`: one JSON fact per rule for a scorecard, `pass`, `fail` or `unknown` (never counted as a pass), with its evidence handles.
+- `--format rules --out .claude/rules/archintel`: one path-scoped Claude Code rules file per rule, with `paths:` from the rule's glob or the directories of the code it cites, the rule as the decision record states it, its status and the cited lines. A rule with no path is left out, never written without `paths`. The directory is replaced as a whole and must be one `archintel` created.
+
 ```sh
 node src/cli.ts check --ledger l --authority fixtures/checkout/authority.json --principal reviewer --out archintel.sarif
+node src/cli.ts check --ledger l --authority fixtures/checkout/authority.json --principal reviewer --format rules --out .claude/rules/archintel
 ```
 
 ## Dogfooding
