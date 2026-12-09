@@ -60,3 +60,11 @@ test('a cycle or a partly read file keeps a rule out, with the reason; --modules
   assert.match(cli('suggest', '--repo', repo, '--modules', 'libs').stderr, /--modules must be a directory followed by \/\*/);
   assert.match(cli('suggest', '--repo', repo, '--modules', 'nowhere/*').stderr, /No directory under nowhere holds a file/);
 });
+
+test('the same tree at another commit gives the same text: cited imports are ordered by site, not by claim ID', () => {
+  const body = () => cli('suggest', '--repo', repo, '--modules', 'pkgs/*').stdout.replace(/[0-9a-f]{12}/g, 'COMMIT');
+  const before = body();
+  git(repo, ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'empty']);
+  assert.equal(body(), before);
+  assert.match(before, /pkgs\/a\/index\.ts imports pkgs\/b\/index\.ts; pkgs\/b\/index\.ts imports pkgs\/a\/index\.ts/, 'by importing file');
+});

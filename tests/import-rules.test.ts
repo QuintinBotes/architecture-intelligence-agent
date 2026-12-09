@@ -101,7 +101,7 @@ test('gap rows: a violation per import, one held row, one row for files not read
   assert.match(v.verdict, /^Not satisfied in source\. Target date has passed\.$/);
   assert.equal(rows[0].baseline.text, 'Imports libs/db/types.ts (type-only import).', '#151: without the exception, a type-only import breaks the rule');
   assert.match(rows[4].baseline.text, /among 1 read in full/, 'the db-client lookalike is not libs\/db');
-  assert.equal(rows[3].baseline.text, '2 modules import each other in a cycle: pkgs/b/index.ts imports pkgs/a/index.ts; pkgs/a/index.ts imports pkgs/b/index.ts.');
+  assert.equal(rows[3].baseline.text, '2 modules import each other in a cycle: pkgs/a/index.ts imports pkgs/b/index.ts; pkgs/b/index.ts imports pkgs/a/index.ts.');
 });
 
 test('check: the due MUST violation fails the run; partial files keep a rule unverifiable; paths scope the rules files', async () => {
