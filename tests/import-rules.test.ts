@@ -1,6 +1,10 @@
 // Issue #126: "<glob> does not import <glob>" rules over the file-to-file imports Proofmesh resolves. A violation
 // cites the import; "holds" is concluded only from files whose imports were read in full; rows stay bounded.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { compare, globRegExp } from '../src/analysis.ts';
 import { ingestFixture, type FixtureRun } from '../src/demo.ts';
@@ -8,6 +12,7 @@ import { extractMarkdown } from '../src/extract/adr.ts';
 import { importReadStatus } from '../src/extract/proofmesh.ts';
 import { fixturePath } from '../src/ingest.ts';
 import { scenarioSnapshots } from '../src/packet.ts';
+import { git } from '../src/sources/git.ts';
 import { check } from '../src/workflows/check.ts';
 
 let run: FixtureRun;
@@ -165,6 +170,55 @@ test('#167 entry point: from outside a module only its entry file is imported; i
     ['not-comparable', 'each pkgs/* is imported only through its index.ts: files not read in full', 2],
     ['not-comparable', 'each services/* is imported only through its index.ts', 0],
   ]);
+});
+
+test('#195 package rules: a declared package import breaks it, citing the import; a partly read file stays open', () => {
+  const md = extractMarkdown(['## Decision', '',
+    'Rule P-1 (MUST): `domain/**` does not import package `express`.',
+    '`domain/**` does not import packages `express`, `typeorm` and `@nestjs/*` except type-only imports.',
+    '`libs/**` does not import package node:*.',
+  ].join('\n'));
+  assert.deepEqual(md.uninterpreted, {});
+  assert.deepEqual(md.statements.map((s) => [s.subject, s.predicate, s.object, s.settings]), [
+    ['domain/**', 'forbids-package', 'express', undefined], ['domain/**', 'forbids-package', 'express, typeorm, @nestjs/*', { except: 'type_only' }], ['libs/**', 'forbids-package', 'node:*', undefined],
+  ]);
+  // Declared `react` is a package import; undeclared `left-pad` stays unresolved, so main.ts is read only in part.
+  assert.deepEqual(claims('imports-package').map((k) => [k.subject, k.object, k.attrs.kind]), [['path:apps/web/src/main.ts', 'package:react', 'static']]);
+  assert.ok(!claims('imports').some((k) => k.object.startsWith('package:')), 'no path rule sees a package');
+  const corpus = run.ingest.corpus, ids = scenarioSnapshots(run.ingest, corpus);
+  const base = corpus.claims.find((k) => k.predicate === 'forbids-import' && k.attrs.ruleId === 'IMP-1')!;
+  const rule = (id: string, subject: string, object: string) => ({ ...base, id, subject: `path:${subject}`, predicate: 'forbids-package', object, attrs: { ...base.attrs, ruleId: id } });
+  const added = [rule('pk-1', 'apps/web/**', 'react'), rule('pk-2', 'apps/admin/**', 'react'), rule('pk-3', 'apps/web/**', 'lodash, @scope/*')];
+  const rows = compare({ ...corpus, claims: [...corpus.claims, ...added] }, ids.baseline!, ids.target!, run.ingest.scenario.asOf)
+    .filter((r) => r.target.claimIds.some((id) => id.startsWith('pk-')));
+  assert.deepEqual(rows.map((r) => [r.classification, r.subject, r.baseline.claimIds.length]), [
+    ['changed', 'apps/web/src/main.ts imports react', 1],
+    ['retained', 'apps/admin/** does not import package react', 1],
+    ['not-comparable', 'apps/web/** does not import package lodash, @scope/*: files not read in full', 1], // left-pad could be anything
+    ['not-comparable', 'apps/web/** does not import package react: files not read in full', 1],
+  ]);
+  assert.equal(rows[0].baseline.text, 'Imports package react (static import).');
+});
+
+test('#195 package rules end to end: a subpath, a scoped wildcard, node built-ins and the type-only exception', () => {
+  const repo = mkdtempSync(join(tmpdir(), 'archintel-pkg-'));
+  try {
+    mkdirSync(join(repo, 'src')); mkdirSync(join(repo, 'docs', 'adr'), { recursive: true });
+    writeFileSync(join(repo, 'package.json'), JSON.stringify({ name: 'x', dependencies: { lodash: '4', '@nestjs/common': '10' } }));
+    writeFileSync(join(repo, 'src', 'a.ts'), "import fp from 'lodash/fp';\nimport { Injectable } from '@nestjs/common';\nimport { readFileSync } from 'node:fs';\nexport type { Foo } from 'lodash';\nexport const a = [fp, Injectable, readFileSync];\n");
+    writeFileSync(join(repo, 'docs', 'adr', '001-packages.md'), ['---', 'status: accepted', '---', '# Packages', '', '## Decision', '',
+      'Rule P-1 (MUST): `src/**` does not import package `lodash`.', 'Rule P-2 (MUST): `src/**` does not import package `lodash` except type-only imports.',
+      'Rule P-3 (MUST): `src/**` does not import package `@nestjs/*`.', 'Rule P-4 (MUST): `src/**` does not import package `node:*`.', 'Rule P-5 (MUST): `src/**` does not import packages `express` and `@other/*`.', ''].join('\n'));
+    git(repo, ['init', '-q']); git(repo, ['add', '-A']); git(repo, ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'x']);
+    const r = spawnSync(process.execPath, [join(import.meta.dirname, '..', 'src', 'cli.ts'), 'check', '--repo', repo, '--format', 'facts'], { encoding: 'utf8' });
+    assert.equal(r.status, 1, r.stderr);
+    assert.deepEqual(JSON.parse(r.stdout).map((f: { ruleId: string; status: string }) => [f.ruleId, f.status]).sort(), [['P-1', 'fail'], ['P-2', 'fail'], ['P-3', 'fail'], ['P-4', 'fail'], ['P-5', 'pass']]);
+    const sarif = JSON.parse(spawnSync(process.execPath, [join(import.meta.dirname, '..', 'src', 'cli.ts'), 'check', '--repo', repo], { encoding: 'utf8' }).stdout);
+    const text = (id: string) => sarif.runs[0].results.filter((x: { ruleId: string }) => x.ruleId === id).map((x: { properties: { baseline: string } }) => x.properties.baseline).join(' ');
+    assert.match(text('P-1'), /^2 imports: (?=.*package lodash\/fp \(static import\))(?=.*package lodash \(type-only import\))/);
+    assert.match(text('P-2'), /Imports package lodash\/fp \(static import\)\./);
+    assert.doesNotMatch(text('P-2'), /type-only/);
+  } finally { rmSync(repo, { recursive: true, force: true }); }
 });
 
 test('#176 import read status: code read or partial; no imports only where Proofmesh read the file or knows it is prose, data or binary', () => {
