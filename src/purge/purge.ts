@@ -9,7 +9,7 @@ import type { Ledger } from '../ledger/port.ts';
 import type { Corpus } from '../model.ts';
 import { hid } from '../util.ts';
 import { inventory, lineagePlan, readStores, STORES } from './lineage.ts';
-import { buried, readTombstones, type Tombstone } from './tombstone.ts';
+import { buried, readTombstones, type Tombstone } from '../ledger/tombstone.ts';
 
 export const EMPTY: Corpus = { items: [], revisions: [], spans: [], claims: [], entities: [], snapshots: [] };
 

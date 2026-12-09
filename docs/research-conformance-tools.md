@@ -25,7 +25,7 @@ Sources: [ArchUnit user guide](https://www.archunit.org/userguide/html/000_Index
 `archintel check --repo` ran on a scratch copy of this repository's `src/` (54 TypeScript files) with a sample decision record of four import rules. It took 3.7 s.
 - **Read coverage:** 51 of 54 files had their imports read in full. Node built-ins resolve. One file imports the npm package `pg` (proofmesh#1285), and two import vendor files the copy left out. Those three are reported as not comparable, never as passing.
 - **Real findings:**
-  - `src/ledger` and `src/purge` import each other (a cycle).
+  - `src/ledger` and `src/purge` import each other (a cycle; removed in #164).
   - `src/ledger` imports `src/policy/audit.ts` and `src/ingest.ts`, so an allowlist of model, util and purge does not hold.
   - `src/interfaces` never imports `src/ledger`, and `src/extract` never imports `src/workflows`, over the files read in full.
 

@@ -2,7 +2,7 @@
 // `derivation` table forward (revision → spans and snapshots, spans → claims, claims → claims).
 import type { Ledger, Removal } from '../ledger/port.ts';
 import { table } from '../ledger/schema.ts';
-import { buried, type Tombstone } from './tombstone.ts';
+import { buried, type Tombstone } from '../ledger/tombstone.ts';
 
 /** Every store that can hold an item or something derived from it. */
 export const STORES = ['item', 'revision', 'span', 'claim', 'entity', 'snapshot', 'derivation', 'quarantine'] as const;

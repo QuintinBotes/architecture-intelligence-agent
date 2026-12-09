@@ -4,7 +4,7 @@
 import type { Ingest, Limitation } from '../ingest.ts';
 import type { Claim, Corpus, SourceItem } from '../model.ts';
 import { SYSTEM_PARTITION, type AuditEvent } from '../policy/audit.ts';
-import { readTombstones } from '../purge/tombstone.ts';
+import { readTombstones } from './tombstone.ts';
 import { hid, PublicError } from '../util.ts';
 import { col, type Table } from './schema.ts';
 

@@ -16,7 +16,7 @@ import type { Claim } from '../src/model.ts';
 import { AuditLog } from '../src/policy/audit.ts';
 import { PolicyBroker } from '../src/policy/broker.ts';
 import { EMPTY, purge } from '../src/purge/purge.ts';
-import { readTombstones } from '../src/purge/tombstone.ts';
+import { readTombstones } from '../src/ledger/tombstone.ts';
 import { hid } from '../src/util.ts';
 import { runJob, runWorker } from '../src/worker/worker.ts';
 import { deleteItem, dump, LEDGERS, PG, pgUrls, tmp, uniq, type Ledgers } from './purge-helpers.ts';

@@ -4,7 +4,7 @@ status: accepted
 ---
 # ADR-014 | No import cycles between top-level modules
 
-Accepted by the owner on 2026-12-09 (#161). The one known cycle, between `src/ledger` and `src/purge`, has until the target date.
+Accepted by the owner on 2026-12-09 (#161). The one cycle known at acceptance, between `src/ledger` and `src/purge`, was removed in #164 by moving the tombstone log into the ledger. The target date stays as recorded.
 
 ## Decision
 

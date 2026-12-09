@@ -13,7 +13,7 @@ import { reviewPacket } from '../src/packet.ts';
 import { PolicyBroker } from '../src/policy/broker.ts';
 import { purge } from '../src/purge/purge.ts';
 import { restore } from '../src/purge/restore.ts';
-import { appendTombstones, tombstoneOf } from '../src/purge/tombstone.ts';
+import { appendTombstones, tombstoneOf } from '../src/ledger/tombstone.ts';
 import { PublicError, hid } from '../src/util.ts';
 import { deleteItem, LEDGERS, tmp, uniq, type Ledgers } from './purge-helpers.ts';
 
