@@ -104,7 +104,7 @@ function checkView(ctx: WorkflowContext, view: Corpus): CheckResult {
       for (const l of [primary, rule]) if (l) x.evidence.add(l.properties.spanHandle);
       const claim = byId.get(claimId);
       // Layers govern every layer; independent siblings govern everything under their directory (#148).
-      const subject = claim?.predicate === 'independent' ? `${claim.subject.replace(/\/\*$/, '')}/**` : claim?.subject ?? '';
+      const subject = claim?.predicate === 'independent' || claim?.predicate === 'acyclic' ? `${claim.subject.replace(/\/\*$/, '')}/**` : claim?.subject ?? '';
       if (claim?.predicate === 'layers') for (const g of claim.object.split(', ').slice(1)) x.paths.add(g.includes('/') ? g : `/${g}`);
       // shortcut: a component rule is scoped to the directories of the files cited, not the component's mapped paths; widen when entities carry paths.
       const file = primary && primary !== rule && !primary.physicalLocation.artifactLocation.uri.includes(':') ? primary.physicalLocation : undefined;
