@@ -56,7 +56,7 @@ dependency-cruiser's `--init` writes a starter rule set, and architecture-recove
 | Pin `11f6d8ea`: prose and data files have no imports (#185) | not comparable (machine under load) | 688 | 1 |
 
 Where the time and memory go now:
-- **Proofmesh `index`:** 31–41 s and a 2.0 GB peak, the largest process (proofmesh#1303).
+- **Proofmesh `index`:** 31–41 s and a 2.0 GB peak, the largest process (proofmesh#1303, answered: the sum of 17 TypeScript programs held at once; one at a time was declined upstream).
 - **archintel's own process:** under 1 GB.
   - Reading the 467 MB export takes about 270 MB of JavaScript heap plus native SQLite memory.
   - The corpus is 2,827 revisions, 109k spans and 91k claims.
