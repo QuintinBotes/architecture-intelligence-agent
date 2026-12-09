@@ -1,9 +1,7 @@
 // Ledger port (feature 002): durable, tenant-isolated, immutable evidence. Two implementations
 // run the same logical schema: LocalLedger (node:sqlite, one file per tenant) and PgLedger
 // (PostgreSQL with row-level security). Callers pass the tenant from a verified principal only.
-import type { Ingest, Limitation } from '../ingest.ts';
-import type { Claim, Corpus, SourceItem } from '../model.ts';
-import { SYSTEM_PARTITION, type AuditEvent } from '../policy/audit.ts';
+import { SYSTEM_PARTITION, type AuditEvent, type Claim, type Corpus, type Ingest, type Limitation, type SourceItem } from '../model.ts';
 import { readTombstones } from './tombstone.ts';
 import { hid, PublicError } from '../util.ts';
 import { col, type Table } from './schema.ts';

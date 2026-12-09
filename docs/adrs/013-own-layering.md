@@ -8,13 +8,14 @@ Accepted by the owner on 2026-12-09 (#161). Checked in CI by `archintel check --
 
 ## Context
 
-The interfaces must reach data only through the typed service, and the extractors must stay independent of the workflows that use them. A trial check found the ledger importing the audit log and the ingest types. That is tolerated for now, and the SHOULD rule below tracks it.
+The interfaces must reach data only through the typed service, and the extractors must stay independent of the workflows that use them. A trial check found the ledger importing the audit log and the ingest types. The SHOULD rule below tracked that until the shared types moved into `src/model.ts`. L-5, added by the owner on 2026-12-09, names everything that may open the ledger. The interfaces and workflows reach it only through the service.
 
 ## Decision
 
 Rule L-1 (MUST): `src/interfaces/**` does not import `src/ledger/**`.
 Rule L-2 (MUST): `src/extract/**` does not import `src/workflows/**`.
 Rule L-3 (SHOULD): `src/ledger/**` may only import `src/model.ts`, `src/util.ts` and `src/purge/**`.
+Rule L-5 (MUST): `src/ledger/**` is imported only by `src/service.ts`, `src/cli.ts`, `src/demo.ts`, `src/purge/**`, `src/worker/**`, `scripts/**` and `tests/**`.
 
 ## Consequences
 

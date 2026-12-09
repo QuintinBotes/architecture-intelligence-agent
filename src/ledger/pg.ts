@@ -5,8 +5,7 @@
 // FORCE ROW LEVEL SECURITY scopes every row to `app.tenant`, set per transaction from the
 // verified principal; without it a session sees nothing.
 import pg from 'pg';
-import type { Corpus } from '../model.ts';
-import type { AuditEvent } from '../policy/audit.ts';
+import type { AuditEvent, Corpus } from '../model.ts';
 import { PublicError, sha256 } from '../util.ts';
 import { checkTenant, derivations, HEAD_SQL, headParams, REDACT_SQL, removeSql, storedRun, upsertSql, validateCorpus, type Ledger, type Lineage, type PageCommit, type Removal, type RunRecord, type WriteStats } from './port.ts';
 import { col, corpusReader, fromRow, SCHEMA_VERSION, SPAN_SQL, TABLES, table, toRow, type Table } from './schema.ts';

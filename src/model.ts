@@ -97,3 +97,41 @@ export interface Corpus {
   entities: Entity[];
   snapshots: Snapshot[];
 }
+
+// Shared with the ledger, which stores them (ADR-013 L-3: the ledger imports only the model, util and purge).
+/** Audit (src/policy/audit.ts). Where token rejections go: no tenant is known yet. Not a valid tenant name, so no tenant can be configured as it. */
+export const SYSTEM_PARTITION = '-system';
+export const AUDIT_FIELDS = ['id', 'requestId', 'at', 'operation', 'principal', 'item', 'purpose', 'gate', 'errorClass', 'epoch', 'ms', 'versions', 'retainUntil'] as const;
+
+export interface AuditEvent {
+  id: string;
+  requestId: string;
+  at: string;
+  operation: 'authenticate' | 'review' | 'decide' | 'lookup' | 'queryEvidence' | 'impactPaths' | 'compareSnapshots' | 'draftPacket' | 'resolveCitation' | 'checkRules' | 'workflow';
+  principal: string | null;
+  item: string | null;
+  purpose: Purpose | null;
+  gate: 'pass' | 'fail' | 'allow' | 'deny' | 'unknown' | 'absent';
+  errorClass: string | null; // a PublicError code or, for 'authenticate', TOKEN_<reason>; never a message
+  epoch: number | null;
+  ms: number | null;
+  versions: Record<string, string> | null;
+  retainUntil: string;
+}
+
+/** Ingest (src/ingest.ts). */
+export interface Scenario {
+  asOf: string; concern: string;
+  baseline: { label: string; instance: string; repo: string; ref: string; env: string };
+  /** A wiki page version, or (#125) Git ADRs: `instance` the baseline's, `page` `<repo>:<directory>`, `version` the baseline ref or a commit. */
+  target: { label: string; instance: string; page: string; version: number | string };
+  impactSubject: string;
+}
+export interface Limitation { text: string; about?: string }
+export interface IngestResult {
+  corpus: Corpus;
+  versions: Record<string, string>;
+  limitations: Limitation[];
+}
+/** An ingest bound to the scenario a packet answers. */
+export interface Ingest extends IngestResult { scenario: Scenario; baselineCommit: string }

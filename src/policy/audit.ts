@@ -4,28 +4,11 @@
 // identifiers only into `record`, which keeps nothing but their handles; no question, title,
 // snippet, URL, prompt or error message is ever a field.
 import { createHmac } from 'node:crypto';
-import type { Principal, Purpose } from '../model.ts';
+import type { AuditEvent, Principal, Purpose } from '../model.ts';
 
+// The event record lives in model.ts, so the ledger stores it without importing policy (ADR-013 L-3).
+export { AUDIT_FIELDS, SYSTEM_PARTITION, type AuditEvent } from '../model.ts';
 export const AUDIT_RETENTION_DAYS = 90;
-/** Where token rejections go: no tenant is known yet. Not a valid tenant name, so no tenant can be configured as it. */
-export const SYSTEM_PARTITION = '-system';
-export const AUDIT_FIELDS = ['id', 'requestId', 'at', 'operation', 'principal', 'item', 'purpose', 'gate', 'errorClass', 'epoch', 'ms', 'versions', 'retainUntil'] as const;
-
-export interface AuditEvent {
-  id: string;
-  requestId: string;
-  at: string;
-  operation: 'authenticate' | 'review' | 'decide' | 'lookup' | 'queryEvidence' | 'impactPaths' | 'compareSnapshots' | 'draftPacket' | 'resolveCitation' | 'checkRules' | 'workflow';
-  principal: string | null;
-  item: string | null;
-  purpose: Purpose | null;
-  gate: 'pass' | 'fail' | 'allow' | 'deny' | 'unknown' | 'absent';
-  errorClass: string | null; // a PublicError code or, for 'authenticate', TOKEN_<reason>; never a message
-  epoch: number | null;
-  ms: number | null;
-  versions: Record<string, string> | null;
-  retainUntil: string;
-}
 
 export interface AuditInput {
   operation: AuditEvent['operation'];

@@ -4,7 +4,9 @@ import { readFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import { dateStart, extractMarkdown, MD_PARSER } from './extract/adr.ts';
 import { extractCommit, proofmeshBuild, type PmEvidence, type PmSnapshot } from './extract/proofmesh.ts';
-import type { Claim, ClaimKind, Corpus, Entity, Revision, Snapshot, SourceItem, Span } from './model.ts';
+import type { Claim, ClaimKind, Corpus, Entity, Ingest, IngestResult, Limitation, Revision, Scenario, Snapshot, SourceItem, Span } from './model.ts';
+// In model.ts so the ledger stores them without importing ingest (ADR-013 L-3).
+export type { Ingest, IngestResult, Limitation, Scenario } from './model.ts';
 import { commitInfo, listTree, readBlob, resolveCommit } from './sources/git.ts';
 import { AUDIENCE_PARENT } from './authz.ts';
 import { readWikiExport, type WikiVersion } from './sources/wiki-export.ts';
@@ -17,13 +19,6 @@ export interface Mappings {
   components: { id: string; name: string; aliases: string[]; paths: string[] }[];
   apis: { id: string; name: string; aliases: string[]; openapi: string; provider: string }[];
   events: { id: string; name: string; aliases: string[] }[];
-}
-export interface Scenario {
-  asOf: string; concern: string;
-  baseline: { label: string; instance: string; repo: string; ref: string; env: string };
-  /** A wiki page version, or (#125) Git ADRs: `instance` the baseline's, `page` `<repo>:<directory>`, `version` the baseline ref or a commit. */
-  target: { label: string; instance: string; page: string; version: number | string };
-  impactSubject: string;
 }
 export interface GitSource {
   instance: string; repo: string; path: string; commits: string[];
@@ -43,15 +38,6 @@ export interface IngestInput {
   capturedAt: string; // pinned clock for reproducible runs
 }
 /** A run limitation; `about` is the id of the item, revision or snapshot it names, so only requesters who can see that record get it (#76). */
-export interface Limitation { text: string; about?: string }
-export interface IngestResult {
-  corpus: Corpus;
-  versions: Record<string, string>;
-  limitations: Limitation[];
-}
-/** An ingest bound to the scenario a packet answers. */
-export interface Ingest extends IngestResult { scenario: Scenario; baselineCommit: string }
-
 const DECLARATIVE = new Set(['.yaml', '.yml', '.json', '.tf', '.toml']);
 const mediaType = (p: string) =>
   ({ '.py': 'text/x-python', '.md': 'text/markdown', '.yaml': 'application/yaml', '.yml': 'application/yaml', '.json': 'application/json' } as Record<string, string>)[extname(p)] ?? 'text/plain';
