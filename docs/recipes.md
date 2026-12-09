@@ -11,10 +11,15 @@ Run `check` after sync and upload the SARIF. A rule whose target date has passed
 ```yaml
 # .github/workflows/architecture.yml (sketch: the sync step depends on your connectors file)
 - run: archintel check --ledger "$LEDGER" --authority authority.json --token token.jwt --jwks jwks.json --out archintel.sarif
+# Code scanning ignores SARIF `kind`, `baselineState` and `suppressions`, so upload only open failures.
 - if: always()
-  uses: github/codeql-action/upload-sarif@v3
-  with: { sarif_file: archintel.sarif, category: archintel }
+  run: jq '.runs[0].results |= map(select(.kind == "fail" and .baselineState != "absent" and ((.suppressions // []) | length) == 0))' archintel.sarif > code-scanning.sarif
+- if: always()
+  uses: github/codeql-action/upload-sarif@v4
+  with: { sarif_file: code-scanning.sarif, category: archintel }
 ```
+
+Code scanning uses only the result properties [GitHub lists](https://docs.github.com/en/code-security/code-scanning/integrating-with-code-scanning/sarif-support-for-code-scanning). Uploaded unfiltered, every passing rule, every `review` result, every violation since fixed (`absent`) and every waived one would become an alert. Keep the full SARIF as the ratchet baseline and upload the filtered copy. This repository does both: `scripts/architecture-check.sh`, and a separate `code-scanning` job in CI. Only that job may write security events, and it runs no project code.
 
 On a codebase that already breaks some rules, gate only on new violations. Keep the main branch's SARIF as an artifact and pass it to the pull request's run: `--baseline-sarif main.sarif --fail-on new`. Known violations stay visible as `unchanged`, fixed ones show as `absent`, and only a new or changed due MUST failure blocks the merge. With local mode there is no stored artifact to keep: check the merge base in a second worktree with the same directory name, so both runs name the same `local/<repo>`. This repository does exactly that in [`scripts/architecture-check.sh`](../scripts/architecture-check.sh).
 
