@@ -1,7 +1,6 @@
 // One logical schema for both ledger implementations. Field names are the model's camelCase;
 // columns are snake_case. Every table also has `tenant` and an insertion-order `seq`.
-import type { Corpus } from '../model.ts';
-import { AUDIT_FIELDS } from '../policy/audit.ts';
+import { AUDIT_FIELDS, type Corpus } from '../model.ts';
 
 export interface Table {
   name: string;

@@ -3,8 +3,7 @@
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import type { Corpus } from '../model.ts';
-import { SYSTEM_PARTITION, type AuditEvent } from '../policy/audit.ts';
+import { SYSTEM_PARTITION, type AuditEvent, type Corpus } from '../model.ts';
 import { PublicError } from '../util.ts';
 import { checkTenant, derivations, HEAD_SQL, headParams, REDACT_SQL, removeSql, storedRun, upsertSql, validateCorpus, type Ledger, type Lineage, type PageCommit, type Removal, type RunRecord, type WriteStats } from './port.ts';
 import { col, corpusReader, fromRow, SCHEMA_VERSION, SPAN_SQL, TABLES, table, toRow, type Table } from './schema.ts';
