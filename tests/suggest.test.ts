@@ -57,6 +57,8 @@ test('a cycle or a partly read file keeps a rule out, with the reason; --modules
   const apps = cli('suggest', '--repo', repo, '--modules', 'apps/*');
   assert.match(apps.stdout, /<!-- No candidate holds at this commit\. -->/);
   assert.match(apps.stdout, /- Each `apps\/\*` is free of import cycles: 2 matching files were not read in full for imports \(apps\/api\/app\.py, apps\/web\/src\/main\.ts\)/);
+  // #209: main.ts imports declared react and undeclared left-pad, so its package allowlist stays open.
+  assert.match(apps.stdout, /- `apps\/web\/\*\*` may only import packages `react`: 1 matching file was not read in full for imports \(apps\/web\/src\/main\.ts\)/);
   assert.match(cli('suggest', '--repo', repo, '--modules', 'libs').stderr, /--modules must be a directory followed by \/\*/);
   assert.match(cli('suggest', '--repo', repo, '--modules', 'nowhere/*').stderr, /No directory under nowhere holds a file/);
 });
@@ -67,4 +69,19 @@ test('the same tree at another commit gives the same text: cited imports are ord
   git(repo, ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'empty']);
   assert.equal(body(), before);
   assert.match(before, /pkgs\/a\/index\.ts imports pkgs\/b\/index\.ts; pkgs\/b\/index\.ts imports pkgs\/a\/index\.ts/, 'by importing file');
+});
+
+test('#209 a package allowlist per module, by package name and with built-ins as node:*', () => {
+  const r2 = join(dir, 'pkgs');
+  mkdirSync(join(r2, 'src', 'a'), { recursive: true }); mkdirSync(join(r2, 'src', 'b'));
+  writeFileSync(join(r2, 'package.json'), JSON.stringify({ name: 'x', dependencies: { lodash: '4' } }));
+  writeFileSync(join(r2, 'src', 'a', 'x.ts'), "import fp from 'lodash/fp';\nimport { readFileSync } from 'node:fs';\nexport const x = [fp, readFileSync];\n");
+  writeFileSync(join(r2, 'src', 'b', 'y.ts'), "import { x } from '../a/x';\nexport const y = x;\n");
+  git(r2, ['init', '-q']); git(r2, ['add', '-A']); git(r2, ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'x']);
+  const r = cli('suggest', '--repo', r2, '--modules', 'src/*');
+  assert.equal(r.status, 0, r.stderr);
+  const md = extractMarkdown(r.stdout);
+  assert.deepEqual(md.uninterpreted, {});
+  assert.ok(md.statements.some((st) => st.text === '`src/a/**` may only import packages `lodash` and `node:*`.'), r.stdout);
+  assert.ok(!md.statements.some((st) => st.text.startsWith('`src/b/**` may only import packages')), 'no package, no allowlist');
 });

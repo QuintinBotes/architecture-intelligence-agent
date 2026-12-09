@@ -38,6 +38,13 @@ function suggestView(ctx: WorkflowContext, view: Corpus, modules: string): Sugge
     if (by.length) candidates.push(`\`${m}/**\` is imported only by ${list(by)}.`); else unimported.push(`\`${m}/**\``);
   }
   if (unimported.length) notSuggested.push({ sentence: list(unimported), why: 'Nothing outside them imports them; md2 has no sentence for an allowlist of none.' });
+  // #209: the packages each module uses today, by package (`lodash/fp` is `lodash`), Node built-ins as `node:*`.
+  const pkgOf = (s: string) => (s.startsWith('node:') ? 'node:*' : s.split('/').slice(0, s.startsWith('@') ? 2 : 1).join('/'));
+  const uses = Map.groupBy(B.filter((k) => k.predicate === 'imports-package'), (k) => moduleOf(path(k.subject)) ?? '');
+  for (const m of mods) {
+    const pkgs = [...new Set((uses.get(m) ?? []).map((k) => pkgOf(k.object.slice('package:'.length))))].sort();
+    if (pkgs.length) candidates.push(`\`${m}/**\` may only import packages ${list(pkgs.map((x) => `\`${x}\``))}.`);
+  }
 
   const md = extractMarkdown(['## Decision', '', ...candidates].join('\n'));
   if (Object.keys(md.uninterpreted).length || md.statements.length !== candidates.length) throw new Error('a suggested sentence is not one md2 reads');
