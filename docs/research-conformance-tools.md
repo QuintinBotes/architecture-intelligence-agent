@@ -49,6 +49,7 @@ A trial of the transitive form (#168): `src/extract/**` does not reach `src/work
 | A file with no imports takes no part (#176) | 58 s | 1,032 | 3 (2 are Markdown, proofmesh#1297) |
 | One result per importing file and target (#178) | 58 s | 688 | 3 |
 | Blobs through one `git cat-file --batch` (#181) | 31 s | 688 | 3 |
+| Pin `11f6d8ea`: prose and data files have no imports (#185) | not comparable (machine under load) | 688 | 1 |
 
 Where the time and memory go now:
 - **Proofmesh `index`:** 31–41 s and a 2.0 GB peak, the largest process (proofmesh#1303).
