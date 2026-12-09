@@ -551,4 +551,14 @@ describe('FR-004 Claude Code plugin is a thin, read-only caller', () => {
       assert.match(readFileSync(join(PLUGIN, 'skills', s, 'SKILL.md'), 'utf8'), new RegExp(`^---\\nname: ${s}\\ndescription: \\S`));
     }
   });
+
+  test('#189 every rule sentence the skill shows is one md2 reads', async () => {
+    const { extractMarkdown } = await import('../src/extract/adr.ts');
+    const skill = readFileSync(join(PLUGIN, 'skills', 'architecture-rules', 'SKILL.md'), 'utf8');
+    const lines = /## Writing a rule[\s\S]*?```text\n([\s\S]*?)```/.exec(skill)![1].trim().split('\n').filter((l) => !l.startsWith('Target date:'));
+    const md = extractMarkdown(['## Decision', '', ...lines, 'Target date: 2027-Q1.'].join('\n'));
+    assert.deepEqual(md.uninterpreted, {}, 'no example sentence is left uninterpreted');
+    assert.equal(md.statements.length, lines.length, 'one statement per example');
+    assert.equal(md.statements[0].ruleId, 'SET-1');
+  });
 });
