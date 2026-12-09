@@ -32,6 +32,7 @@ Rule SET-1 (MUST): checkout calls settlement.
 `apps/web/**` does not import `libs/db/**`.
 `apps/report/**` does not import `libs/db/**` except type-only imports.
 `domain/**` does not import packages `express` and `typeorm`.
+`domain/**` may only import packages `zod` and `node:*`.
 `apps/admin/**` may only import `libs/ui/**` and `libs/log/**`.
 `libs/db/**` is imported only by `libs/db-client/**`.
 `apps/**` does not reach `libs/db/**`.

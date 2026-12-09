@@ -50,6 +50,9 @@ const RULES: { re: RegExp; build: (m: RegExpExecArray) => Omit<Statement, 'line'
   // #195: no file a path matches imports a declared package; `*` is one segment (`@nestjs/*`, `node:*`).
   { re: new RegExp(String.raw`^${PATH} does not import packages? (${PKG}(?:(?:,? and |, )${PKG})*)( except type-only imports)?$`, 'i'),
     build: (m) => ({ subject: m[1], predicate: 'forbids-package', object: list(m[2]), ...(m[3] ? { settings: { except: 'type_only' } } : {}) }) },
+  // #207: the complement, an allowlist of packages.
+  { re: new RegExp(String.raw`^${PATH} may only import packages? (${PKG}(?:(?:,? and |, )${PKG})*)( except type-only imports)?$`, 'i'),
+    build: (m) => ({ subject: m[1], predicate: 'allows-packages', object: list(m[2]), ...(m[3] ? { settings: { except: 'type_only' } } : {}) }) },
   // An import rule (#126): no file a path matches imports a file another path matches.
   { re: new RegExp(String.raw`^${PATH} does not import ${PATH}( except type-only imports)?$`, 'i'),
     build: (m) => ({ subject: m[1], predicate: 'forbids-import', object: m[2], ...(m[3] ? { settings: { except: 'type_only' } } : {}) }) },
