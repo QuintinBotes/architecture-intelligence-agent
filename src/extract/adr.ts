@@ -52,6 +52,9 @@ const RULES: { re: RegExp; build: (m: RegExpExecArray) => Omit<Statement, 'line'
   // #148: an allowlist, independent siblings and layers. A list is `a, b and c`, kept as `a, b, c`.
   { re: new RegExp(String.raw`^${PATH} may only import (${PATH}(?:(?:,? and |, )${PATH})*)$`, 'i'),
     build: (m) => ({ subject: m[1], predicate: 'allows-imports', object: list(m[2]) }) },
+  // An inbound allowlist: only the listed paths may import the subject.
+  { re: new RegExp(String.raw`^${PATH} is imported only by (${PATH}(?:(?:,? and |, )${PATH})*)$`, 'i'),
+    build: (m) => ({ subject: m[1], predicate: 'allows-importers', object: list(m[2]) }) },
   { re: new RegExp(String.raw`^each \x60?([\w.*@/-]+/\*)\x60? is independent$`, 'i'), build: (m) => ({ subject: m[1], predicate: 'independent', object: m[1] }) },
   // #149: no import cycle among the children of a directory.
   { re: new RegExp(String.raw`^each \x60?([\w.*@/-]+/\*)\x60? is free of import cycles$`, 'i'), build: (m) => ({ subject: m[1], predicate: 'acyclic', object: m[1] }) },
