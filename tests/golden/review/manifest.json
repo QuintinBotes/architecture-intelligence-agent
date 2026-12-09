@@ -11,7 +11,7 @@
     "proposal.md": "sha256:ed4717647c0f50b6fe71e0d69da37590b08acf530e47c0b1ff180b7a582e5b74",
     "target.mmd": "sha256:8e8bb6f24a98a1500897e2e3ab8aa017cd8758308e184eb14c9d64e572cf8c75"
   },
-  "inputDigest": "sha256:0c7b172cb305334534ea87756f1ae16bd1b8e5ab084f8a358f04df2169b1bcaf",
+  "inputDigest": "sha256:2b4d78bd32ab876fc5d57514e6e0cdfa213044599a5559cda8408a6d28f3f14c",
   "model": "none",
   "notice": "Local draft. Uncontrolled after download: revocation cannot recall copies.",
   "policyEpoch": 1,
@@ -21,7 +21,7 @@
   "versions": {
     "mappings": "architect-1@2026-11-25",
     "markdown": "md2",
-    "proofmesh": "build 0.1.0+11f6d8e, store 0.23, export 0.2, adapters build@0.3.13 python@0.3.12",
+    "proofmesh": "build 0.1.0+7d3490d, store 0.23, export 0.2, adapters build@0.3.13 python@0.3.12",
     "rules": "rules1"
   }
 }

@@ -2,7 +2,7 @@
 
 Findings from using Proofmesh as the code-fact extractor (ADR-011). Extraction gaps are fixed in Proofmesh, not worked around here; requirements that depend on them stay blocked until the issue closes. Each finding is filed in the Proofmesh repository with a reproduction.
 
-Build under test: Proofmesh `0.1.0+11f6d8e` (`--version`), built by `scripts/install-proofmesh.sh` at `11f6d8ea0447`: store format 0.23, export 0.2 (build adapter 0.3.13, python adapter 0.3.12), Node 26.13.1, macOS. PM-1 to PM-11 were found at `75319ada`, PM-12 at `513dd697`, PM-13 and PM-14 at `6e62c51c`, PM-15 at `3bb152f`, PM-16 at `b969a58`, PM-17 at `6b7c9d89`, PM-18 and PM-19 at `a5113d91`, PM-20 at `11f6d8ea`.
+Build under test: Proofmesh `0.1.0+7d3490d` (`--version`), built by `scripts/install-proofmesh.sh` at `7d3490dfa911`: store format 0.23, export 0.2 (build adapter 0.3.13, python adapter 0.3.12), Node 26.13.1, macOS. PM-1 to PM-11 were found at `75319ada`, PM-12 at `513dd697`, PM-13 and PM-14 at `6e62c51c`, PM-15 at `3bb152f`, PM-16 at `b969a58`, PM-17 at `6b7c9d89`, PM-18 and PM-19 at `a5113d91`, PM-20 at `11f6d8ea`.
 
 | # | Issue | Finding | Blocks here |
 |---|---|---|---|
