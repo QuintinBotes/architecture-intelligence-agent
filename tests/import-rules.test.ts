@@ -270,3 +270,30 @@ test('#176 import read status: code read or partial; no imports only where Proof
   ];
   for (const [imports, detail, want] of cases) assert.equal(importReadStatus(imports, detail), want, `${imports} ${detail}`);
 });
+
+test('#216 a package the nearest declaring package.json lists only as a devDependency breaks "does not import dev dependencies"', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'archintel-devdeps-'));
+  try {
+    const repo = join(dir, 'r'), w = (f: string, s: string) => { mkdirSync(join(repo, f, '..'), { recursive: true }); writeFileSync(join(repo, f), s); };
+    w('package.json', JSON.stringify({ name: 'r', dependencies: { lodash: '4' }, devDependencies: { vitest: '1', '@vitest/expect': '1', lodash: '4' } }, null, 2));
+    w('src/a.ts', "import { it } from 'vitest';\nimport { expect } from '@vitest/expect';\nexport const a = [it, expect];\n");
+    w('src/b.ts', "import fp from 'lodash/fp';\nimport { readFileSync } from 'node:fs';\nimport type { Mock } from 'vitest';\nexport const b: [unknown, unknown, Mock?] = [fp, readFileSync];\n");
+    w('pkg/package.json', JSON.stringify({ name: 'p', dependencies: { vitest: '1' } })); // nearer, and a dependency here
+    w('pkg/src/c.ts', "import { it } from 'vitest';\nexport const c = it;\n");
+    w('src/a.spec.ts', "import { it } from 'vitest';\nexport const s = it;\n");
+    w('docs/adr/001.md', ['---', 'status: accepted', '---', '# Deps', '', '## Decision', '',
+      'Rule D-1 (MUST): `src/**` does not import dev dependencies, ignoring `**/*.spec.ts`.',
+      'Rule D-2 (MUST): `pkg/**` does not import dev dependencies.',
+      'Rule D-3 (MUST): `src/b.ts` does not import dev dependencies except type-only imports.', ''].join('\n'));
+    git(repo, ['init', '-q']); git(repo, ['add', '-A']); git(repo, ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'r']);
+    const r = spawnSync(process.execPath, [join(import.meta.dirname, '..', 'src', 'cli.ts'), 'check', '--repo', repo], { encoding: 'utf8' });
+    assert.equal(r.status, 1, r.stderr);
+    const results = JSON.parse(r.stdout).runs[0].results.map((x: any) => [x.ruleId, x.level, x.locations?.[0]?.physicalLocation?.artifactLocation?.uri, x.properties.baseline]);
+    assert.deepEqual(results.filter((x: string[]) => x[1] === 'error'), [
+      ['D-1', 'error', 'src/a.ts', '2 imports: package @vitest/expect (static import), only a devDependency in package.json; package vitest (static import), only a devDependency in package.json.'],
+      ['D-1', 'error', 'src/b.ts', 'Imports package vitest (type-only import), only a devDependency in package.json.'],
+    ]);
+    assert.ok(results.some((x: string[]) => x[0] === 'D-2' && x[1] === 'none' && /No file matching pkg\/\*\* imports a package declared only as a devDependency/.test(x[3])), JSON.stringify(results));
+    assert.ok(results.some((x: string[]) => x[0] === 'D-3' && x[1] === 'none' && /among 1 read in full/.test(x[3])), JSON.stringify(results));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

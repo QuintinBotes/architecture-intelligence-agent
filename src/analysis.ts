@@ -207,10 +207,23 @@ export function importRows(view: Corpus, baseline: Snapshot, B: Claim[], tDecl: 
   const site = (k: Claim) => `${k.subject}\0${k.object}\0${k.attrs.kind ?? ''}`, bySite = (a: Claim, b: Claim) => (site(a) < site(b) ? -1 : site(a) > site(b) ? 1 : 0);
   const allImports = B.filter((k) => k.predicate === 'imports').sort(bySite), allPackages = B.filter((k) => k.predicate === 'imports-package').sort(bySite);
   const reads = new Map(B.filter((k) => k.predicate === 'imports-read').map((k) => [path(k.subject), k]));
+  // #216: walking up from a file, the first package.json that declares a package decides; the claim citing its
+  // devDependencies line when that is the only section listing it there. Built-ins are never dependencies.
+  const manifests = Map.groupBy(B.filter((k) => k.predicate === 'declares-key' && /(^|\/)package\.json$/.test(path(k.subject))
+    && /^(dev|peer|optional)?[dD]ependencies\./.test(k.object)), (k) => path(k.subject));
+  const devOnly = (file: string, spec: string): Claim | undefined => {
+    if (spec.startsWith('node:')) return undefined;
+    const name = pkgOf(spec), dirs = file.split('/').slice(0, -1);
+    for (let i = dirs.length; i >= 0; i--) {
+      const keys = manifests.get([...dirs.slice(0, i), 'package.json'].join('/'))?.filter((k) => k.object.slice(k.object.indexOf('.') + 1) === name);
+      if (keys?.length) return keys.every((k) => k.object.startsWith('devDependencies.')) ? keys[0] : undefined;
+    }
+    return undefined;
+  };
   const unknowns = ['Imports Proofmesh did not resolve, and code loaded without an import, are not checked'];
   const rows: GapRow[] = [];
   for (const rule of rules) {
-    const { what: stated, held, inScope, breaks, governed, group } = importRule(rule);
+    const { what: stated, held, inScope, breaks, governed, group } = importRule(rule, devOnly);
     // #214: an ignored file takes no part: not as an importer, a target, a file read in part, or a step of a walk.
     const ignored = rule.attrs.ignore ? globs(rule.attrs.ignore).map(globRegExp) : [], keep = (f: string) => !ignored.some((re) => re.test(f));
     const what = rule.attrs.ignore ? `${stated}, ignoring ${rule.attrs.ignore}` : stated;
@@ -290,17 +303,19 @@ export function importRows(view: Corpus, baseline: Snapshot, B: Claim[], tDecl: 
     }
     // #178: one row per importing file and target group (a module, a layer, or the rule's object), citing each import:
     // bounded by files, not imports, and a new file or a new target module is still a new row for the ratchet.
-    const broken = (rule.predicate === 'forbids-package' || rule.predicate === 'allows-packages' ? packages : imports).filter((k) => breaks(path(k.subject), path(k.object), k.attrs.kind));
-    const imp = (k: Claim) => `${k.predicate === 'imports-package' ? 'package ' : ''}${path(k.object)} (${(k.attrs.kind ?? 'static').replace('_', '-')} import)`;
+    const broken = (['forbids-package', 'allows-packages', 'forbids-dev-deps'].includes(rule.predicate) ? packages : imports).filter((k) => breaks(path(k.subject), path(k.object), k.attrs.kind));
+    const dev = (k: Claim) => (rule.predicate === 'forbids-dev-deps' ? devOnly(path(k.subject), path(k.object)) : undefined);
+    const imp = (k: Claim) => `${k.predicate === 'imports-package' ? 'package ' : ''}${path(k.object)} (${(k.attrs.kind ?? 'static').replace('_', '-')} import)${dev(k) ? `, only a devDependency in ${path(dev(k)!.subject)}` : ''}`;
     for (const [key, ks] of Map.groupBy(broken, (k) => `${path(k.subject)} imports ${group(path(k.object))}`)) {
-      rows.push(row(key, key, 'changed', { text: ks.length === 1 ? `Imports ${imp(ks[0])}.` : `${ks.length} imports: ${ks.map(imp).join('; ')}.`, claimIds: ks.map((k) => k.id) },
+      const cited = [...new Set(ks.flatMap((k) => [k.id, dev(k)?.id ?? []].flat()))];
+      rows.push(row(key, key, 'changed', { text: ks.length === 1 ? `Imports ${imp(ks[0])}.` : `${ks.length} imports: ${ks.map(imp).join('; ')}.`, claimIds: cited },
         `Not satisfied in source. ${dueText(rule)}`, 'Ask the owner of the file whether the rule applies to it, then remove the imports or change the rule.'));
     }
     pushHeldAndOpen(broken.length > 0);
   }
   return rows;
 }
-const IMPORT_RULES = new Set(['forbids-import', 'forbids-package', 'allows-packages', 'forbids-reach', 'entry-point', 'allows-imports', 'allows-importers', 'independent', 'layers', 'acyclic']);
+const IMPORT_RULES = new Set(['forbids-import', 'forbids-package', 'allows-packages', 'forbids-dev-deps', 'forbids-reach', 'entry-point', 'allows-imports', 'allows-importers', 'independent', 'layers', 'acyclic']);
 const MAX_CYCLES = 10, MAX_PATHS = 10;
 /** For `dir/*`: the child of dir a file is under (the module), or undefined. */
 export const moduleIn = (glob: string) => {
@@ -342,13 +357,14 @@ function stronglyConnected(edges: [string, string][]): string[][] {
   return out.sort((a, b) => (a[0] < b[0] ? -1 : 1));
 }
 const globs = (list: string) => list.split(', ').filter(Boolean);
+const pkgOf = (m: string) => m.split('/').slice(0, m.startsWith('@') ? 2 : 1).join('/'); // `lodash/fp` is `lodash`
 /**
  * One import rule form (#126, #148) as: the files it governs, when an import from one repository file to another
  * breaks it, and how to say it holds. Forms follow import-linter and dependency-cruiser: forbidden, allowlist,
  * independence of siblings and layers.
  */
 type ImportRule = { what: string; held: string; inScope: (f: string) => boolean; breaks: (from: string, to: string, kind?: string) => boolean; governed?: (f: string) => boolean; group: (to: string) => string };
-function importRule(rule: Claim): ImportRule {
+function importRule(rule: Claim, devOnly: (file: string, spec: string) => Claim | undefined): ImportRule {
   const from = rule.subject.slice('path:'.length), fromRe = globRegExp(from);
   if (rule.predicate === 'allows-importers') {
     // Inbound (import-linter `protected`, ArchUnit `onlyBeAccessed`): only the listed paths, and the path itself, import it.
@@ -389,9 +405,13 @@ function importRule(rule: Claim): ImportRule {
       breaks: (a, b) => layerOf(a) >= 0 && layerOf(b) >= 0 && layerOf(a) > layerOf(b), group: (b) => globs(rule.object)[layerOf(b)] ?? b };
   }
   const typesOk = rule.attrs.except === 'type_only'; // #151: an import only of types does not break the rule
+  if (rule.predicate === 'forbids-dev-deps') {
+    return { what: `${from} does not import dev dependencies${typesOk ? ' except type-only imports' : ''}`, held: `No file matching ${from} imports a package declared only as a devDependency`,
+      inScope: (f) => fromRe.test(f), breaks: (a, b, kind) => fromRe.test(a) && !!devOnly(a, b) && !(typesOk && kind === 'type_only'), group: () => 'dev dependencies' };
+  }
   if (rule.predicate === 'forbids-package' || rule.predicate === 'allows-packages') {
     // #195, #207: a name matches the package and its subpaths (`lodash` matches `lodash/fp`); `*` is one segment (`@nestjs/*`).
-    const pkgs = globs(rule.object).map(globRegExp), pkgOf = (m: string) => m.split('/').slice(0, m.startsWith('@') ? 2 : 1).join('/');
+    const pkgs = globs(rule.object).map(globRegExp);
     const named = (b: string) => pkgs.some((re) => re.test(b) || re.test(pkgOf(b))), except = typesOk ? ' except type-only imports' : '';
     if (rule.predicate === 'allows-packages') {
       return { what: `${from} may only import packages ${rule.object}${except}`, held: `No file matching ${from} imports a package outside ${rule.object}`,
