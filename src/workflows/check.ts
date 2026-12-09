@@ -123,7 +123,8 @@ function checkView(ctx: WorkflowContext, view: Corpus): CheckResult {
           id: x.ruleId, shortDescription: { text: x.rule }, defaultConfiguration: { level: x.severity === 'must' ? 'error' : x.severity === 'should' ? 'warning' : 'note' },
           properties: { baselineStatus: x.status, severity: x.severity, due: x.due },
         })) } },
-        properties: { baseline: b.id, target: t.id, asOf, versions: ctx.ingest.versions },
+        // The scope and commit say whose source this was: `local/<repo>` for a single-user run (ADR-012).
+        properties: { baseline: b.id, baselineScope: b.scope, baselineLabel: b.label, target: t.id, asOf, versions: ctx.ingest.versions },
         results,
       }],
     },

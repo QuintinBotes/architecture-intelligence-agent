@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { authorityUnavailable, authorizedView, FixtureAuthority, type AuthorityConfig } from './authz.ts';
-import { ingestFixture, provenance, runDemo, writeOutput } from './demo.ts';
-import { adrDir, baseVersions, fixturePath, ingest, loadJson, uniqueLimitations, type Ingest, type Scenario } from './ingest.ts';
+import { ingestFixture, ingestLocal, provenance, runDemo, writeOutput } from './demo.ts';
+import { adrDir, baseVersions, fixturePath, ingest, loadJson, uniqueLimitations, type Ingest, type Mappings, type Scenario } from './ingest.ts';
 import { loadIngest, openLedger, runRecord } from './ledger/port.ts';
 import type { Principal } from './model.ts';
 import { reviewPacket } from './packet.ts';
@@ -57,6 +57,9 @@ const USAGE = `usage: archintel <command>
       query step only: template-only review workflows on the authorized view, rechecked before
       output; JSON on stdout, or files under --out for migrate and views; spawns no process
   check --ledger <dir|postgres-url> --authority <file> (--token <file> --jwks <file> | --principal <name>) [--format sarif|facts|rules] [--out <file|dir>] [--tombstones <file>]
+  check --repo <dir> [--adr-dir docs/adr] [--mappings <file>] [--format sarif|facts|rules] [--out <file|dir>]
+      --repo checks one checkout at its HEAD commit against its own accepted decision records, as the
+      only principal, with a temporary ledger: no token, no network, nothing shared (ADR-012)
       query step only: every rule in the run's target against its baseline on the authorized view, as SARIF 2.1.0
       (each rule's baseline status holds, aspirational or unverifiable) or, with --format facts, one JSON fact per rule
       (pass, fail or unknown), or with --format rules one path-scoped Claude Code rules file per rule into --out <dir>;
@@ -235,7 +238,17 @@ async function main(argv: string[]): Promise<number> {
     });
   }
   if (cmd === 'check') {
-    const v = opt(rest, ['ledger', 'authority', 'principal', 'token', 'jwks', 'out', 'tombstones', 'format']);
+    const v = opt(rest, ['ledger', 'authority', 'principal', 'token', 'jwks', 'out', 'tombstones', 'format', 'repo', 'adr-dir', 'mappings']);
+    let local: Awaited<ReturnType<typeof ingestLocal>> | undefined;
+    if (v.repo) {
+      // Local single-user mode (ADR-012): never against a shared ledger or another requester's identity.
+      const shared = ['ledger', 'authority', 'principal', 'token', 'jwks', 'tombstones'].find((n) => v[n]);
+      if (shared) usageError(`--repo checks one checkout on its own; --${shared} is for a shared ledger`);
+      const mappings: Mappings = v.mappings ? loadJson<Mappings>(v.mappings) : { approvedBy: 'local', approvedAt: 'none', components: [], apis: [], events: [] };
+      local = await ingestLocal(v.repo, v['adr-dir'] ?? 'docs/adr', mappings);
+      Object.assign(v, { ledger: local.ledger, authority: local.authority, principal: local.principal });
+      if (local.dirty) process.stderr.write(`check: the working tree has uncommitted changes; only commit ${local.commit.slice(0, 12)} is checked\n`);
+    } else if (v['adr-dir'] || v.mappings) usageError('--adr-dir and --mappings need --repo');
     need(v, ['ledger', 'authority'], true);
     if (!['sarif', 'facts', 'rules', undefined].includes(v.format)) usageError('--format must be sarif, facts or rules');
     if (v.format === 'rules' && !v.out) usageError('missing --out');
@@ -250,7 +263,7 @@ async function main(argv: string[]): Promise<number> {
         if (v.out) writeFileSync(v.out, body); else process.stdout.write(body);
       }
       process.stderr.write(`check: ${res.errors} failing, ${res.warnings} not yet due or not MUST, ${res.review} to review, ${res.passed} passing, ${res.waived} waived\n`);
-    });
+    }).finally(() => local?.cleanup());
     return errors ? 1 : 0;
   }
   if (cmd === 'catalog') {

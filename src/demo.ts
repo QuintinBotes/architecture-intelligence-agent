@@ -1,13 +1,13 @@
 // Synthetic demo: builds the fixture sources, ingests them and writes one review packet.
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { FixtureAuthority, type AuthorityConfig } from './authz.ts';
 import { adrDir, fixturePath, ingest, loadJson, type Ingest, type Mappings, type Scenario } from './ingest.ts';
 import { reviewPacket, type Packet, type PacketRequest } from './packet.ts';
 import { LocalLedger } from './ledger/sqlite.ts';
 import { loadIngest, runRecord, type Ledger } from './ledger/port.ts';
-import { buildFixtureRepo } from './sources/git.ts';
+import { buildFixtureRepo, git, resolveCommit } from './sources/git.ts';
 import { PublicError } from './util.ts';
 
 export const MARKER = '.archintel-output';
@@ -53,6 +53,42 @@ export async function ingestFixture(fixtureDir = fixturePath('checkout'), opts: 
     ingest: await loadIngest(ledger, cfg.tenant), authority, ledger, tenant: cfg.tenant, produced,
     cleanup: async () => { if (!opts.ledger) await ledger.close(); rmSync(work, { recursive: true, force: true }); },
   };
+}
+
+/** What `check --repo` (ADR-012, #131) runs on: a temporary ledger and a one-principal authority file. */
+export interface LocalRun { ledger: string; authority: string; principal: string; commit: string; dirty: boolean; cleanup: () => void }
+
+/**
+ * Local single-user mode (ADR-012): ingest one checkout at its HEAD commit into a ledger in a fresh temporary
+ * directory, and write an authority with one principal, `local`, granted only that repository. The caller then
+ * runs the ordinary authorized path against them; nothing is shared, served or sent anywhere.
+ */
+export async function ingestLocal(repoDir: string, adrs: string, mappings: Mappings, now = new Date().toISOString()): Promise<LocalRun> {
+  const path = resolve(repoDir), repo = basename(path), commit = resolveCommit(path, 'HEAD');
+  const dirty = git(path, ['status', '--porcelain', '--untracked-files=no']).toString().trim() !== '';
+  const work = mkdtempSync(join(tmpdir(), 'archintel-local-'));
+  const cleanup = () => rmSync(work, { recursive: true, force: true });
+  try {
+    const dir = adrs.replace(/^\.\/|\/+$/g, '');
+    const scenario: Scenario = {
+      asOf: now, concern: `Does ${repo} follow its decision records in ${dir}?`, impactSubject: '',
+      baseline: { label: `${repo} at HEAD`, instance: 'local', repo, ref: commit, env: 'source-only' },
+      target: { label: `Accepted decision records in ${dir}`, instance: 'local', page: `${repo}:${dir}`, version: commit },
+    };
+    const result = ingest({ git: [{ instance: 'local', repo, path, commits: [commit], adrs: dir }], wikiExports: [], mappings, proofmeshDataDir: join(work, 'proofmesh'), capturedAt: now });
+    if (!result.corpus.snapshots.some((s) => s.state === 'target')) {
+      throw new PublicError('NOT_FOUND', `No accepted decision record with a Decision section under ${dir}/ at ${commit.slice(0, 12)}.`);
+    }
+    const cfg: AuthorityConfig = {
+      tenant: 'local', issuer: 'local', audience: 'local', principals: { local: { subject: 'local', groups: ['local'], purposes: ['retrieve', 'cite', 'export'] } },
+      grants: [{ instance: 'local', scope: repo, groups: ['local'] }],
+    };
+    writeFileSync(join(work, 'authority.json'), JSON.stringify(cfg));
+    const limitations = dirty ? [...result.limitations, { text: `The working tree has uncommitted changes; only commit ${commit.slice(0, 12)} was checked` }] : result.limitations;
+    const ledger = new LocalLedger(join(work, 'ledger'));
+    try { await ledger.write(cfg.tenant, result.corpus, runRecord({ ...result, limitations, scenario, baselineCommit: commit })); } finally { await ledger.close(); }
+    return { ledger: join(work, 'ledger'), authority: join(work, 'authority.json'), principal: 'local', commit, dirty, cleanup };
+  } catch (e) { cleanup(); throw e; }
 }
 
 /** Which policy epoch and revisions an output was computed from, so purge and revocation can retire it (feature 004). */
