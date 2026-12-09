@@ -29,4 +29,4 @@ Sources: [ArchUnit user guide](https://www.archunit.org/userguide/html/000_Index
   - `src/ledger` imports `src/policy/audit.ts` and `src/ingest.ts`, so an allowlist of model, util and purge does not hold.
   - `src/interfaces` never imports `src/ledger`, and `src/extract` never imports `src/workflows`, over the files read in full.
 
-Adopting rules like these for this repository is a decision for its owner ([#161](https://github.com/QuintinBotes/architecture-intelligence-agent/issues/161)).
+The owner adopted these four rules as [ADR-013](adrs/013-own-layering.md) and [ADR-014](adrs/014-no-module-cycles.md) (#161). CI runs [`scripts/architecture-check.sh`](../scripts/architecture-check.sh) on every push. On a pull request it first checks the merge base, then fails only on a violation new since then. The base checkout links the same `node_modules`. Without that, `pg` would resolve on one side and not the other, and the two runs would disagree about which files were read in full.

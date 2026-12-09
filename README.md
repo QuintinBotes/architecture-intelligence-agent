@@ -100,7 +100,7 @@ Recipes for CI, coding agents, an agent factory, refactoring proofs and scorecar
 
 ## Dogfooding
 
-Proofmesh and the memory plugin are used here and their gaps are fixed upstream, not worked around: [Proofmesh feedback](docs/proofmesh-feedback.md), [memory feedback](docs/memory-plugin-feedback.md). Unknot pattern cards are vendored read-only in `vendor/unknot`.
+Proofmesh and the memory plugin are used here and their gaps are fixed upstream, not worked around: [Proofmesh feedback](docs/proofmesh-feedback.md), [memory feedback](docs/memory-plugin-feedback.md). Unknot pattern cards are vendored read-only in `vendor/unknot`. archintel checks this repository against its own layering, [ADR-013](docs/adrs/013-own-layering.md) and [ADR-014](docs/adrs/014-no-module-cycles.md), in CI. Only new violations fail a pull request.
 
 ## Evidence ledger
 
