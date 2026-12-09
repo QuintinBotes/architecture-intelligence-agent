@@ -19,3 +19,14 @@ Where archintel already goes further than these tools:
 - A rule has a target date and a severity, and waivers carry an owner and a review date.
 
 Sources: [ArchUnit user guide](https://www.archunit.org/userguide/html/000_Index.html); [import-linter contract types](https://import-linter.readthedocs.io/en/stable/contract_types/); [dependency-cruiser rules reference](https://github.com/sverweij/dependency-cruiser/blob/main/doc/rules-reference.md); [SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/os/sarif-v2.1.0-os.html).
+
+## Trying it on this repository (2026-12-09)
+
+`archintel check --repo` ran on a scratch copy of this repository's `src/` (54 TypeScript files) with a sample decision record of four import rules. It took 3.7 s.
+- **Read coverage:** 51 of 54 files had their imports read in full. Node built-ins resolve. One file imports the npm package `pg` (proofmesh#1285), and two import vendor files the copy left out. Those three are reported as not comparable, never as passing.
+- **Real findings:**
+  - `src/ledger` and `src/purge` import each other (a cycle).
+  - `src/ledger` imports `src/policy/audit.ts` and `src/ingest.ts`, so an allowlist of model, util and purge does not hold.
+  - `src/interfaces` never imports `src/ledger`, and `src/extract` never imports `src/workflows`, over the files read in full.
+
+Adopting rules like these for this repository is a decision for its owner ([#161](https://github.com/QuintinBotes/architecture-intelligence-agent/issues/161)).
