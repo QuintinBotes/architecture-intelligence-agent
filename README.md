@@ -50,6 +50,21 @@ node src/cli.ts mcp --ledger l --authority fixtures/checkout/authority.json --jw
 
 HTTP binds 127.0.0.1 only, takes JSON bodies up to 64 KiB, answers within 10 s (else `503` with `Retry-After`), sends no CORS headers, and gives one error shape, `{"error":{"code","message"}}`; a hidden and a nonexistent item get the same answer, and a `BAD_REQUEST` (HTTP or MCP) names the first invalid request field and why, never its value. The MCP server speaks JSON-RPC 2.0 over stdio (`initialize`, `tools/list`, `tools/call`), with one read-only tool per operation; its principal is the token given at start, re-verified on every call. Operator functions (`migrate`, `ingest-fixture`, sync) have no route or tool. The Claude Code plugin in [`integrations/claude-code/`](integrations/claude-code/README.md) only starts `archintel mcp`.
 
+## Check in CI
+
+`archintel check` compares every rule in the run's target with its baseline on the requester's authorized view and writes SARIF 2.1.0 (stdout, or `--out <file>`) that code-scanning upload and reviewdog can read. Each gap row is one result citing the source line and the decision record behind it:
+
+| Gap row | SARIF | Exit |
+|---|---|---|
+| `changed`, `added-to-target`, target due or undated | `kind: fail`, `level: error` | 1 |
+| the same, target date not yet due | `kind: fail`, `level: warning` | 0 |
+| `retained`, `explicitly-retired` | `kind: pass` | 0 |
+| `not-comparable`, `unresolved-omission`, `disputed`, `open-question` | `kind: review`, never a pass | 0 |
+
+```sh
+node src/cli.ts check --ledger l --authority fixtures/checkout/authority.json --principal reviewer --out archintel.sarif
+```
+
 ## Dogfooding
 
 Proofmesh and the memory plugin are used here and their gaps are fixed upstream, not worked around: [Proofmesh feedback](docs/proofmesh-feedback.md), [memory feedback](docs/memory-plugin-feedback.md). Unknot pattern cards are vendored read-only in `vendor/unknot`.
