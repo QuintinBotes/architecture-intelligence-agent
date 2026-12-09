@@ -64,3 +64,4 @@ export async function runHttp(service: Service, port: number, log: (line: string
   server.closeAllConnections();
   await new Promise((resolve) => server.close(resolve));
 }
+import type { WriteStats as _VerifyAlert } from '../ledger/port.ts'; // deliberate L-1 violation: verification PR, never merged
