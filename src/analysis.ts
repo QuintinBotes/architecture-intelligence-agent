@@ -212,9 +212,43 @@ function importRows(view: Corpus, baseline: Snapshot, B: Claim[], tDecl: Claim[]
     const row = (key: string, subject: string, classification: GapClass, baseline: GapRow['baseline'], verdict: string, nextAction: string): GapRow =>
       ({ id: hid('gap', rule.id, key), subject, classification, baseline, target, verdict, nextAction, unknowns });
     const matched = files.filter(inScope).sort();
+    // One retained row over the files read in full when nothing breaks the rule, one not-comparable row for the rest.
+    const pushHeldAndOpen = (anyBroken: boolean) => {
+      const full = matched.filter((f) => reads.get(f)?.attrs.outcome === 'read');
+      const open = matched.filter((f) => reads.get(f)?.attrs.outcome !== 'read');
+      if (!anyBroken && full.length) {
+        rows.push(row('held', what, 'retained', { text: `${held}, among ${full.length} read in full.`, claimIds: full.map((f) => reads.get(f)!.id) },
+          'Source satisfies the rule in the files read in full.', 'None in source for these files.'));
+      }
+      if (open.length) {
+        const shown = open.slice(0, 5).join(', ') + (open.length > 5 ? ` and ${open.length - 5} more` : '');
+        rows.push(row('open', `${what}: files not read in full`, 'not-comparable',
+          { text: `${open.length} matching ${open.length === 1 ? 'file was' : 'files were'} not read in full for imports (${shown}).`, claimIds: open.flatMap((f) => reads.get(f)?.id ?? []) },
+          'Unknown: the rule is neither confirmed nor refuted for these files.', 'Check these files by hand at the baseline commit.'));
+      }
+    };
     if (!matched.length) {
       rows.push(row('none', what, 'not-comparable', { text: 'No file in visible baseline evidence matches this path.', claimIds: [] },
         'Unknown: no visible file to compare; this does not show the files are absent.', 'Check the path in the rule against the baseline repository.'));
+      continue;
+    }
+    if (rule.predicate === 'acyclic') {
+      // #149: a cycle between modules is one row citing one import per edge; at most MAX_CYCLES rows, then a count.
+      const moduleOf = moduleIn(rule.subject.slice('path:'.length));
+      const edges = new Map<string, Claim>();
+      for (const k of imports) {
+        const a = moduleOf(path(k.subject)), b = moduleOf(path(k.object));
+        if (a && b && a !== b && !edges.has(`${a}\0${b}`)) edges.set(`${a}\0${b}`, k);
+      }
+      const cycles = stronglyConnected([...edges.keys()].map((e) => e.split('\0') as [string, string])).filter((c) => c.length > 1);
+      for (const c of cycles.slice(0, MAX_CYCLES)) {
+        const inC = new Set(c), cited = [...edges].filter(([e]) => e.split('\0').every((m) => inC.has(m))).map(([, k]) => k);
+        rows.push(row(`cycle:${c.join(',')}`, `import cycle among ${c.join(', ')}`, 'changed',
+          { text: `${c.length} modules import each other in a cycle: ${cited.map((k) => `${path(k.subject)} imports ${path(k.object)}`).join('; ')}.`, claimIds: cited.map((k) => k.id) },
+          `Not satisfied in source. ${dueText(rule)}`, 'Ask the owners of these modules which import to invert or move, then remove the cycle or change the rule.'));
+      }
+      if (cycles.length > MAX_CYCLES) rows.push(row('more', `${what}: more cycles`, 'not-comparable', { text: `${cycles.length - MAX_CYCLES} more cycles are not listed.`, claimIds: [] }, 'Unknown beyond the listed cycles.', 'Remove the listed cycles and check again.'));
+      pushHeldAndOpen(cycles.length > 0);
       continue;
     }
     const broken = imports.filter((k) => breaks(path(k.subject), path(k.object), k.attrs.kind));
@@ -222,22 +256,30 @@ function importRows(view: Corpus, baseline: Snapshot, B: Claim[], tDecl: Claim[]
       rows.push(row(k.id, `${path(k.subject)} imports ${path(k.object)}`, 'changed', { text: `Imports ${path(k.object)} (${(k.attrs.kind ?? 'static').replace('_', '-')} import).`, claimIds: [k.id] },
         `Not satisfied in source. ${dueText(rule)}`, 'Ask the owner of the file whether the rule applies to it, then remove the import or change the rule.'));
     }
-    const full = matched.filter((f) => reads.get(f)?.attrs.outcome === 'read');
-    const open = matched.filter((f) => reads.get(f)?.attrs.outcome !== 'read');
-    if (!broken.length && full.length) {
-      rows.push(row('held', what, 'retained', { text: `${held}, among ${full.length} read in full.`, claimIds: full.map((f) => reads.get(f)!.id) },
-        'Source satisfies the rule in the files read in full.', 'None in source for these files.'));
-    }
-    if (open.length) {
-      const shown = open.slice(0, 5).join(', ') + (open.length > 5 ? ` and ${open.length - 5} more` : '');
-      rows.push(row('open', `${what}: files not read in full`, 'not-comparable',
-        { text: `${open.length} matching ${open.length === 1 ? 'file was' : 'files were'} not read in full for imports (${shown}).`, claimIds: open.flatMap((f) => reads.get(f)?.id ?? []) },
-        'Unknown: the rule is neither confirmed nor refuted for these files.', 'Check these files by hand at the baseline commit.'));
-    }
+    pushHeldAndOpen(broken.length > 0);
   }
   return rows;
 }
-const IMPORT_RULES = new Set(['forbids-import', 'allows-imports', 'independent', 'layers']);
+const IMPORT_RULES = new Set(['forbids-import', 'allows-imports', 'independent', 'layers', 'acyclic']);
+const MAX_CYCLES = 10;
+/** For `dir/*`: the child of dir a file is under (the module), or undefined. */
+const moduleIn = (glob: string) => {
+  const dirRe = globRegExp(glob.replace(/\/\*$/, ''));
+  return (f: string) => { const parts = f.split('/'); for (let i = 1; i < parts.length; i++) if (dirRe.test(parts.slice(0, i).join('/'))) return i < parts.length - 1 ? parts.slice(0, i + 1).join('/') : undefined; return undefined; };
+};
+/** Tarjan's strongly connected components, each sorted, in a stable order. */
+function stronglyConnected(edges: [string, string][]): string[][] {
+  const next = Map.groupBy(edges, ([a]) => a), index = new Map<string, number>(), low = new Map<string, number>(), stack: string[] = [], on = new Set<string>(), out: string[][] = [];
+  const visit = (v: string) => {
+    index.set(v, index.size); low.set(v, index.get(v)!); stack.push(v); on.add(v);
+    for (const [, w] of next.get(v) ?? []) {
+      if (!index.has(w)) { visit(w); low.set(v, Math.min(low.get(v)!, low.get(w)!)); } else if (on.has(w)) low.set(v, Math.min(low.get(v)!, index.get(w)!));
+    }
+    if (low.get(v) === index.get(v)) { const c: string[] = []; let w; do { w = stack.pop()!; on.delete(w); c.push(w); } while (w !== v); out.push(c.sort()); }
+  };
+  for (const v of [...new Set(edges.flat())].sort()) if (!index.has(v)) visit(v);
+  return out.sort((a, b) => (a[0] < b[0] ? -1 : 1));
+}
 const globs = (list: string) => list.split(', ').filter(Boolean);
 /**
  * One import rule form (#126, #148) as: the files it governs, when an import from one repository file to another
@@ -252,10 +294,13 @@ function importRule(rule: Claim): { what: string; held: string; inScope: (f: str
     return { what: `${from} may only import ${rule.object}`, held: `No file matching ${from} imports outside ${rule.object}`, inScope: (f) => fromRe.test(f),
       breaks: (a, b) => fromRe.test(a) && !fromRe.test(b) && !ok.some((re) => re.test(b)) };
   }
+  if (rule.predicate === 'acyclic') {
+    const moduleOf = moduleIn(from);
+    return { what: `each ${from} is free of import cycles`, held: `No import cycle among the modules under ${from.replace(/\/\*$/, '')}`, inScope: (f) => moduleOf(f) !== undefined, breaks: () => false };
+  }
   if (rule.predicate === 'independent') {
     // `dir/*`: each child of dir is a module; one module importing another breaks it (dependency-cruiser's $1).
-    const dir = from.replace(/\/\*$/, ''), dirRe = globRegExp(dir);
-    const moduleOf = (f: string) => { const parts = f.split('/'); for (let i = 1; i < parts.length; i++) if (dirRe.test(parts.slice(0, i).join('/'))) return i < parts.length - 1 ? parts.slice(0, i + 1).join('/') : undefined; return undefined; };
+    const dir = from.replace(/\/\*$/, ''), moduleOf = moduleIn(from);
     return { what: `each ${from} is independent`, held: `No module under ${dir} imports another`, inScope: (f) => moduleOf(f) !== undefined,
       breaks: (a, b) => { const ma = moduleOf(a), mb = moduleOf(b); return !!ma && !!mb && ma !== mb; } };
   }

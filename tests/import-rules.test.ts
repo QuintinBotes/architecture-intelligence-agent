@@ -29,11 +29,13 @@ test('#148 md2: an allowlist, independent siblings and layers; a list is `a, b a
     'Each `apps/*` is independent.',
     'Layers, top to bottom: `apps/**`, `domain/**` and `libs/**`.',
     'Layers, top to bottom: `apps/**`.', // one layer is no rule
+    'Each `pkgs/*` is free of import cycles.',
   ].join('\n'));
   assert.deepEqual(md.statements.map((s) => [s.subject, s.predicate, s.object]), [
     ['apps/admin/**', 'allows-imports', 'libs/db-client/**, libs/ui/**, libs/log/**'],
     ['apps/*', 'independent', 'apps/*'],
     ['apps/**', 'layers', 'apps/**, domain/**, libs/**'],
+    ['pkgs/*', 'acyclic', 'pkgs/*'],
   ]);
   assert.deepEqual(md.uninterpreted, { Decision: 1 });
 });
@@ -52,6 +54,9 @@ test('ingest: an imports claim per resolved repository import, citing it; an imp
     ['path:apps/admin/src/page.ts', 'path:libs/ui/button.ts', 'observed', 'static', 1],
     ['path:apps/report/src/view.ts', 'path:libs/db/types.ts', 'observed', 'type_only', 1],
     ['path:apps/web/src/main.ts', 'path:libs/db/index.ts', 'observed', 'static', 1],
+    ['path:pkgs/a/index.ts', 'path:pkgs/b/index.ts', 'observed', 'static', 1],
+    ['path:pkgs/b/index.ts', 'path:pkgs/a/index.ts', 'observed', 'static', 1],
+    ['path:pkgs/c/index.ts', 'path:pkgs/a/index.ts', 'observed', 'static', 1],
   ]);
   const span = run.ingest.corpus.spans.find((s) => s.id === claims('imports').find((k) => k.object === 'path:libs/db/index.ts')!.evidence[0])!;
   assert.deepEqual(span.selector.lines, [1, 1], 'the import line');
@@ -59,6 +64,7 @@ test('ingest: an imports claim per resolved repository import, citing it; an imp
   assert.deepEqual(Object.fromEntries(claims('imports-read').map((k) => [k.subject, k.object])), {
     'path:apps/admin/src/page.ts': 'read', 'path:apps/api/app.py': 'partial', 'path:apps/report/src/view.ts': 'read', 'path:apps/web/src/main.ts': 'partial',
     'path:libs/db-client/index.ts': 'read', 'path:libs/db/index.ts': 'read', 'path:libs/db/types.ts': 'read', 'path:libs/ui/button.ts': 'read',
+    'path:pkgs/a/index.ts': 'read', 'path:pkgs/b/index.ts': 'read', 'path:pkgs/c/index.ts': 'read',
   });
 });
 
@@ -69,10 +75,12 @@ test('gap rows: a violation per import, one held row, one row for files not read
     ['changed', 'apps/report/src/view.ts imports libs/db/types.ts', 1], // IMP-2 and IMP-3 (#148 allowlist)
     ['changed', 'apps/report/src/view.ts imports libs/db/types.ts', 1],
     ['changed', 'apps/web/src/main.ts imports libs/db/index.ts', 1],
+    ['changed', 'import cycle among pkgs/a, pkgs/b', 2], // #149: pkgs/c imports a but is in no cycle
     ['retained', 'apps/admin/** does not import libs/db/**', 1],
     ['retained', 'apps/admin/** may only import libs/db-client/**, libs/ui/**', 1],
     ['retained', 'apps/report/** does not import libs/db/** except type-only imports', 1],
     ['retained', 'each apps/* is independent', 2],
+    ['retained', 'each libs/* is free of import cycles', 4],
     ['retained', 'layers, top to bottom: apps/**, libs/**', 6],
     ['retained', 'libs/** does not import apps/**', 4],
     ['not-comparable', 'apps/api/** does not import libs/db/**: files not read in full', 1],
@@ -85,15 +93,16 @@ test('gap rows: a violation per import, one held row, one row for files not read
   assert.equal(v.baseline.text, 'Imports libs/db/index.ts (static import).');
   assert.match(v.verdict, /^Not satisfied in source\. Target date has passed\.$/);
   assert.equal(rows[0].baseline.text, 'Imports libs/db/types.ts (type-only import).', '#151: without the exception, a type-only import breaks the rule');
-  assert.match(rows[3].baseline.text, /among 1 read in full/, 'the db-client lookalike is not libs\/db');
+  assert.match(rows[4].baseline.text, /among 1 read in full/, 'the db-client lookalike is not libs\/db');
+  assert.equal(rows[3].baseline.text, '2 modules import each other in a cycle: pkgs/b/index.ts imports pkgs/a/index.ts; pkgs/a/index.ts imports pkgs/b/index.ts.');
 });
 
 test('check: the due MUST violation fails the run; partial files keep a rule unverifiable; paths scope the rules files', async () => {
   const r = await check(ctx());
-  assert.deepEqual([r.errors, r.warnings, r.passed, r.review], [1, 2, 6, 5], 'IMP-2 and IMP-3 are SHOULD: warnings');
+  assert.deepEqual([r.errors, r.warnings, r.passed, r.review], [2, 2, 7, 5], 'IMP-2 and IMP-3 are SHOULD: warnings; the due cycle is an error');
   assert.deepEqual(r.rules.map((x) => [x.paths.join(' '), x.status]).sort(), [
     ['apps/** libs/**', 'unverifiable'], ['apps/**', 'unverifiable'], ['apps/admin/**', 'holds'], ['apps/admin/**', 'holds'], ['apps/api/**', 'unverifiable'],
-    ['apps/report/**', 'aspirational'], ['apps/report/**', 'aspirational'], ['apps/report/**', 'holds'], ['apps/web/**', 'aspirational'], ['libs/**', 'holds'], ['services/**', 'unverifiable'],
+    ['apps/report/**', 'aspirational'], ['apps/report/**', 'aspirational'], ['apps/report/**', 'holds'], ['apps/web/**', 'aspirational'], ['libs/**', 'holds'], ['libs/**', 'holds'], ['pkgs/**', 'aspirational'], ['services/**', 'unverifiable'],
   ], 'a layers rule governs every layer; independence governs its whole directory');
   assert.equal(r.rules.find((x) => x.paths[0] === 'apps/web/**')!.ruleId, 'IMP-1');
   assert.deepEqual(r.rules.find((x) => x.ruleId === 'IMP-1')!.locations, ['apps/web/src/main.ts#L1-L1', 'apps/web/src/main.ts#L1-L4'], 'the violating import, and the file read only in part');

@@ -53,6 +53,8 @@ const RULES: { re: RegExp; build: (m: RegExpExecArray) => Omit<Statement, 'line'
   { re: new RegExp(String.raw`^${PATH} may only import (${PATH}(?:(?:,? and |, )${PATH})*)$`, 'i'),
     build: (m) => ({ subject: m[1], predicate: 'allows-imports', object: list(m[2]) }) },
   { re: new RegExp(String.raw`^each \x60?([\w.*@/-]+/\*)\x60? is independent$`, 'i'), build: (m) => ({ subject: m[1], predicate: 'independent', object: m[1] }) },
+  // #149: no import cycle among the children of a directory.
+  { re: new RegExp(String.raw`^each \x60?([\w.*@/-]+/\*)\x60? is free of import cycles$`, 'i'), build: (m) => ({ subject: m[1], predicate: 'acyclic', object: m[1] }) },
   { re: new RegExp(String.raw`^layers, top to bottom: (${PATH}(?:(?:,? and |, )${PATH})+)$`, 'i'),
     build: (m) => { const l = list(m[1]); return { subject: l.split(', ')[0], predicate: 'layers', object: l }; } },
 ];
