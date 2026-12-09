@@ -37,3 +37,23 @@ The owner adopted these four rules as [ADR-013](adrs/013-own-layering.md) and [A
 A trial of the inbound form (#166) on this repository: `src/ledger/**` is imported by `src/service.ts`, the composition roots `src/cli.ts` and `src/demo.ts`, `src/purge`, `src/worker`, `scripts` and `tests`. The owner adopted it as L-5 in ADR-013. The five L-3 warnings went away when the audit event and ingest types moved into `src/model.ts`.
 
 A trial of the transitive form (#168): `src/extract/**` does not reach `src/workflows/**`, over the files read in full. `src/interfaces/http.ts` and `mcp.ts` do reach `src/ledger/port.ts`, through `src/service.ts`, by design. So L-1 is true only of direct imports. The intent "only through the service" is the inbound form, not a transitive ban.
+
+## At scale: a public monorepo (2026-12-09)
+
+`check --repo` ran on a shallow clone of NestJS (`b60a70f`, 2,830 files, 1,106 TypeScript files under `packages/`) with five trial import rules. This is how each fix moved it:
+
+| Change | Wall time | Results | Files in `packages/common` not read in full |
+|---|---|---|---|
+| Proofmesh `6b7c9d89` | 88 s | 1,032 | 270 of 303 |
+| Pin `a5113d91`, declared npm imports read (#174) | 58 s | 1,032 | 7 |
+| A file with no imports takes no part (#176) | 58 s | 1,032 | 3 (2 are Markdown, proofmesh#1297) |
+| One result per importing file and target (#178) | 58 s | 688 | 3 |
+| Blobs through one `git cat-file --batch` (#181) | 31 s | 688 | 3 |
+
+Where the time and memory go now:
+- **Proofmesh `index`:** 31–41 s and a 2.0 GB peak, the largest process (proofmesh#1303).
+- **archintel's own process:** under 1 GB.
+  - Reading the 467 MB export takes about 270 MB of JavaScript heap plus native SQLite memory.
+  - The corpus is 2,827 revisions, 109k spans and 91k claims.
+- **Analysis:** under 1 s of CPU.
+
