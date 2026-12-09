@@ -284,7 +284,7 @@ export function importRows(view: Corpus, baseline: Snapshot, B: Claim[], tDecl: 
     }
     // #178: one row per importing file and target group (a module, a layer, or the rule's object), citing each import:
     // bounded by files, not imports, and a new file or a new target module is still a new row for the ratchet.
-    const broken = (rule.predicate === 'forbids-package' ? packages : imports).filter((k) => breaks(path(k.subject), path(k.object), k.attrs.kind));
+    const broken = (rule.predicate === 'forbids-package' || rule.predicate === 'allows-packages' ? packages : imports).filter((k) => breaks(path(k.subject), path(k.object), k.attrs.kind));
     const imp = (k: Claim) => `${k.predicate === 'imports-package' ? 'package ' : ''}${path(k.object)} (${(k.attrs.kind ?? 'static').replace('_', '-')} import)`;
     for (const [key, ks] of Map.groupBy(broken, (k) => `${path(k.subject)} imports ${group(path(k.object))}`)) {
       rows.push(row(key, key, 'changed', { text: ks.length === 1 ? `Imports ${imp(ks[0])}.` : `${ks.length} imports: ${ks.map(imp).join('; ')}.`, claimIds: ks.map((k) => k.id) },
@@ -294,7 +294,7 @@ export function importRows(view: Corpus, baseline: Snapshot, B: Claim[], tDecl: 
   }
   return rows;
 }
-const IMPORT_RULES = new Set(['forbids-import', 'forbids-package', 'forbids-reach', 'entry-point', 'allows-imports', 'allows-importers', 'independent', 'layers', 'acyclic']);
+const IMPORT_RULES = new Set(['forbids-import', 'forbids-package', 'allows-packages', 'forbids-reach', 'entry-point', 'allows-imports', 'allows-importers', 'independent', 'layers', 'acyclic']);
 const MAX_CYCLES = 10, MAX_PATHS = 10;
 /** For `dir/*`: the child of dir a file is under (the module), or undefined. */
 export const moduleIn = (glob: string) => {
@@ -362,11 +362,16 @@ function importRule(rule: Claim): ImportRule {
       breaks: (a, b) => layerOf(a) >= 0 && layerOf(b) >= 0 && layerOf(a) > layerOf(b), group: (b) => globs(rule.object)[layerOf(b)] ?? b };
   }
   const typesOk = rule.attrs.except === 'type_only'; // #151: an import only of types does not break the rule
-  if (rule.predicate === 'forbids-package') {
-    // #195: a name matches the package and its subpaths (`lodash` matches `lodash/fp`); `*` is one segment (`@nestjs/*`).
+  if (rule.predicate === 'forbids-package' || rule.predicate === 'allows-packages') {
+    // #195, #207: a name matches the package and its subpaths (`lodash` matches `lodash/fp`); `*` is one segment (`@nestjs/*`).
     const pkgs = globs(rule.object).map(globRegExp), pkgOf = (m: string) => m.split('/').slice(0, m.startsWith('@') ? 2 : 1).join('/');
-    return { what: `${from} does not import package ${rule.object}${typesOk ? ' except type-only imports' : ''}`, held: `No file matching ${from} imports package ${rule.object}`,
-      inScope: (f) => fromRe.test(f), breaks: (a, b, kind) => fromRe.test(a) && pkgs.some((re) => re.test(b) || re.test(pkgOf(b))) && !(typesOk && kind === 'type_only'), group: () => rule.object };
+    const named = (b: string) => pkgs.some((re) => re.test(b) || re.test(pkgOf(b))), except = typesOk ? ' except type-only imports' : '';
+    if (rule.predicate === 'allows-packages') {
+      return { what: `${from} may only import packages ${rule.object}${except}`, held: `No file matching ${from} imports a package outside ${rule.object}`,
+        inScope: (f) => fromRe.test(f), breaks: (a, b, kind) => fromRe.test(a) && !named(b) && !(typesOk && kind === 'type_only'), group: () => `packages outside ${rule.object}` };
+    }
+    return { what: `${from} does not import package ${rule.object}${except}`, held: `No file matching ${from} imports package ${rule.object}`,
+      inScope: (f) => fromRe.test(f), breaks: (a, b, kind) => fromRe.test(a) && named(b) && !(typesOk && kind === 'type_only'), group: () => rule.object };
   }
   const toRe = globRegExp(rule.object);
   return { what: `${from} does not import ${rule.object}${typesOk ? ' except type-only imports' : ''}`, held: `No file matching ${from} imports a file matching ${rule.object}`,

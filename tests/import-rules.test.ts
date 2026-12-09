@@ -177,10 +177,12 @@ test('#195 package rules: a declared package import breaks it, citing the import
     'Rule P-1 (MUST): `domain/**` does not import package `express`.',
     '`domain/**` does not import packages `express`, `typeorm` and `@nestjs/*` except type-only imports.',
     '`libs/**` does not import package node:*.',
+    '`domain/**` may only import packages `zod` and `node:*`.',
   ].join('\n'));
   assert.deepEqual(md.uninterpreted, {});
   assert.deepEqual(md.statements.map((s) => [s.subject, s.predicate, s.object, s.settings]), [
     ['domain/**', 'forbids-package', 'express', undefined], ['domain/**', 'forbids-package', 'express, typeorm, @nestjs/*', { except: 'type_only' }], ['libs/**', 'forbids-package', 'node:*', undefined],
+    ['domain/**', 'allows-packages', 'zod, node:*', undefined],
   ]);
   // Declared `react` is a package import; undeclared `left-pad` stays unresolved, so main.ts is read only in part.
   assert.deepEqual(claims('imports-package').map((k) => [k.subject, k.object, k.attrs.kind]), [['path:apps/web/src/main.ts', 'package:react', 'static']]);
@@ -208,16 +210,21 @@ test('#195 package rules end to end: a subpath, a scoped wildcard, node built-in
     writeFileSync(join(repo, 'src', 'a.ts'), "import fp from 'lodash/fp';\nimport { Injectable } from '@nestjs/common';\nimport { readFileSync } from 'node:fs';\nexport type { Foo } from 'lodash';\nexport const a = [fp, Injectable, readFileSync];\n");
     writeFileSync(join(repo, 'docs', 'adr', '001-packages.md'), ['---', 'status: accepted', '---', '# Packages', '', '## Decision', '',
       'Rule P-1 (MUST): `src/**` does not import package `lodash`.', 'Rule P-2 (MUST): `src/**` does not import package `lodash` except type-only imports.',
-      'Rule P-3 (MUST): `src/**` does not import package `@nestjs/*`.', 'Rule P-4 (MUST): `src/**` does not import package `node:*`.', 'Rule P-5 (MUST): `src/**` does not import packages `express` and `@other/*`.', ''].join('\n'));
+      'Rule P-3 (MUST): `src/**` does not import package `@nestjs/*`.', 'Rule P-4 (MUST): `src/**` does not import package `node:*`.', 'Rule P-5 (MUST): `src/**` does not import packages `express` and `@other/*`.',
+      // #207: allowlists of packages.
+      'Rule P-6 (MUST): `src/**` may only import packages `lodash` and `node:*`.', 'Rule P-7 (MUST): `src/**` may only import packages `lodash`, `@nestjs/*` and `node:*`.',
+      'Rule P-8 (MUST): `src/**` may only import packages `@nestjs/*` and `node:*` except type-only imports.', ''].join('\n'));
     git(repo, ['init', '-q']); git(repo, ['add', '-A']); git(repo, ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'x']);
     const r = spawnSync(process.execPath, [join(import.meta.dirname, '..', 'src', 'cli.ts'), 'check', '--repo', repo, '--format', 'facts'], { encoding: 'utf8' });
     assert.equal(r.status, 1, r.stderr);
-    assert.deepEqual(JSON.parse(r.stdout).map((f: { ruleId: string; status: string }) => [f.ruleId, f.status]).sort(), [['P-1', 'fail'], ['P-2', 'fail'], ['P-3', 'fail'], ['P-4', 'fail'], ['P-5', 'pass']]);
+    assert.deepEqual(JSON.parse(r.stdout).map((f: { ruleId: string; status: string }) => [f.ruleId, f.status]).sort(), [['P-1', 'fail'], ['P-2', 'fail'], ['P-3', 'fail'], ['P-4', 'fail'], ['P-5', 'pass'], ['P-6', 'fail'], ['P-7', 'pass'], ['P-8', 'fail']]);
     const sarif = JSON.parse(spawnSync(process.execPath, [join(import.meta.dirname, '..', 'src', 'cli.ts'), 'check', '--repo', repo], { encoding: 'utf8' }).stdout);
     const text = (id: string) => sarif.runs[0].results.filter((x: { ruleId: string }) => x.ruleId === id).map((x: { properties: { baseline: string } }) => x.properties.baseline).join(' ');
     assert.match(text('P-1'), /^2 imports: (?=.*package lodash\/fp \(static import\))(?=.*package lodash \(type-only import\))/);
     assert.match(text('P-2'), /Imports package lodash\/fp \(static import\)\./);
     assert.doesNotMatch(text('P-2'), /type-only/);
+    assert.equal(text('P-6'), 'Imports package @nestjs/common (static import).');
+    assert.equal(text('P-8'), 'Imports package lodash/fp (static import).', 'the type-only lodash import is excepted');
   } finally { rmSync(repo, { recursive: true, force: true }); }
 });
 
