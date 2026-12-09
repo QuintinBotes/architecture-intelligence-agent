@@ -44,7 +44,7 @@ test('local mode refuses a shared ledger or another identity; its options need -
     assert.notEqual(r.status, 0);
     assert.match(r.stderr, new RegExp(`--repo checks one checkout on its own; ${flag} is for a shared ledger`));
   }
-  assert.match(cli('check', '--ledger', 'L', '--authority', 'A', '--principal', 'p', '--adr-dir', 'docs/adr').stderr, /--adr-dir, --mappings and --worktree need --repo/);
+  assert.match(cli('check', '--ledger', 'L', '--authority', 'A', '--principal', 'p', '--adr-dir', 'docs/adr').stderr, /--adr-dir, --mappings, --worktree and --proofmesh-data need --repo/);
   assert.notEqual(cli('serve', '--repo', repo).status, 0, 'never served');
   assert.notEqual(cli('mcp', '--repo', repo).status, 0, 'never served');
 });

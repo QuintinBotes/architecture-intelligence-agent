@@ -56,8 +56,23 @@ test("a file only the user's own ignore file covers is no change and is never ch
   assert.doesNotMatch(plain.stderr, /uncommitted changes/, 'not reported as a change either');
 });
 
+test('#205 a reused Proofmesh data directory gives the same results as a fresh one, and refuses another checkout', () => {
+  writeFileSync(join(repo, 'libs', 'db', 'reuse.ts'), "import { b } from '../ui/button';\n");
+  try {
+    const pm = join(dir, 'pm');
+    const results = (out: string) => JSON.parse(out).runs[0].results.map((x: any) => [x.ruleId, x.level, x.properties.baseline, x.locations?.[0]?.physicalLocation?.artifactLocation?.uri]);
+    const cold = [cli('check', '--repo', repo).stdout, cli('check', '--repo', repo, '--worktree').stdout];
+    const warm = [cli('check', '--repo', repo, '--proofmesh-data', pm).stdout, cli('check', '--repo', repo, '--worktree', '--proofmesh-data', pm).stdout];
+    assert.deepEqual(warm.map(results), cold.map(results));
+    assert.ok(readFileSync(join(pm, 'catalog.db')).length > 0, 'the directory is kept: it belongs to the caller');
+    const other = join(dir, 'other', 'mono'); // same name, another checkout
+    cpSync(repo, other, { recursive: true });
+    assert.match(cli('check', '--repo', other, '--proofmesh-data', pm).stderr, /registers mono at another path; use one data directory per checkout/);
+  } finally { rmSync(join(repo, 'libs', 'db', 'reuse.ts')); }
+});
+
 test('--worktree is for local mode only', () => {
-  assert.match(cli('check', '--ledger', 'L', '--authority', 'A', '--principal', 'p', '--worktree').stderr, /--adr-dir, --mappings and --worktree need --repo/);
+  assert.match(cli('check', '--ledger', 'L', '--authority', 'A', '--principal', 'p', '--worktree').stderr, /--adr-dir, --mappings, --worktree and --proofmesh-data need --repo/);
 });
 
 test('ADR-015 plugin Stop hook: opt-in, blocks once on a MUST failure the edit introduced, silent otherwise', () => {

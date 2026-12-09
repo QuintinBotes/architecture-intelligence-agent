@@ -26,7 +26,8 @@ if (reason) process.stdout.write(JSON.stringify({ decision: 'block', reason }));
 /** The reason to keep Claude working, or undefined to let it stop. */
 function check() {
   const head = join(tmp, 'head.sarif'), now = join(tmp, 'worktree.sarif');
-  const run = (args) => spawnSync(bin, ['check', '--repo', cwd, '--adr-dir', adrDir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 300_000 });
+  // One Proofmesh data directory for both runs (#205): the second indexes only what the edit changed.
+  const run = (args) => spawnSync(bin, ['check', '--repo', cwd, '--adr-dir', adrDir, '--proofmesh-data', join(tmp, 'proofmesh'), ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 300_000 });
   run(['--out', head]);
   if (!existsSync(head)) return undefined; // no accepted record, or archintel could not run
   const r = run(['--worktree', '--baseline-sarif', head, '--fail-on', 'new', '--out', now]);

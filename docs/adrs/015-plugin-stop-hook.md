@@ -21,6 +21,7 @@ status: accepted
 - Anything it cannot decide lets Claude stop and says nothing: no git, no accepted record under `ARCHINTEL_ADR_DIR` (default `docs/adr`), or `archintel` missing or failing. Silence is therefore not a pass. CI stays the gate.
 - Uncommitted changes the user made before the session count as the edit too: the hook compares the working tree with HEAD, not with the start of the turn.
 - `ARCHINTEL_BIN` names another `archintel` executable; the default is the one on `PATH`.
+- Both runs share one Proofmesh data directory inside the hook's temporary directory (#205), so the second indexes only the edit. On NestJS the working-tree run fell from 93 s to 22 s (CPU 115 s to 31 s). Nothing is kept between turns.
 
 **Verification and revisit:** Tests (`tests/worktree.test.ts`) show that the hook:
 - blocks once with the rule, file and line of a violation in an untracked file;

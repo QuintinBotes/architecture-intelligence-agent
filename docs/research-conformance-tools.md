@@ -57,6 +57,8 @@ dependency-cruiser's `--init` writes a starter rule set, and architecture-recove
 | Blobs through one `git cat-file --batch` (#181) | 31 s | 688 | 3 |
 | Pin `11f6d8ea`: prose and data files have no imports (#185) | not comparable (machine under load) | 688 | 1 |
 
+A second local run on the same checkout can reuse Proofmesh's index (`--proofmesh-data`, #205). With one file edited, the `--worktree` run after a HEAD run took 22 s (31 s CPU), against 93 s (115 s CPU) cold, under load.
+
 Where the time and memory go now:
 - **Proofmesh `index`:** 31–41 s and a 2.0 GB peak, the largest process (proofmesh#1303, answered: the sum of 17 TypeScript programs held at once; one at a time was declined upstream).
 - **archintel's own process:** under 1 GB.
