@@ -13,7 +13,7 @@ Researched 2026-12-09; second pass the same day for inbound, entry-point and tra
 | Guidance with a broken rule | import-linter `broken_contract_guidance` | The SARIF rule has a short description only | [#153](https://github.com/QuintinBotes/architecture-intelligence-agent/issues/153), built |
 | Inbound allowlist: who may import a module | import-linter `protected`; ArchUnit `onlyBeAccessed().byAnyPackage(...)`, `mayOnlyBeAccessedByLayers` | Only outbound forms (#126, #148) | [#166](https://github.com/QuintinBotes/architecture-intelligence-agent/issues/166), built |
 | A module's public entry point | Tach `[[interfaces]]` `expose`; import-linter `private_modules`; Nx `enforce-module-boundaries` | Any file of a module may be imported | [#167](https://github.com/QuintinBotes/architecture-intelligence-agent/issues/167); member-level `expose` needs member import facts from Proofmesh |
-| Transitive reach | dependency-cruiser `reachable` | Direct imports only, so a ban can be routed through a third module | [#168](https://github.com/QuintinBotes/architecture-intelligence-agent/issues/168) |
+| Transitive reach | dependency-cruiser `reachable` | Direct imports only, so a ban can be routed through a third module | [#168](https://github.com/QuintinBotes/architecture-intelligence-agent/issues/168), built |
 | Rules from a diagram | ArchUnit `adhereToPlantUmlDiagram` | Not planned: archintel reads decision records. Its derived views (ADR-008) go the other way, from evidence to diagram | — |
 
 Where archintel already goes further than these tools:
@@ -35,3 +35,5 @@ Sources: [ArchUnit user guide](https://www.archunit.org/userguide/html/000_Index
 The owner adopted these four rules as [ADR-013](adrs/013-own-layering.md) and [ADR-014](adrs/014-no-module-cycles.md) (#161). CI runs [`scripts/architecture-check.sh`](../scripts/architecture-check.sh) on every push. On a pull request it first checks the merge base, then fails only on a violation new since then. The base checkout links the same `node_modules`. Without that, `pg` would resolve on one side and not the other, and the two runs would disagree about which files were read in full.
 
 A trial of the inbound form (#166) on this repository: `src/ledger/**` is imported by `src/service.ts`, the composition roots `src/cli.ts` and `src/demo.ts`, `src/purge`, `src/worker`, `scripts` and `tests`. A rule naming exactly those would hold. It would also stop workflows, retrieval, extraction, synthesis and policy from opening the ledger, which L-1 does not cover. Adding it is a decision for the owner.
+
+A trial of the transitive form (#168): `src/extract/**` does not reach `src/workflows/**`, over the files read in full. `src/interfaces/http.ts` and `mcp.ts` do reach `src/ledger/port.ts`, through `src/service.ts`, by design. So L-1 is true only of direct imports. The intent "only through the service" is the inbound form, not a transitive ban.

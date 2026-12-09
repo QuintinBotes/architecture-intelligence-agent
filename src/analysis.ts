@@ -214,9 +214,9 @@ function importRows(view: Corpus, baseline: Snapshot, B: Claim[], tDecl: Claim[]
     // An inbound allowlist governs every possible importer, so only files a language adapter read can break it.
     const matched = files.filter((f) => inScope(f) && (rule.predicate !== 'allows-importers' || reads.has(f))).sort();
     // One retained row over the files read in full when nothing breaks the rule, one not-comparable row for the rest.
-    const pushHeldAndOpen = (anyBroken: boolean) => {
-      const full = matched.filter((f) => reads.get(f)?.attrs.outcome === 'read');
-      const open = matched.filter((f) => reads.get(f)?.attrs.outcome !== 'read');
+    const pushHeldAndOpen = (anyBroken: boolean, over = matched) => {
+      const full = over.filter((f) => reads.get(f)?.attrs.outcome === 'read');
+      const open = over.filter((f) => reads.get(f)?.attrs.outcome !== 'read');
       if (!anyBroken && full.length) {
         rows.push(row('held', what, 'retained', { text: `${held}, among ${full.length} read in full.`, claimIds: full.map((f) => reads.get(f)!.id) },
           'Source satisfies the rule in the files read in full.', 'None in source for these files.'));
@@ -231,6 +231,32 @@ function importRows(view: Corpus, baseline: Snapshot, B: Claim[], tDecl: Claim[]
     if (!matched.length || (governed && !files.some(governed))) {
       rows.push(row('none', what, 'not-comparable', { text: 'No file in visible baseline evidence matches this path.', claimIds: [] },
         'Unknown: no visible file to compare; this does not show the files are absent.', 'Check the path in the rule against the baseline repository.'));
+      continue;
+    }
+    if (rule.predicate === 'forbids-reach') {
+      // #168: a breadth-first walk over imports from each matching file. A path to the object is one row citing one
+      // import per hop. "Holds" rests on every file reached, so one read only in part keeps the rule open.
+      const toRe = globRegExp(rule.object), next = Map.groupBy(imports, (k) => path(k.subject)), reached = new Set(matched), found: Claim[][] = [];
+      // shortcut: one walk per matching file, O(files × imports); share one reverse walk from the object if a large repository is slow.
+      for (const start of matched) {
+        const via = new Map<string, Claim>(), queue = [start], seen = new Set(queue);
+        for (let f = queue.shift(); f !== undefined; f = queue.shift()) {
+          if (f !== start && toRe.test(f)) {
+            const hops: Claim[] = []; for (let at = f; at !== start; at = path(via.get(at)!.subject)) hops.unshift(via.get(at)!);
+            found.push(hops); break;
+          }
+          for (const k of next.get(f) ?? []) { const t = path(k.object); if (!seen.has(t)) { seen.add(t); via.set(t, k); queue.push(t); reached.add(t); } }
+        }
+      }
+      for (const hops of found.slice(0, MAX_PATHS)) {
+        const a = path(hops[0].subject), b = path(hops.at(-1)!.object);
+        rows.push(row(`reach:${a}`, `${a} reaches ${b}`, 'changed',
+          { text: `Reaches ${b} through ${hops.length} ${hops.length === 1 ? 'import' : 'imports'}: ${hops.map((k) => `${path(k.subject)} imports ${path(k.object)}`).join('; ')}.`, claimIds: hops.map((k) => k.id) },
+          `Not satisfied in source. ${dueText(rule)}`, 'Ask the owners along the path which import to remove or invert, then remove it or change the rule.'));
+      }
+      if (found.length > MAX_PATHS) rows.push(row('more', `${what}: more paths`, 'not-comparable', { text: `${found.length - MAX_PATHS} more files reach it; they are not listed.`, claimIds: [] }, 'Unknown beyond the listed paths.', 'Remove the listed paths and check again.'));
+      const inSnap = new Set(files);
+      pushHeldAndOpen(found.length > 0, [...reached].filter((f) => inSnap.has(f)).sort());
       continue;
     }
     if (rule.predicate === 'acyclic') {
@@ -261,8 +287,8 @@ function importRows(view: Corpus, baseline: Snapshot, B: Claim[], tDecl: Claim[]
   }
   return rows;
 }
-const IMPORT_RULES = new Set(['forbids-import', 'allows-imports', 'allows-importers', 'independent', 'layers', 'acyclic']);
-const MAX_CYCLES = 10;
+const IMPORT_RULES = new Set(['forbids-import', 'forbids-reach', 'allows-imports', 'allows-importers', 'independent', 'layers', 'acyclic']);
+const MAX_CYCLES = 10, MAX_PATHS = 10;
 /** For `dir/*`: the child of dir a file is under (the module), or undefined. */
 const moduleIn = (glob: string) => {
   const dirRe = globRegExp(glob.replace(/\/\*$/, ''));
@@ -300,6 +326,9 @@ function importRule(rule: Claim): { what: string; held: string; inScope: (f: str
     const ok = globs(rule.object).map(globRegExp);
     return { what: `${from} may only import ${rule.object}`, held: `No file matching ${from} imports outside ${rule.object}`, inScope: (f) => fromRe.test(f),
       breaks: (a, b) => fromRe.test(a) && !fromRe.test(b) && !ok.some((re) => re.test(b)) };
+  }
+  if (rule.predicate === 'forbids-reach') {
+    return { what: `${from} does not reach ${rule.object}`, held: `No file matching ${from} reaches a file matching ${rule.object} through imports`, inScope: (f) => fromRe.test(f), breaks: () => false };
   }
   if (rule.predicate === 'acyclic') {
     const moduleOf = moduleIn(from);

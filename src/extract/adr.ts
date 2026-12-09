@@ -49,6 +49,8 @@ const RULES: { re: RegExp; build: (m: RegExpExecArray) => Omit<Statement, 'line'
   // An import rule (#126): no file a path matches imports a file another path matches.
   { re: new RegExp(String.raw`^${PATH} does not import ${PATH}( except type-only imports)?$`, 'i'),
     build: (m) => ({ subject: m[1], predicate: 'forbids-import', object: m[2], ...(m[3] ? { settings: { except: 'type_only' } } : {}) }) },
+  // #168: the transitive form, through any number of imports.
+  { re: new RegExp(String.raw`^${PATH} does not reach ${PATH}$`, 'i'), build: (m) => ({ subject: m[1], predicate: 'forbids-reach', object: m[2] }) },
   // #148: an allowlist, independent siblings and layers. A list is `a, b and c`, kept as `a, b, c`.
   { re: new RegExp(String.raw`^${PATH} may only import (${PATH}(?:(?:,? and |, )${PATH})*)$`, 'i'),
     build: (m) => ({ subject: m[1], predicate: 'allows-imports', object: list(m[2]) }) },
