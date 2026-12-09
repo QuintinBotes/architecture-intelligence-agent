@@ -15,3 +15,4 @@ Every decision is Proposed. “Default” authorizes no live use; it means Claud
 | [009](009-catalog.md) | Open-world pattern packs | Default; catalog steward |
 | [010](010-deployment.md) | Tenant-private modular deployment | Default for synthetic; platform/security approval for pilot |
 | [011](011-toolchain-and-reuse.md) | TypeScript/Node toolchain; Proofmesh code facts; Unknot cards | Default; owner-chosen 2026-12-03, platform lead confirms |
+| [012](012-local-single-user-mode.md) | Local single-user mode for `check`: a built-in one-principal authority over one checkout (#131) | Approval; IAM/security. Not built |
