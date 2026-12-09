@@ -7,7 +7,7 @@ import { adrDir, fixturePath, ingest, loadJson, type Ingest, type Mappings, type
 import { reviewPacket, type Packet, type PacketRequest } from './packet.ts';
 import { LocalLedger } from './ledger/sqlite.ts';
 import { loadIngest, runRecord, type Ledger } from './ledger/port.ts';
-import { buildFixtureRepo, git, resolveCommit } from './sources/git.ts';
+import { buildFixtureRepo, git, resolveCommit, userExcludes, worktreeCommit } from './sources/git.ts';
 import { PublicError } from './util.ts';
 
 export const MARKER = '.archintel-output';
@@ -56,27 +56,31 @@ export async function ingestFixture(fixtureDir = fixturePath('checkout'), opts: 
 }
 
 /** What `check --repo` (ADR-012, #131) runs on: a temporary ledger and a one-principal authority file. */
-export interface LocalRun { ledger: string; authority: string; principal: string; commit: string; dirty: boolean; cleanup: () => void }
+/** `commit` is what was checked: HEAD, or with `worktree` the working tree made into a commit on `head` (#200). */
+export interface LocalRun { ledger: string; authority: string; principal: string; commit: string; head: string; dirty: boolean; cleanup: () => void }
+/** `requireRecords` false (#191, `suggest`): a checkout with no accepted record is still read. `worktree` (#200, ADR-012 amended): uncommitted changes too. */
+export interface LocalOptions { now?: string; requireRecords?: boolean; worktree?: boolean }
 
 /**
  * Local single-user mode (ADR-012): ingest one checkout at its HEAD commit into a ledger in a fresh temporary
  * directory, and write an authority with one principal, `local`, granted only that repository. The caller then
  * runs the ordinary authorized path against them; nothing is shared, served or sent anywhere.
  */
-/** `requireRecords` false (#191, `suggest`): a checkout with no accepted decision record yet is still read. */
-export async function ingestLocal(repoDir: string, adrs: string, mappings: Mappings, now = new Date().toISOString(), requireRecords = true): Promise<LocalRun> {
-  const path = resolve(repoDir), repo = basename(path), commit = resolveCommit(path, 'HEAD');
-  const dirty = git(path, ['status', '--porcelain', '--untracked-files=no']).toString().trim() !== '';
+export async function ingestLocal(repoDir: string, adrs: string, mappings: Mappings, { now = new Date().toISOString(), requireRecords = true, worktree = false }: LocalOptions = {}): Promise<LocalRun> {
+  const path = resolve(repoDir), repo = basename(path), head = resolveCommit(path, 'HEAD');
+  const dirty = git(path, [...userExcludes(), 'status', '--porcelain']).toString().trim() !== ''; // a new file is a change too (#200)
+  const commit = worktree ? worktreeCommit(path) : head;
   const work = mkdtempSync(join(tmpdir(), 'archintel-local-'));
   const cleanup = () => rmSync(work, { recursive: true, force: true });
   try {
     const dir = adrs.replace(/^\.\/|\/+$/g, '');
     const scenario: Scenario = {
       asOf: now, concern: `Does ${repo} follow its decision records in ${dir}?`, impactSubject: '',
-      baseline: { label: `${repo} at HEAD`, instance: 'local', repo, ref: commit, env: 'source-only' },
+      baseline: { label: worktree ? `${repo} working tree on HEAD` : `${repo} at HEAD`, instance: 'local', repo, ref: commit, env: 'source-only' },
       target: { label: `Accepted decision records in ${dir}`, instance: 'local', page: `${repo}:${dir}`, version: commit },
     };
-    const result = ingest({ git: [{ instance: 'local', repo, path, commits: [commit], adrs: dir }], wikiExports: [], mappings, proofmeshDataDir: join(work, 'proofmesh'), capturedAt: now });
+    const label = worktree ? `${repo}@${head.slice(0, 12)}+worktree` : undefined; // never passes for a check of a commit
+    const result = ingest({ git: [{ instance: 'local', repo, path, commits: [commit], adrs: dir, label }], wikiExports: [], mappings, proofmeshDataDir: join(work, 'proofmesh'), capturedAt: now });
     if (requireRecords && !result.corpus.snapshots.some((s) => s.state === 'target')) {
       throw new PublicError('NOT_FOUND', `No accepted decision record with a Decision section under ${dir}/ at ${commit.slice(0, 12)}.`);
     }
@@ -85,10 +89,12 @@ export async function ingestLocal(repoDir: string, adrs: string, mappings: Mappi
       grants: [{ instance: 'local', scope: repo, groups: ['local'] }],
     };
     writeFileSync(join(work, 'authority.json'), JSON.stringify(cfg));
-    const limitations = dirty ? [...result.limitations, { text: `The working tree has uncommitted changes; only commit ${commit.slice(0, 12)} was checked` }] : result.limitations;
+    const note = worktree ? `The working tree was checked as commit ${commit.slice(0, 12)} on HEAD ${head.slice(0, 12)}, made by archintel and on no branch`
+      : dirty ? `The working tree has uncommitted changes; only commit ${commit.slice(0, 12)} was checked` : undefined;
+    const limitations = note ? [...result.limitations, { text: note }] : result.limitations;
     const ledger = new LocalLedger(join(work, 'ledger'));
     try { await ledger.write(cfg.tenant, result.corpus, runRecord({ ...result, limitations, scenario, baselineCommit: commit })); } finally { await ledger.close(); }
-    return { ledger: join(work, 'ledger'), authority: join(work, 'authority.json'), principal: 'local', commit, dirty, cleanup };
+    return { ledger: join(work, 'ledger'), authority: join(work, 'authority.json'), principal: 'local', commit, head, dirty, cleanup };
   } catch (e) { cleanup(); throw e; }
 }
 

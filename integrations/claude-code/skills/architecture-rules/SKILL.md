@@ -25,7 +25,7 @@ archintel checks the rules that decision records (ADRs) declare against the code
 
 ## Writing a rule
 
-When you propose a decision record, write each rule as one sentence md2 reads, under a `## Decision` heading. Give it an ID and a severity, and optionally a target date. Any other wording is counted as uninterpreted and checks nothing. Run `archintel check --repo .` to see that it was read. To start from rules that already hold, run `archintel suggest --repo . --modules 'src/*'`: it drafts a proposed record. Offer its sentences to the person as facts about the code today, not as decisions; only they accept a rule.
+When you propose a decision record, write each rule as one sentence md2 reads, under a `## Decision` heading. Give it an ID and a severity, and optionally a target date. Any other wording is counted as uninterpreted and checks nothing. Run `archintel check --repo . --worktree` to see that it was read, and to check your own edits before you commit them. To start from rules that already hold, run `archintel suggest --repo . --modules 'src/*'`: it drafts a proposed record. Offer its sentences to the person as facts about the code today, not as decisions; only they accept a rule.
 
 ```text
 Rule SET-1 (MUST): checkout calls settlement.

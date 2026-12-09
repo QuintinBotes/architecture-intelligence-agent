@@ -1,6 +1,6 @@
 # ADR-012 | Local single-user mode for `archintel check`
 
-**Status:** Accepted by the owner on 2026-12-09 (option 2) and built (#131). IAM and security review it before any shared or pilot use.
+**Status:** Accepted by the owner on 2026-12-09 (option 2) and built (#131). Amended by the owner on 2026-12-09 (#200): `--worktree` may check uncommitted changes, see Consequences. IAM and security review it before any shared or pilot use.
 
 **Context and drivers:** Today `archintel check` needs a token, a JWKS and an authority file, because the service is multi-tenant (ADR-006, constitution III). That is right for a shared deployment, but it stops anyone from trying the checker on their own repository. Since #125, decision records can live in the repository, so one person's checkout holds everything a check needs. The person running it can already read every file in it. The constraint: authorization must not get a second code path, and nothing may leave the broker unauthorized.
 
@@ -19,13 +19,15 @@
 
 **Consequences:**
 - Results are true for one person's working copy at one commit. They must not be written to a shared ledger: local mode refuses `--ledger`, a PostgreSQL URL and `--tombstones`.
-- Uncommitted changes are not checked. Only the commit is, so the evidence is pinned. A dirty tree is reported as a limitation, never silently included.
+- By default uncommitted changes are not checked. Only the commit is, so the evidence is pinned. A dirty tree, new untracked files included, is reported as a limitation, never silently included.
+- Amendment (#200): with `--worktree`, the working tree is checked as a commit archintel makes on HEAD. It is made through a copy of the index (`git add -A`, `write-tree`, `commit-tree`), so untracked files count and ignored ones do not, including those in the user's own ignore file (`core.excludesFile` or git's XDG default; only that path is read from their configuration). Hooks and fsmonitor stay off; a clean filter the repository's own `.git/config` defines runs, as on any `git add`. No ref, the index and no checkout file change. Its objects join the object store unreferenced, as with `git stash create`, until git gc prunes them. The evidence stays pinned, to that commit's blobs. The run says so on stderr and in its limitations, and the SARIF label is `<repo>@<HEAD>+worktree`, so it cannot pass for a check of a commit. This is for a coding agent checking its edit before it commits.
 - SARIF output names `local/<repo>` and the commit, so a result uploaded from a laptop cannot pass for a governed run.
 
 **Verification and revisit:** Tests that local mode:
 - refuses `--ledger`, connector configuration, `serve` and `mcp`;
 - uses the same `authorized()` path as a fixture principal (same rows on the checkout fixture);
 - writes no file outside its temporary directory and `--out`;
-- reports a dirty tree.
+- reports a dirty tree;
+- with `--worktree`, checks an untracked file, leaves an ignored one out, labels the run, and changes no ref, index or file (`tests/worktree.test.ts`).
 
 Revisit if anyone asks to share local results. That is the multi-user case again, and it needs ADR-006 in full.
