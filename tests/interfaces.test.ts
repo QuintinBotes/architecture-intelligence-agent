@@ -531,5 +531,12 @@ describe('FR-004 Claude Code plugin is a thin, read-only caller', () => {
     assert.equal(servers[0].args[0], 'mcp');
     assert.ok(servers[0].args.includes('--token-file'));
     assert.ok(!servers[0].args.some((a) => /principal|admin|migrate/.test(a)));
+    // Skills are guidance only (#132): each is one SKILL.md with a name and a description, no script beside it.
+    const skills = readdirSync(join(PLUGIN, 'skills'));
+    assert.deepEqual(skills, ['architecture-rules']);
+    for (const s of skills) {
+      assert.deepEqual(readdirSync(join(PLUGIN, 'skills', s)), ['SKILL.md']);
+      assert.match(readFileSync(join(PLUGIN, 'skills', s, 'SKILL.md'), 'utf8'), new RegExp(`^---\\nname: ${s}\\ndescription: \\S`));
+    }
   });
 });

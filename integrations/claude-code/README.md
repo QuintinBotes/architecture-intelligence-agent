@@ -9,7 +9,7 @@ source authority live, exactly as `archintel review` and `archintel query` do.
 - `.claude-plugin/plugin.json`: the manifest.
 - `.mcp.json`: starts `archintel mcp` over stdio.
 
-No hooks, slash commands, agents or skills. The server offers five tools, all read-only:
+No hooks, slash commands or agents. One skill, `architecture-rules`, explains the rule statuses that `archintel check --format rules` writes into `.claude/rules/archintel/` (Claude Code loads those path-scoped files by itself, so no hook is needed) and how to check a change with the tools below. The server offers five tools, all read-only:
 `queryEvidence`, `impactPaths`, `compareSnapshots`, `draftPacket` (returns the packet files and
 writes nothing) and `resolveCitation`. Sync, ingestion, migration and administration are operator
 commands with no tool.
