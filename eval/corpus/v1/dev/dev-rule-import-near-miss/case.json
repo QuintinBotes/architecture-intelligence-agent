@@ -1,0 +1,32 @@
+{
+  "id": "dev-rule-import-near-miss",
+  "system": "import-rules",
+  "actor": "reviewer",
+  "workflow": "intent-diff",
+  "sources": [
+    "git",
+    "wiki"
+  ],
+  "concern": "Do the apps keep to the approved database import decision?",
+  "asOf": "2026-12-03T00:00:00Z",
+  "abstention": "forbidden",
+  "conflicting": false,
+  "allowed": [],
+  "forbidden": [],
+  "expected": [
+    {
+      "subject": "apps/admin/** does not import libs/db/**",
+      "predicate": "gap",
+      "value": "retained",
+      "kind": "gap",
+      "scope": "both"
+    }
+  ],
+  "alternatives": [],
+  "rule": {
+    "form": "import",
+    "variant": "near-miss",
+    "subject": "apps/admin/** does not import libs/db/**"
+  },
+  "notes": "admin imports libs/db-client, a lookalike path the rule does not match: no violation."
+}

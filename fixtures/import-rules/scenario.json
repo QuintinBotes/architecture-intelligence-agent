@@ -1,0 +1,7 @@
+{
+  "asOf": "2026-12-03T00:00:00Z",
+  "concern": "Do the apps keep to the approved database import decision?",
+  "baseline": {"label": "Source baseline at commit B", "instance": "git-imp", "repo": "web", "ref": "B", "env": "source-only"},
+  "target": {"label": "Approved ADR-93 target", "instance": "wiki-imp", "page": "93", "version": 1},
+  "impactSubject": "path:libs/db/index.ts"
+}

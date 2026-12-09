@@ -46,6 +46,8 @@ const RULES: { re: RegExp; build: (m: RegExpExecArray) => Omit<Statement, 'line'
   { re: new RegExp(String.raw`^${PATH} shares \x60?([\w.@/-]+)\x60? with (${SETTING}(?:(?:,? and |, )${SETTING})*)$`, 'i'),
     build: (m) => ({ subject: m[1], predicate: 'shares', object: m[2], settings: Object.fromEntries(m[3].match(/singleton|eager|import: false/gi)!
       .map((x) => (x.toLowerCase() === 'import: false' ? ['import', 'false'] : [x.toLowerCase(), 'true']))) }) },
+  // An import rule (#126): no file a path matches imports a file another path matches.
+  { re: new RegExp(String.raw`^${PATH} does not import ${PATH}$`, 'i'), build: (m) => ({ subject: m[1], predicate: 'forbids-import', object: m[2] }) },
 ];
 // A stable rule ID and severity before any sentence above (#127): `Rule SET-1 (MUST): checkout calls settlement`.
 const RULE_PREFIX = /^rule ([A-Za-z][\w:.-]*)(?: \((must|should|may)\))?:\s+(.+)$/i;

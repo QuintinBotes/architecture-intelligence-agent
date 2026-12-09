@@ -331,6 +331,30 @@ export function ingest(input: IngestInput): IngestResult {
       });
     }
 
+    // Import facts (#126): an `imports` claim per import of a repository file, citing the import, and per file a
+    // language adapter read an `imports-read` saying whether it read every import (`read`) or only some (`partial`).
+    for (const f of pm.imports) {
+      const spans = f.evidence.map((e) => spanFor(e, revByPath)).filter((x): x is Span => !!x);
+      if (spans.length < f.evidence.length || !spans.length) continue; // unpinned evidence is no fact; the file's read below turns partial
+      addClaim({
+        kind: 'observed', subject: ent(`path:${f.path}`, 'path', f.path), predicate: 'imports', object: ent(`path:${f.target}`, 'path', f.target),
+        state: 'current', env: 'source-only', validFrom: null, validTo: null, evidence: spans.map((x) => x.id).sort(), premises: [],
+        limitations: ['Static source evidence: production behavior unknown'], attrs: { kind: f.kind }, createdBy: tool(f.adapter, f.adapterVersion),
+      });
+    }
+    const unpinned = new Set(pm.imports.filter((f) => f.evidence.some((e) => !spanFor(e, revByPath))).map((f) => f.path));
+    for (const r of pm.importReads) {
+      const span = fileSpan(r.path, revByPath);
+      if (!span) continue;
+      const partial = r.status !== 'complete' || unpinned.has(r.path);
+      addClaim({
+        kind: 'observed', subject: ent(`path:${r.path}`, 'path', r.path), predicate: 'imports-read', object: partial ? 'partial' : 'read',
+        state: 'current', env: 'source-only', validFrom: null, validTo: null, evidence: [span.id], premises: [], limitations: [],
+        attrs: { outcome: partial ? 'partial' : 'read', ...(partial ? { reason: unpinned.has(r.path) ? 'an import\'s evidence did not match the pinned blob' : 'Proofmesh resolved only some of its imports' } : {}) },
+        createdBy: 'proofmesh',
+      });
+    }
+
     // rules1/http-contract: an observed HTTP client call whose route a contract match ties to a
     // handler in another mapped component suggests a synchronous dependency in source.
     for (const call of calls) {
@@ -427,7 +451,7 @@ export function addWikiVersion(b: Builder, instance: string, v: WikiVersion, cap
     };
     b.addSpan(span);
     // A configuration rule (#92) names a repository path or glob and a literal key or package, never a mapped entity.
-    const config = st.predicate === 'declares-key' || st.predicate === 'shares';
+    const config = st.predicate === 'declares-key' || st.predicate === 'shares' || st.predicate === 'forbids-import';
     // A waiver (#127) names a rule ID and a path glob, never a mapped entity.
     const waiver = st.predicate === 'waives';
     const subject = config ? ent(`path:${st.subject}`, 'path', st.subject) : waiver ? ent(`rule:${st.subject}`, 'rule', st.subject) : resolveName(st.subject);

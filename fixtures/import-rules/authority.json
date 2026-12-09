@@ -1,0 +1,12 @@
+{
+  "comment": "Fake source authority for the synthetic fixture.",
+  "tenant": "t1",
+  "issuer": "https://idp.x.test",
+  "principals": {
+    "reviewer": {"subject": "sub-0001", "groups": ["eng"], "purposes": ["retrieve", "cite", "export"]}
+  },
+  "grants": [
+    {"instance": "git-imp", "scope": "web", "groups": ["eng"]},
+    {"instance": "wiki-imp", "scope": "space-WEB", "groups": ["eng"]}
+  ]
+}
