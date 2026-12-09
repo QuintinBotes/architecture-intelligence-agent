@@ -67,6 +67,9 @@ const USAGE = `usage: archintel <command>
       (each rule's baseline status holds, aspirational or unverifiable) or, with --format facts, one JSON fact per rule
       (pass, fail or unknown), or with --format rules one path-scoped Claude Code rules file per rule into --out <dir>;
       stdout, or --out; exit 1 when a rule whose target is due fails; undecidable is never pass
+  suggest --repo <dir> --modules <dir/*> [--adr-dir docs/adr] [--out <file>]
+      drafts a Proposed decision record of import rules that hold at HEAD, each checked by the code check
+      uses, for a person to edit and accept; local mode as check --repo; a draft is never a rule
   serve --ledger <dir|postgres-url> --authority <file> --jwks <file> [--port <n>] [--tombstones <file>]
       local HTTP API on 127.0.0.1: POST /v1/<operation> with a bearer token; query operations only
   mcp --ledger <dir|postgres-url> --authority <file> --jwks <file> (--token-file <file> | env ARCHINTEL_TOKEN) [--tombstones <file>]
@@ -277,6 +280,21 @@ async function main(argv: string[]): Promise<number> {
       process.stderr.write(`check: ${res.errors} failing, ${res.warnings} not yet due or not MUST, ${res.review} to review, ${res.passed} passing, ${res.waived} waived\n`);
     }).finally(() => local?.cleanup());
     return errors ? 1 : 0;
+  }
+  if (cmd === 'suggest') {
+    const v = opt(rest, ['repo', 'modules', 'adr-dir', 'out']);
+    need(v, ['repo', 'modules']);
+    if (!/^[\w.@-]+(?:\/[\w.@-]+)*\/\*$/.test(v.modules!)) usageError('--modules must be a directory followed by /*, such as src/*');
+    const empty: Mappings = { approvedBy: 'local', approvedAt: 'none', components: [], apis: [], events: [] };
+    const local = await ingestLocal(v.repo!, v['adr-dir'] ?? 'docs/adr', empty, undefined, false);
+    if (local.dirty) process.stderr.write(`suggest: the working tree has uncommitted changes; only commit ${local.commit.slice(0, 12)} is read\n`);
+    Object.assign(v, { ledger: local.ledger, authority: local.authority, principal: local.principal });
+    const { suggest } = await import('./workflows/suggest.ts');
+    return audited(v, 'workflow', async (r) => {
+      const res = await suggest(r, v.modules!);
+      if (v.out) writeFileSync(v.out, res.record); else process.stdout.write(res.record);
+      process.stderr.write(`suggest: ${res.suggested.length} rules hold, ${res.notSuggested.length} not suggested\n`);
+    }).finally(() => local.cleanup());
   }
   if (cmd === 'catalog') {
     const [sub, ...r] = rest;

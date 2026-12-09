@@ -38,6 +38,10 @@ A trial of the inbound form (#166) on this repository: `src/ledger/**` is import
 
 A trial of the transitive form (#168): `src/extract/**` does not reach `src/workflows/**`, over the files read in full. `src/interfaces/http.ts` and `mcp.ts` do reach `src/ledger/port.ts`, through `src/service.ts`, by design. So L-1 is true only of direct imports. The intent "only through the service" is the inbound form, not a transitive ban.
 
+## Drafting rules from the graph (#191)
+
+dependency-cruiser's `--init` writes a starter rule set, and architecture-recovery work derives module views from the import graph. `archintel suggest` does the narrower thing: it proposes only sentences that hold now, each checked by the same code as `check`. On this repository, `--modules 'src/*'` gives `Each src/* is free of import cycles` (ADR-014's L-4). It suggests no inbound allowlist, because 26 shell and Python files are read only in part for imports, and any of them could break one. Some import nothing at all; that is PM-20 (proofmesh#1306). On NestJS (`b60a70f`, `--modules 'packages/*'`, 33 s, 2.0 GB peak in Proofmesh) nothing holds. Eight packages form one import cycle, and every allowlist is left open by files such as `packages/common/utils/load-package.util.ts`, which loads packages with a dynamic `require`. Both answers are what `check` would say about the same rules.
+
 ## At scale: a public monorepo (2026-12-09)
 
 `check --repo` ran on a shallow clone of NestJS (`b60a70f`, 2,830 files, 1,106 TypeScript files under `packages/`) with five trial import rules. This is how each fix moved it:

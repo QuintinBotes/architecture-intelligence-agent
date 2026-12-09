@@ -82,6 +82,14 @@ This is local single-user mode ([ADR-012](docs/adrs/012-local-single-user-mode.m
 
 Decision records may live in the repository next to the code. Name the directory as the scenario's target, `"target": {"instance": "<baseline instance>", "page": "<repo>:docs/adr", "version": "<baseline ref>"}`. Every accepted record in it at that commit is then part of the target, under the repository's own grant.
 
+To start from what already holds, draft rules from the import graph (#191):
+
+```sh
+archintel suggest --repo . --modules 'src/*' [--out docs/adr/015-draft.md]
+```
+
+It writes a `status: proposed` decision record. Its Decision section lists the rules that hold at HEAD: `Each src/* is free of import cycles`, `Each src/* is independent`, and for each module `src/<m>/** is imported only by …`. Importers outside the modules are named by their top-level directory, such as `tests/**`. Each sentence is read by md2 and checked by the same code `check` uses, and kept only when every row passes. A candidate that a cycle breaks, or that a file read only in part leaves open, is listed under "Not suggested" with the reason. A draft is no rule: it says what is, not what should be. Keep the sentences that state a decision, add IDs and severities, and accept the record.
+
 To adopt rules on a codebase that already breaks some, ratchet: `--baseline-sarif previous.sarif --fail-on new`. Each result gets a SARIF `baselineState` against the previous run of the same source and target (`new`, `unchanged`, `updated`, or `absent` for a violation since fixed). Only a new or changed due MUST failure exits 1. Results are matched by a fingerprint of the rule and the row's subject (`archintel/v2`), never by line numbers. A baseline written before #178 has only `archintel/v1` fingerprints and is refused; run check on the baseline again.
 
 A rule's SARIF `help`, and its rules file, carry the decision record's Consequences section, so a reviewer sees why the rule exists.
