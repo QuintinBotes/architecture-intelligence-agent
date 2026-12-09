@@ -47,6 +47,9 @@ const RULES: { re: RegExp; build: (m: RegExpExecArray) => Omit<Statement, 'line'
   { re: new RegExp(String.raw`^${PATH} shares \x60?([\w.@/-]+)\x60? with (${SETTING}(?:(?:,? and |, )${SETTING})*)$`, 'i'),
     build: (m) => ({ subject: m[1], predicate: 'shares', object: m[2], settings: Object.fromEntries(m[3].match(/singleton|eager|import: false/gi)!
       .map((x) => (x.toLowerCase() === 'import: false' ? ['import', 'false'] : [x.toLowerCase(), 'true']))) }) },
+  // #216: no file a path matches imports a package its nearest declaring package.json lists only as a devDependency.
+  { re: new RegExp(String.raw`^${PATH} does not import dev dependencies( except type-only imports)?$`, 'i'),
+    build: (m) => ({ subject: m[1], predicate: 'forbids-dev-deps', object: 'devDependencies', ...(m[2] ? { settings: { except: 'type_only' } } : {}) }) },
   // #195: no file a path matches imports a declared package; `*` is one segment (`@nestjs/*`, `node:*`).
   { re: new RegExp(String.raw`^${PATH} does not import packages? (${PKG}(?:(?:,? and |, )${PKG})*)( except type-only imports)?$`, 'i'),
     build: (m) => ({ subject: m[1], predicate: 'forbids-package', object: list(m[2]), ...(m[3] ? { settings: { except: 'type_only' } } : {}) }) },
@@ -79,7 +82,7 @@ const RULE_PREFIX = /^rule ([A-Za-z][\w:.-]*)(?: \((must|should|may)\))?:\s+(.+)
 RULES.push({ re: new RegExp(String.raw`^waives ([A-Za-z][\w:.-]*) for ${PATH} until (\d{4}-\d{2}-\d{2}), owned by ([^:]+?): (.+)$`, 'i'),
   build: (m) => ({ subject: m[1], predicate: 'waives', object: m[2], settings: { until: m[3], owner: m[4], reason: m[5] } }) });
 const IGNORING = new RegExp(String.raw`, ignoring (${PATH}(?:(?:,? and |, )${PATH})*)$`, 'i');
-const IMPORT_PREDICATES = new Set(['forbids-import', 'forbids-package', 'allows-packages', 'forbids-reach', 'entry-point', 'allows-imports', 'allows-importers', 'independent', 'layers', 'acyclic']);
+const IMPORT_PREDICATES = new Set(['forbids-import', 'forbids-package', 'allows-packages', 'forbids-dev-deps', 'forbids-reach', 'entry-point', 'allows-imports', 'allows-importers', 'independent', 'layers', 'acyclic']);
 const list = (s: string) => s.split(/,? and |, /).map((x) => x.replace(/`/g, '').trim()).join(', ');
 const style = (w: string) => (w.toLowerCase() === 'asynchronously' ? 'async-event' : 'sync');
 const INTERPRETED_SECTIONS = /^(decision|decision outcome|findings|current state)$/i;
