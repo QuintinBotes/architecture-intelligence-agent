@@ -146,3 +146,21 @@ test('#168 transitive: "does not reach" cites one import per hop; it holds only 
   ]);
   assert.equal(rows[0].baseline.text, 'Reaches pkgs/b/index.ts through 2 imports: pkgs/c/index.ts imports pkgs/a/index.ts; pkgs/a/index.ts imports pkgs/b/index.ts.');
 });
+
+test('#167 entry point: from outside a module only its entry file is imported; inside it, any file', () => {
+  assert.deepEqual(extractMarkdown('## Decision\n\nRule E-1 (SHOULD): Each `libs/*` is imported only through its `index.ts`.').statements.map((s) => [s.subject, s.predicate, s.object]), [['libs/*', 'entry-point', 'index.ts']]);
+  const corpus = run.ingest.corpus, ids = scenarioSnapshots(run.ingest, corpus);
+  const base = corpus.claims.find((k) => k.predicate === 'forbids-import' && k.attrs.ruleId === 'IMP-1')!;
+  const rule = (id: string, subject: string) => ({ ...base, id, subject: `path:${subject}`, predicate: 'entry-point', object: 'index.ts', attrs: { ...base.attrs, ruleId: id } });
+  const added = [rule('en-1', 'libs/*'), rule('en-2', 'pkgs/*'), rule('en-3', 'services/*')];
+  const rows = compare({ ...corpus, claims: [...corpus.claims, ...added] }, ids.baseline!, ids.target!, run.ingest.scenario.asOf)
+    .filter((r) => r.target.claimIds.some((id) => id.startsWith('en-')));
+  assert.deepEqual(rows.map((r) => [r.classification, r.subject, r.baseline.claimIds.length]), [
+    ['changed', 'apps/admin/src/page.ts imports libs/ui/button.ts', 1],
+    ['changed', 'apps/report/src/view.ts imports libs/db/types.ts', 1], // libs/db/index.ts from web and libs/db-client/index.ts from admin pass
+    ['retained', 'each pkgs/* is imported only through its index.ts', 9],
+    ['not-comparable', 'each libs/* is imported only through its index.ts: files not read in full', 2],
+    ['not-comparable', 'each pkgs/* is imported only through its index.ts: files not read in full', 2],
+    ['not-comparable', 'each services/* is imported only through its index.ts', 0],
+  ]);
+});

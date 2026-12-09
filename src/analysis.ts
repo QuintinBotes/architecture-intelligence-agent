@@ -212,7 +212,7 @@ function importRows(view: Corpus, baseline: Snapshot, B: Claim[], tDecl: Claim[]
     const row = (key: string, subject: string, classification: GapClass, baseline: GapRow['baseline'], verdict: string, nextAction: string): GapRow =>
       ({ id: hid('gap', rule.id, key), subject, classification, baseline, target, verdict, nextAction, unknowns });
     // An inbound allowlist governs every possible importer, so only files a language adapter read can break it.
-    const matched = files.filter((f) => inScope(f) && (rule.predicate !== 'allows-importers' || reads.has(f))).sort();
+    const matched = files.filter((f) => inScope(f) && ((rule.predicate !== 'allows-importers' && rule.predicate !== 'entry-point') || reads.has(f))).sort();
     // One retained row over the files read in full when nothing breaks the rule, one not-comparable row for the rest.
     const pushHeldAndOpen = (anyBroken: boolean, over = matched) => {
       const full = over.filter((f) => reads.get(f)?.attrs.outcome === 'read');
@@ -287,7 +287,7 @@ function importRows(view: Corpus, baseline: Snapshot, B: Claim[], tDecl: Claim[]
   }
   return rows;
 }
-const IMPORT_RULES = new Set(['forbids-import', 'forbids-reach', 'allows-imports', 'allows-importers', 'independent', 'layers', 'acyclic']);
+const IMPORT_RULES = new Set(['forbids-import', 'forbids-reach', 'entry-point', 'allows-imports', 'allows-importers', 'independent', 'layers', 'acyclic']);
 const MAX_CYCLES = 10, MAX_PATHS = 10;
 /** For `dir/*`: the child of dir a file is under (the module), or undefined. */
 const moduleIn = (glob: string) => {
@@ -326,6 +326,12 @@ function importRule(rule: Claim): { what: string; held: string; inScope: (f: str
     const ok = globs(rule.object).map(globRegExp);
     return { what: `${from} may only import ${rule.object}`, held: `No file matching ${from} imports outside ${rule.object}`, inScope: (f) => fromRe.test(f),
       breaks: (a, b) => fromRe.test(a) && !fromRe.test(b) && !ok.some((re) => re.test(b)) };
+  }
+  if (rule.predicate === 'entry-point') {
+    // #167 (Tach interfaces, import-linter private_modules), at file level: from outside a module, only its entry file.
+    const moduleOf = moduleIn(from), entry = rule.object;
+    return { what: `each ${from} is imported only through its ${entry}`, held: `No file outside a module under ${from.replace(/\/\*$/, '')} imports past its ${entry}`, inScope: () => true,
+      breaks: (a, b) => { const mb = moduleOf(b); return !!mb && moduleOf(a) !== mb && b !== `${mb}/${entry}`; }, governed: (f) => moduleOf(f) !== undefined };
   }
   if (rule.predicate === 'forbids-reach') {
     return { what: `${from} does not reach ${rule.object}`, held: `No file matching ${from} reaches a file matching ${rule.object} through imports`, inScope: (f) => fromRe.test(f), breaks: () => false };

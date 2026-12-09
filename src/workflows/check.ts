@@ -109,8 +109,8 @@ function checkView(ctx: WorkflowContext, view: Corpus): CheckResult {
       // shortcut: a component rule is scoped to the directories of the files cited, not the component's mapped paths; widen when entities carry paths.
       const file = primary && primary !== rule && !primary.physicalLocation.artifactLocation.uri.includes(':') ? primary.physicalLocation : undefined;
       // A glob with no slash is root-only in md2 but would match anywhere in Claude Code, so it gets a leading '/'.
-      // Any file may add an import that breaks an inbound allowlist or a transitive ban, so they govern every path.
-      if (claim?.predicate === 'allows-importers' || claim?.predicate === 'forbids-reach') x.paths.add('**');
+      // Any file may add an import that breaks an inbound allowlist, a transitive ban or an entry point, so they govern every path.
+      if (claim?.predicate === 'allows-importers' || claim?.predicate === 'forbids-reach' || claim?.predicate === 'entry-point') x.paths.add('**');
       else if (subject.startsWith('path:')) { const g = subject.slice('path:'.length); x.paths.add(g.includes('/') ? g : `/${g}`); }
       else if (file) x.paths.add(file.artifactLocation.uri.includes('/') ? `${file.artifactLocation.uri.slice(0, file.artifactLocation.uri.lastIndexOf('/'))}/**/*` : file.artifactLocation.uri);
       if (file) x.locations.add(`${file.artifactLocation.uri}${file.region ? `#L${file.region.startLine}-L${file.region.endLine}` : ''}`);
