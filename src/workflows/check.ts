@@ -102,7 +102,10 @@ function checkView(ctx: WorkflowContext, view: Corpus): CheckResult {
       const x = rules.get(ruleId) ?? { id: ruleId, text: r.target.text, severity, kinds: new Set(), due: false, rows: 0, evidence: new Set(), paths: new Set(), locations: new Set(), why: st && consequences(st) };
       x.kinds.add(kind); x.rows++; x.due ||= due(r);
       for (const l of [primary, rule]) if (l) x.evidence.add(l.properties.spanHandle);
-      const subject = byId.get(claimId)?.subject ?? '';
+      const claim = byId.get(claimId);
+      // Layers govern every layer; independent siblings govern everything under their directory (#148).
+      const subject = claim?.predicate === 'independent' ? `${claim.subject.replace(/\/\*$/, '')}/**` : claim?.subject ?? '';
+      if (claim?.predicate === 'layers') for (const g of claim.object.split(', ').slice(1)) x.paths.add(g.includes('/') ? g : `/${g}`);
       // shortcut: a component rule is scoped to the directories of the files cited, not the component's mapped paths; widen when entities carry paths.
       const file = primary && primary !== rule && !primary.physicalLocation.artifactLocation.uri.includes(':') ? primary.physicalLocation : undefined;
       // A glob with no slash is root-only in md2 but would match anywhere in Claude Code, so it gets a leading '/'.

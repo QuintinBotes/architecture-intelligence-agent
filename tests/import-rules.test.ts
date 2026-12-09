@@ -23,6 +23,21 @@ test('md2: an import rule is one sentence of two path globs, with or without a r
   ]);
 });
 
+test('#148 md2: an allowlist, independent siblings and layers; a list is `a, b and c`', () => {
+  const md = extractMarkdown(['## Decision', '',
+    '`apps/admin/**` may only import `libs/db-client/**`, `libs/ui/**` and `libs/log/**`.',
+    'Each `apps/*` is independent.',
+    'Layers, top to bottom: `apps/**`, `domain/**` and `libs/**`.',
+    'Layers, top to bottom: `apps/**`.', // one layer is no rule
+  ].join('\n'));
+  assert.deepEqual(md.statements.map((s) => [s.subject, s.predicate, s.object]), [
+    ['apps/admin/**', 'allows-imports', 'libs/db-client/**, libs/ui/**, libs/log/**'],
+    ['apps/*', 'independent', 'apps/*'],
+    ['apps/**', 'layers', 'apps/**, domain/**, libs/**'],
+  ]);
+  assert.deepEqual(md.uninterpreted, { Decision: 1 });
+});
+
 test('a glob: `*` is one segment, `**/` any number, a trailing `**` anything below', () => {
   assert.ok(globRegExp('apps/web/**').test('apps/web/src/main.ts'));
   assert.ok(!globRegExp('apps/web/**').test('apps/webx/main.ts'));
@@ -51,28 +66,35 @@ test('gap rows: a violation per import, one held row, one row for files not read
   const ids = scenarioSnapshots(run.ingest, run.ingest.corpus);
   const rows = compare(run.ingest.corpus, ids.baseline!, ids.target!, run.ingest.scenario.asOf);
   assert.deepEqual(rows.map((r) => [r.classification, r.subject, r.baseline.claimIds.length]), [
+    ['changed', 'apps/report/src/view.ts imports libs/db/types.ts', 1], // IMP-2 and IMP-3 (#148 allowlist)
     ['changed', 'apps/report/src/view.ts imports libs/db/types.ts', 1],
     ['changed', 'apps/web/src/main.ts imports libs/db/index.ts', 1],
     ['retained', 'apps/admin/** does not import libs/db/**', 1],
+    ['retained', 'apps/admin/** may only import libs/db-client/**, libs/ui/**', 1],
     ['retained', 'apps/report/** does not import libs/db/** except type-only imports', 1],
+    ['retained', 'each apps/* is independent', 2],
+    ['retained', 'layers, top to bottom: apps/**, libs/**', 6],
     ['retained', 'libs/** does not import apps/**', 4],
     ['not-comparable', 'apps/api/** does not import libs/db/**: files not read in full', 1],
     ['not-comparable', 'apps/web/** does not import libs/db/**: files not read in full', 1],
+    ['not-comparable', 'each apps/* is independent: files not read in full', 2],
+    ['not-comparable', 'layers, top to bottom: apps/**, libs/**: files not read in full', 2],
     ['not-comparable', 'services/** does not import libs/**', 0],
   ]);
-  const v = rows[1];
+  const v = rows[2];
   assert.equal(v.baseline.text, 'Imports libs/db/index.ts (static import).');
   assert.match(v.verdict, /^Not satisfied in source\. Target date has passed\.$/);
   assert.equal(rows[0].baseline.text, 'Imports libs/db/types.ts (type-only import).', '#151: without the exception, a type-only import breaks the rule');
-  assert.match(rows[2].baseline.text, /among 1 read in full/, 'the db-client lookalike is not libs\/db');
+  assert.match(rows[3].baseline.text, /among 1 read in full/, 'the db-client lookalike is not libs\/db');
 });
 
 test('check: the due MUST violation fails the run; partial files keep a rule unverifiable; paths scope the rules files', async () => {
   const r = await check(ctx());
-  assert.deepEqual([r.errors, r.warnings, r.passed, r.review], [1, 1, 3, 3], 'IMP-2 is SHOULD: a warning');
-  assert.deepEqual(r.rules.map((x) => [x.paths[0], x.status]).sort(), [
-    ['apps/admin/**', 'holds'], ['apps/api/**', 'unverifiable'], ['apps/report/**', 'aspirational'], ['apps/report/**', 'holds'], ['apps/web/**', 'aspirational'], ['libs/**', 'holds'], ['services/**', 'unverifiable'],
-  ]);
+  assert.deepEqual([r.errors, r.warnings, r.passed, r.review], [1, 2, 6, 5], 'IMP-2 and IMP-3 are SHOULD: warnings');
+  assert.deepEqual(r.rules.map((x) => [x.paths.join(' '), x.status]).sort(), [
+    ['apps/** libs/**', 'unverifiable'], ['apps/**', 'unverifiable'], ['apps/admin/**', 'holds'], ['apps/admin/**', 'holds'], ['apps/api/**', 'unverifiable'],
+    ['apps/report/**', 'aspirational'], ['apps/report/**', 'aspirational'], ['apps/report/**', 'holds'], ['apps/web/**', 'aspirational'], ['libs/**', 'holds'], ['services/**', 'unverifiable'],
+  ], 'a layers rule governs every layer; independence governs its whole directory');
   assert.equal(r.rules.find((x) => x.paths[0] === 'apps/web/**')!.ruleId, 'IMP-1');
   assert.deepEqual(r.rules.find((x) => x.ruleId === 'IMP-1')!.locations, ['apps/web/src/main.ts#L1-L1', 'apps/web/src/main.ts#L1-L4'], 'the violating import, and the file read only in part');
 });

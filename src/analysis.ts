@@ -198,7 +198,7 @@ function configRows(view: Corpus, baseline: Snapshot, B: Claim[], tDecl: Claim[]
  * row for matching files read only in part or not at all. Rows stay bounded: never one per clean file.
  */
 function importRows(view: Corpus, baseline: Snapshot, B: Claim[], tDecl: Claim[], targetText: (k: Claim) => string, dueText: (k: Claim) => string): GapRow[] {
-  const rules = tDecl.filter((k) => k.predicate === 'forbids-import');
+  const rules = tDecl.filter((k) => IMPORT_RULES.has(k.predicate));
   if (!rules.length) return [];
   const files = snapshotFiles(view, baseline);
   const path = (id: string) => id.slice('path:'.length);
@@ -207,19 +207,17 @@ function importRows(view: Corpus, baseline: Snapshot, B: Claim[], tDecl: Claim[]
   const unknowns = ['Imports Proofmesh did not resolve, and code loaded without an import, are not checked'];
   const rows: GapRow[] = [];
   for (const rule of rules) {
-    const from = path(rule.subject), to = rule.object, fromRe = globRegExp(from), toRe = globRegExp(to);
-    const typesOk = rule.attrs.except === 'type_only'; // #151: an import only of types does not break the rule
-    const what = `${from} does not import ${to}${typesOk ? ' except type-only imports' : ''}`;
+    const { what, held, inScope, breaks } = importRule(rule);
     const target = { text: `${what}, per ${targetText(rule)}.`, claimIds: [rule.id] };
     const row = (key: string, subject: string, classification: GapClass, baseline: GapRow['baseline'], verdict: string, nextAction: string): GapRow =>
       ({ id: hid('gap', rule.id, key), subject, classification, baseline, target, verdict, nextAction, unknowns });
-    const matched = files.filter((f) => fromRe.test(f)).sort();
+    const matched = files.filter(inScope).sort();
     if (!matched.length) {
       rows.push(row('none', what, 'not-comparable', { text: 'No file in visible baseline evidence matches this path.', claimIds: [] },
         'Unknown: no visible file to compare; this does not show the files are absent.', 'Check the path in the rule against the baseline repository.'));
       continue;
     }
-    const broken = imports.filter((k) => fromRe.test(path(k.subject)) && toRe.test(path(k.object)) && !(typesOk && k.attrs.kind === 'type_only'));
+    const broken = imports.filter((k) => breaks(path(k.subject), path(k.object), k.attrs.kind));
     for (const k of broken) {
       rows.push(row(k.id, `${path(k.subject)} imports ${path(k.object)}`, 'changed', { text: `Imports ${path(k.object)} (${(k.attrs.kind ?? 'static').replace('_', '-')} import).`, claimIds: [k.id] },
         `Not satisfied in source. ${dueText(rule)}`, 'Ask the owner of the file whether the rule applies to it, then remove the import or change the rule.'));
@@ -227,7 +225,7 @@ function importRows(view: Corpus, baseline: Snapshot, B: Claim[], tDecl: Claim[]
     const full = matched.filter((f) => reads.get(f)?.attrs.outcome === 'read');
     const open = matched.filter((f) => reads.get(f)?.attrs.outcome !== 'read');
     if (!broken.length && full.length) {
-      rows.push(row('held', what, 'retained', { text: `No file matching ${from} imports a file matching ${to}, among ${full.length} read in full.`, claimIds: full.map((f) => reads.get(f)!.id) },
+      rows.push(row('held', what, 'retained', { text: `${held}, among ${full.length} read in full.`, claimIds: full.map((f) => reads.get(f)!.id) },
         'Source satisfies the rule in the files read in full.', 'None in source for these files.'));
     }
     if (open.length) {
@@ -238,6 +236,40 @@ function importRows(view: Corpus, baseline: Snapshot, B: Claim[], tDecl: Claim[]
     }
   }
   return rows;
+}
+const IMPORT_RULES = new Set(['forbids-import', 'allows-imports', 'independent', 'layers']);
+const globs = (list: string) => list.split(', ').filter(Boolean);
+/**
+ * One import rule form (#126, #148) as: the files it governs, when an import from one repository file to another
+ * breaks it, and how to say it holds. Forms follow import-linter and dependency-cruiser: forbidden, allowlist,
+ * independence of siblings and layers.
+ */
+function importRule(rule: Claim): { what: string; held: string; inScope: (f: string) => boolean; breaks: (from: string, to: string, kind?: string) => boolean } {
+  const from = rule.subject.slice('path:'.length), fromRe = globRegExp(from);
+  if (rule.predicate === 'allows-imports') {
+    // Imports inside the governed path itself are always allowed.
+    const ok = globs(rule.object).map(globRegExp);
+    return { what: `${from} may only import ${rule.object}`, held: `No file matching ${from} imports outside ${rule.object}`, inScope: (f) => fromRe.test(f),
+      breaks: (a, b) => fromRe.test(a) && !fromRe.test(b) && !ok.some((re) => re.test(b)) };
+  }
+  if (rule.predicate === 'independent') {
+    // `dir/*`: each child of dir is a module; one module importing another breaks it (dependency-cruiser's $1).
+    const dir = from.replace(/\/\*$/, ''), dirRe = globRegExp(dir);
+    const moduleOf = (f: string) => { const parts = f.split('/'); for (let i = 1; i < parts.length; i++) if (dirRe.test(parts.slice(0, i).join('/'))) return i < parts.length - 1 ? parts.slice(0, i + 1).join('/') : undefined; return undefined; };
+    return { what: `each ${from} is independent`, held: `No module under ${dir} imports another`, inScope: (f) => moduleOf(f) !== undefined,
+      breaks: (a, b) => { const ma = moduleOf(a), mb = moduleOf(b); return !!ma && !!mb && ma !== mb; } };
+  }
+  if (rule.predicate === 'layers') {
+    // Top to bottom: a layer may import those below it, never one above.
+    const layers = globs(rule.object).map(globRegExp);
+    const layerOf = (f: string) => layers.findIndex((re) => re.test(f));
+    return { what: `layers, top to bottom: ${rule.object}`, held: 'No layer imports a layer above it', inScope: (f) => layerOf(f) >= 0,
+      breaks: (a, b) => layerOf(a) >= 0 && layerOf(b) >= 0 && layerOf(a) > layerOf(b) };
+  }
+  const toRe = globRegExp(rule.object);
+  const typesOk = rule.attrs.except === 'type_only'; // #151: an import only of types does not break the rule
+  return { what: `${from} does not import ${rule.object}${typesOk ? ' except type-only imports' : ''}`, held: `No file matching ${from} imports a file matching ${rule.object}`,
+    inScope: (f) => fromRe.test(f), breaks: (a, b, kind) => fromRe.test(a) && toRe.test(b) && !(typesOk && kind === 'type_only') };
 }
 const order = (c: GapClass) => ['changed', 'disputed', 'unresolved-omission', 'added-to-target', 'explicitly-retired', 'retained', 'not-comparable', 'open-question'].indexOf(c);
 

@@ -49,12 +49,19 @@ const RULES: { re: RegExp; build: (m: RegExpExecArray) => Omit<Statement, 'line'
   // An import rule (#126): no file a path matches imports a file another path matches.
   { re: new RegExp(String.raw`^${PATH} does not import ${PATH}( except type-only imports)?$`, 'i'),
     build: (m) => ({ subject: m[1], predicate: 'forbids-import', object: m[2], ...(m[3] ? { settings: { except: 'type_only' } } : {}) }) },
+  // #148: an allowlist, independent siblings and layers. A list is `a, b and c`, kept as `a, b, c`.
+  { re: new RegExp(String.raw`^${PATH} may only import (${PATH}(?:(?:,? and |, )${PATH})*)$`, 'i'),
+    build: (m) => ({ subject: m[1], predicate: 'allows-imports', object: list(m[2]) }) },
+  { re: new RegExp(String.raw`^each \x60?([\w.*@/-]+/\*)\x60? is independent$`, 'i'), build: (m) => ({ subject: m[1], predicate: 'independent', object: m[1] }) },
+  { re: new RegExp(String.raw`^layers, top to bottom: (${PATH}(?:(?:,? and |, )${PATH})+)$`, 'i'),
+    build: (m) => { const l = list(m[1]); return { subject: l.split(', ')[0], predicate: 'layers', object: l }; } },
 ];
 // A stable rule ID and severity before any sentence above (#127): `Rule SET-1 (MUST): checkout calls settlement`.
 const RULE_PREFIX = /^rule ([A-Za-z][\w:.-]*)(?: \((must|should|may)\))?:\s+(.+)$/i;
 // A waiver (#127): `Waives SET-1 for checkout/** until 2027-03-01, owned by team-checkout: <reason>`. One sentence.
 RULES.push({ re: new RegExp(String.raw`^waives ([A-Za-z][\w:.-]*) for ${PATH} until (\d{4}-\d{2}-\d{2}), owned by ([^:]+?): (.+)$`, 'i'),
   build: (m) => ({ subject: m[1], predicate: 'waives', object: m[2], settings: { until: m[3], owner: m[4], reason: m[5] } }) });
+const list = (s: string) => s.split(/,? and |, /).map((x) => x.replace(/`/g, '').trim()).join(', ');
 const style = (w: string) => (w.toLowerCase() === 'asynchronously' ? 'async-event' : 'sync');
 const INTERPRETED_SECTIONS = /^(decision|decision outcome|findings|current state)$/i;
 // Mermaid sequence diagrams: solid arrows are calls (`-)` async); dotted arrows are replies and are not read.
