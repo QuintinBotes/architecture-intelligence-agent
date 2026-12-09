@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { commandLog } from '../util.ts';
 
 // Plumbing only: no checkout, hooks, filters, submodules or config from the analyzed repository.
@@ -23,6 +24,24 @@ export function git(repo: string, args: string[], extraEnv: Record<string, strin
     stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
     ...(input === undefined ? {} : { input }),
   });
+}
+
+/**
+ * #200: the working tree as a commit on HEAD, through a copy of the index: no ref, the index and no checkout file
+ * change. Untracked files are included and ignored ones are not. Its objects join the store unreferenced, as with
+ * `git stash create`, until git gc prunes them.
+ */
+export function worktreeCommit(repo: string): string {
+  const dir = mkdtempSync(join(tmpdir(), 'archintel-index-'));
+  try {
+    const env = { GIT_INDEX_FILE: join(dir, 'index') };
+    const real = resolve(repo, git(repo, ['rev-parse', '--git-path', 'index']).toString().trim());
+    if (existsSync(real)) copyFileSync(real, env.GIT_INDEX_FILE); // its stat cache spares hashing unchanged files
+    git(repo, ['add', '-A'], env);
+    const tree = git(repo, ['write-tree'], env).toString().trim();
+    const who = { GIT_AUTHOR_NAME: 'archintel', GIT_AUTHOR_EMAIL: 'archintel@localhost', GIT_COMMITTER_NAME: 'archintel', GIT_COMMITTER_EMAIL: 'archintel@localhost' };
+    return git(repo, ['commit-tree', tree, '-p', 'HEAD', '-m', 'archintel: working tree'], who).toString().trim();
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
 export const resolveCommit = (repo: string, rev: string): string =>

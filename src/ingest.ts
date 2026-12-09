@@ -26,6 +26,8 @@ export interface GitSource {
   as?: string;
   /** A directory of Markdown decision records (#125): its accepted ones at each commit form one target snapshot. */
   adrs?: string;
+  /** #200: the baseline snapshot's label, when the one commit is a working tree made into a commit. */
+  label?: string;
 }
 /** The ADR directory a scenario's target names in its own baseline repository (#125), if it names one. */
 export const adrDir = (s: Scenario): string | undefined =>
@@ -138,7 +140,7 @@ export function ingest(input: IngestInput): IngestResult {
       }
       c.snapshots.push({
         id: snapId, scope: `${src.instance}/${src.repo}`, state: 'current',
-        effectiveAt: info.authoredAt, revisionIds: [...revByPath.values()].map((r) => r.rev.id).sort(), label: `${src.repo}@${native.slice(0, 12)}`,
+        effectiveAt: info.authoredAt, revisionIds: [...revByPath.values()].map((r) => r.rev.id).sort(), label: src.label ?? `${src.repo}@${native.slice(0, 12)}`,
       });
 
       // Decision records kept with the code (#125): md2 over each Markdown file under the directory, on the same
