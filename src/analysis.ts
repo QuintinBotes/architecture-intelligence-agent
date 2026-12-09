@@ -200,17 +200,21 @@ function configRows(view: Corpus, baseline: Snapshot, B: Claim[], tDecl: Claim[]
 export function importRows(view: Corpus, baseline: Snapshot, B: Claim[], tDecl: Claim[], targetText: (k: Claim) => string, dueText: (k: Claim) => string): GapRow[] {
   const rules = tDecl.filter((k) => IMPORT_RULES.has(k.predicate));
   if (!rules.length) return [];
-  const files = snapshotFiles(view, baseline);
+  const allFiles = snapshotFiles(view, baseline);
   const path = (id: string) => id.slice(id.indexOf(':') + 1); // a repository path, or a package for `imports-package`
   // By file, target and kind, never by claim ID (which follows the commit): cited imports, cycles, paths and each
   // result's primary location stay the same while the code does.
   const site = (k: Claim) => `${k.subject}\0${k.object}\0${k.attrs.kind ?? ''}`, bySite = (a: Claim, b: Claim) => (site(a) < site(b) ? -1 : site(a) > site(b) ? 1 : 0);
-  const imports = B.filter((k) => k.predicate === 'imports').sort(bySite), packages = B.filter((k) => k.predicate === 'imports-package').sort(bySite);
+  const allImports = B.filter((k) => k.predicate === 'imports').sort(bySite), allPackages = B.filter((k) => k.predicate === 'imports-package').sort(bySite);
   const reads = new Map(B.filter((k) => k.predicate === 'imports-read').map((k) => [path(k.subject), k]));
   const unknowns = ['Imports Proofmesh did not resolve, and code loaded without an import, are not checked'];
   const rows: GapRow[] = [];
   for (const rule of rules) {
-    const { what, held, inScope, breaks, governed, group } = importRule(rule);
+    const { what: stated, held, inScope, breaks, governed, group } = importRule(rule);
+    // #214: an ignored file takes no part: not as an importer, a target, a file read in part, or a step of a walk.
+    const ignored = rule.attrs.ignore ? globs(rule.attrs.ignore).map(globRegExp) : [], keep = (f: string) => !ignored.some((re) => re.test(f));
+    const what = rule.attrs.ignore ? `${stated}, ignoring ${rule.attrs.ignore}` : stated;
+    const files = allFiles.filter(keep), imports = allImports.filter((k) => keep(path(k.subject)) && keep(path(k.object))), packages = allPackages.filter((k) => keep(path(k.subject)));
     const target = { text: `${what}, per ${targetText(rule)}.`, claimIds: [rule.id] };
     const row = (key: string, subject: string, classification: GapClass, baseline: GapRow['baseline'], verdict: string, nextAction: string): GapRow =>
       ({ id: hid('gap', rule.id, key), subject, classification, baseline, target, verdict, nextAction, unknowns });
