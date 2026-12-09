@@ -528,15 +528,19 @@ describe('CLI entry points', () => {
 });
 
 describe('FR-004 Claude Code plugin is a thin, read-only caller', () => {
-  test('manifest and .mcp.json start archintel mcp with a token file; no hooks, commands or agents', () => {
+  test('manifest and .mcp.json start archintel mcp with a token file; one opt-in Stop hook (ADR-015), no commands or agents', () => {
     const manifest = JSON.parse(readFileSync(join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8'));
     assert.equal(manifest.name, 'archintel');
     // The plugin ships with each release (#112).
     assert.equal(manifest.version, JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version, 'plugin version follows package.json');
-    for (const k of ['hooks', 'commands', 'agents']) {
-      assert.ok(!(k in manifest), `manifest declares ${k}`);
-      assert.equal(existsSync(join(PLUGIN, k)), false, `${k}/ exists`);
-    }
+    for (const k of ['hooks', 'commands', 'agents']) assert.ok(!(k in manifest), `manifest declares ${k}`);
+    for (const k of ['commands', 'agents']) assert.equal(existsSync(join(PLUGIN, k)), false, `${k}/ exists`);
+    // ADR-015: exactly one hook, on Stop, running the plugin's own read-only check script; it is opt-in inside the script.
+    assert.deepEqual(readdirSync(join(PLUGIN, 'hooks')).sort(), ['hooks.json', 'stop-check.mjs']);
+    const hooks = JSON.parse(readFileSync(join(PLUGIN, 'hooks', 'hooks.json'), 'utf8')).hooks;
+    assert.deepEqual(Object.keys(hooks), ['Stop']);
+    assert.deepEqual(hooks.Stop.flatMap((g: { hooks: { type: string; command: string }[] }) => g.hooks.map((h) => [h.type, h.command])), [['command', 'node "${CLAUDE_PLUGIN_ROOT}"/hooks/stop-check.mjs']]);
+    assert.match(readFileSync(join(PLUGIN, 'hooks', 'stop-check.mjs'), 'utf8'), /if \(process\.env\.ARCHINTEL_STOP_HOOK !== '1'\) process\.exit\(0\);/);
     const servers = Object.values(JSON.parse(readFileSync(join(PLUGIN, '.mcp.json'), 'utf8')).mcpServers) as { command: string; args: string[] }[];
     assert.equal(servers.length, 1);
     assert.equal(servers[0].command, 'archintel');

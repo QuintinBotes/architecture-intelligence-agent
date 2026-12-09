@@ -28,7 +28,7 @@ description: "Task list for 015-interfaces"
 
 ## Phase 4: Plugin (FR-004)
 
-- [x] T010 Test + implement `integrations/claude-code/` (manifest, `.mcp.json` → `archintel mcp`, README; no hooks or commands)
+- [x] T010 Test + implement `integrations/claude-code/` (manifest, `.mcp.json` → `archintel mcp`, README; no hooks or commands; one opt-in Stop hook since ADR-015, #203)
 
 ## Phase 5: Polish
 

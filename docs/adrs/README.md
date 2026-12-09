@@ -18,3 +18,4 @@ Every decision is Proposed. “Default” authorizes no live use; it means Claud
 | [012](012-local-single-user-mode.md) | Local single-user mode for `check`: a built-in one-principal authority over one checkout (#131) | Owner-accepted 2026-12-09, built; IAM/security review before shared use |
 | [013](013-own-layering.md) | This repository's layering: interfaces never import the ledger, extractors never import workflows, the ledger's allowed imports, and who may open the ledger (#161) | Owner-accepted 2026-12-09; checked in CI |
 | [014](014-no-module-cycles.md) | No import cycles between top-level `src/*` modules, target 2027-Q1 (#161) | Owner-accepted 2026-12-09; checked in CI |
+| [015](015-plugin-stop-hook.md) | An opt-in Stop hook in the Claude Code plugin: check uncommitted edits against HEAD before Claude stops (#203) | Owner-accepted 2026-12-09 |

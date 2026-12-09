@@ -59,3 +59,25 @@ test("a file only the user's own ignore file covers is no change and is never ch
 test('--worktree is for local mode only', () => {
   assert.match(cli('check', '--ledger', 'L', '--authority', 'A', '--principal', 'p', '--worktree').stderr, /--adr-dir, --mappings and --worktree need --repo/);
 });
+
+test('ADR-015 plugin Stop hook: opt-in, blocks once on a MUST failure the edit introduced, silent otherwise', () => {
+  const bin = join(dir, 'bin');
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, 'archintel'), `#!/bin/sh\nexec "${process.execPath}" "${join(import.meta.dirname, '..', 'src', 'cli.ts')}" "$@"\n`, { mode: 0o755 });
+  const hook = (env: Record<string, string>, input: object) => spawnSync(process.execPath, [join(import.meta.dirname, '..', 'integrations', 'claude-code', 'hooks', 'stop-check.mjs')],
+    { encoding: 'utf8', input: JSON.stringify(input), env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ARCHINTEL_ADR_DIR: 'docs/adr', ...env } });
+  rmSync(join(repo, 'libs', 'db', 'secret.local.ts'), { force: true });
+  const on = { ARCHINTEL_STOP_HOOK: '1' }, stop = { hook_event_name: 'Stop', cwd: repo, stop_hook_active: false };
+  assert.equal(hook(on, stop).stdout, '', 'a clean tree: nothing to check');
+  writeFileSync(join(repo, 'libs', 'db', 'edit.ts'), "import { b } from '../ui/button';\nexport const y = b;\n");
+  try {
+    const r = hook(on, stop);
+    assert.equal(r.status, 0, r.stderr);
+    const out = JSON.parse(r.stdout);
+    assert.equal(out.decision, 'block');
+    assert.match(out.reason, /- L-1 at libs\/db\/edit\.ts:1: Imports libs\/ui\/button\.ts \(static import\)\./);
+    assert.equal(hook({}, stop).stdout, '', 'not opted in');
+    assert.equal(hook(on, { ...stop, stop_hook_active: true }).stdout, '', 'never loops');
+    assert.equal(hook({ ...on, ARCHINTEL_ADR_DIR: 'docs/none' }, stop).stdout, '', 'no accepted record: silent');
+  } finally { rmSync(join(repo, 'libs', 'db', 'edit.ts')); }
+});
