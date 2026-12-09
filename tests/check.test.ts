@@ -173,3 +173,27 @@ test('#147 CLI: --fail-on new needs --baseline-sarif; a run against itself repor
     assert.ok(results(JSON.parse(r.stdout)).every((x) => x.baselineState === 'unchanged'));
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('#150: a waiver that matches no failing result, or names no rule, is a review result', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'archintel-stale-'));
+  const fx = join(dir, 'checkout');
+  cpSync(fixturePath('checkout'), fx, { recursive: true });
+  const adr = join(fx, 'wiki', 'pages', '81', '7.md');
+  writeFileSync(adr, readFileSync(adr, 'utf8')
+    .replace('In production, checkout publishes', 'Rule SET-1 (MUST): In production, checkout publishes')
+    .replace('Target date: 2027-Q1.', ['Target date: 2027-Q1.',
+      'Waives SET-1 for checkout/** until 2027-06-30, owned by team-checkout: the queue client ships in Q2.',
+      'Waives SET-1 for settlement/** until 2027-06-30, owned by team-checkout: wrong path.',
+      'Waives SET-9 for checkout/** until 2027-06-30, owned by team-checkout: wrong rule.'].join('\n')));
+  const w = await ingestFixture(fx);
+  try {
+    const r = await check({ ingest: { ...w.ingest, scenario: { ...w.ingest.scenario, asOf: '2027-05-01T00:00:00Z' } }, authority: w.authority, principal: w.authority.principal('reviewer') });
+    const stale = results(r.sarif).filter((x) => x.properties.classification === 'stale-waiver');
+    assert.deepEqual(stale.map((x) => [x.kind, x.level, x.message.text]).sort(), [
+      ['review', 'none', 'Waiver names rule SET-9, which no decision record states; remove it, or fix its rule ID.'],
+      ['review', 'none', 'Waiver of SET-1 for settlement/** matches no failing result; remove it, or fix its path.'],
+    ]);
+    assert.match(stale[0].locations[0].physicalLocation.artifactLocation.uri, /^resolver:wiki-a\//, 'cites the waiver sentence');
+    assert.deepEqual([r.waived, r.errors, r.review], [1, 0, 4], 'the matching waiver still applies');
+  } finally { await w.cleanup(); rmSync(dir, { recursive: true, force: true }); }
+});
