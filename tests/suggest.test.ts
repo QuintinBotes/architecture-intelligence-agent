@@ -26,13 +26,13 @@ test('suggest drafts only rules that hold; accepted, check passes them; the draf
   const draft = join(dir, 'draft.md');
   const r = cli('suggest', '--repo', repo, '--modules', 'libs/*', '--out', draft);
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stderr, /suggest: 5 rules hold, 0 not suggested/);
+  assert.match(r.stderr, /suggest: 6 rules hold, 0 not suggested/);
   const text = readFileSync(draft, 'utf8');
   const md = extractMarkdown(text);
   assert.equal(md.frontmatter.status, 'proposed');
   assert.deepEqual(md.uninterpreted, {});
   // Importers outside the modules are named by their top-level directory.
-  const rules = ['Each `libs/*` is free of import cycles.', 'Each `libs/*` is independent.', ...['db', 'db-client', 'ui'].map((m) => `\`libs/${m}/**\` is imported only by \`apps/**\`.`)];
+  const rules = ['Each `libs/*` is free of import cycles.', 'Each `libs/*` is independent.', '`libs/**` does not import dev dependencies.', ...['db', 'db-client', 'ui'].map((m) => `\`libs/${m}/**\` is imported only by \`apps/**\`.`)];
   assert.deepEqual(md.statements.map((s) => s.text), rules);
 
   mkdirSync(join(repo, 'docs', 'adr'), { recursive: true });
@@ -74,7 +74,9 @@ test('the same tree at another commit gives the same text: cited imports are ord
 test('#209 a package allowlist per module, by package name and with built-ins as node:*', () => {
   const r2 = join(dir, 'pkgs');
   mkdirSync(join(r2, 'src', 'a'), { recursive: true }); mkdirSync(join(r2, 'src', 'b'));
-  writeFileSync(join(r2, 'package.json'), JSON.stringify({ name: 'x', dependencies: { lodash: '4' } }));
+  writeFileSync(join(r2, 'package.json'), JSON.stringify({ name: 'x', dependencies: { lodash: '4' }, devDependencies: { vitest: '1' } }));
+  mkdirSync(join(r2, 'src', 'c'));
+  writeFileSync(join(r2, 'src', 'c', 'z.spec.ts'), "import { it } from 'vitest';\nexport const z = it;\n");
   writeFileSync(join(r2, 'src', 'a', 'x.ts'), "import fp from 'lodash/fp';\nimport { readFileSync } from 'node:fs';\nexport const x = [fp, readFileSync];\n");
   writeFileSync(join(r2, 'src', 'b', 'y.ts'), "import { x } from '../a/x';\nexport const y = x;\n");
   git(r2, ['init', '-q']); git(r2, ['add', '-A']); git(r2, ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'x']);
@@ -84,4 +86,5 @@ test('#209 a package allowlist per module, by package name and with built-ins as
   assert.deepEqual(md.uninterpreted, {});
   assert.ok(md.statements.some((st) => st.text === '`src/a/**` may only import packages `lodash` and `node:*`.'), r.stdout);
   assert.ok(!md.statements.some((st) => st.text.startsWith('`src/b/**` may only import packages')), 'no package, no allowlist');
+  assert.match(r.stdout, /- `src\/\*\*` does not import dev dependencies: src\/c\/z\.spec\.ts imports dev dependencies: Imports package vitest \(static import\), only a devDependency in package\.json\./);
 });
