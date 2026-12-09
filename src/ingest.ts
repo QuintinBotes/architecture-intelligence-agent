@@ -428,8 +428,10 @@ export function addWikiVersion(b: Builder, instance: string, v: WikiVersion, cap
     b.addSpan(span);
     // A configuration rule (#92) names a repository path or glob and a literal key or package, never a mapped entity.
     const config = st.predicate === 'declares-key' || st.predicate === 'shares';
-    const subject = config ? ent(`path:${st.subject}`, 'path', st.subject) : resolveName(st.subject);
-    const object = config ? st.object : st.predicate === 'owned_by' ? ent(`team:${st.object}`, 'team', st.object) : resolveName(st.object);
+    // A waiver (#127) names a rule ID and a path glob, never a mapped entity.
+    const waiver = st.predicate === 'waives';
+    const subject = config ? ent(`path:${st.subject}`, 'path', st.subject) : waiver ? ent(`rule:${st.subject}`, 'rule', st.subject) : resolveName(st.subject);
+    const object = config || waiver ? st.object : st.predicate === 'owned_by' ? ent(`team:${st.object}`, 'team', st.object) : resolveName(st.object);
     const lim: string[] = [];
     if (object.startsWith('unresolved:') || subject.startsWith('unresolved:')) lim.push('Names an entity with no reviewed mapping');
     if (object.startsWith('ambiguous:') || subject.startsWith('ambiguous:')) lim.push('Names an entity more than one reviewed mapping claims; requires review');
@@ -437,7 +439,10 @@ export function addWikiVersion(b: Builder, instance: string, v: WikiVersion, cap
       kind: 'declared', subject, predicate: st.predicate, object,
       state: isDecision ? 'target' : 'current', env: st.env ?? 'unspecified',
       validFrom: isDecision ? dateStart(md.targetDate) : null, validTo: null, evidence: [span.id], premises: [], limitations: lim,
-      attrs: { approval: status, ...(st.style ? { style: st.style } : {}), ...st.settings, ...(md.targetDate ? { targetDate: md.targetDate } : {}) },
+      attrs: {
+        approval: status, ...(st.style ? { style: st.style } : {}), ...st.settings, ...(md.targetDate ? { targetDate: md.targetDate } : {}),
+        ...(st.ruleId ? { ruleId: st.ruleId } : {}), ...(st.severity ? { severity: st.severity } : {}),
+      },
       createdBy: MD_PARSER,
     });
   }

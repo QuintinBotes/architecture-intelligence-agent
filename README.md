@@ -56,12 +56,16 @@ HTTP binds 127.0.0.1 only, takes JSON bodies up to 64 KiB, answers within 10 s (
 
 | Gap row | SARIF | Exit |
 |---|---|---|
-| `changed`, `added-to-target`, target due or undated | `kind: fail`, `level: error` | 1 |
-| the same, target date not yet due | `kind: fail`, `level: warning` | 0 |
+| `changed`, `added-to-target`, MUST (the default), target due or undated | `kind: fail`, `level: error` | 1 |
+| the same, target date not yet due, or a SHOULD rule | `kind: fail`, `level: warning` | 0 |
+| the same, a MAY rule | `kind: fail`, `level: note` | 0 |
+| the same, covered by an accepted waiver before its review date | `level` as above, with an accepted `suppression` | 0 |
 | `retained`, `explicitly-retired` | `kind: pass` | 0 |
 | `not-comparable`, `unresolved-omission`, `disputed`, `open-question` | `kind: review`, never a pass | 0 |
 
-Each rule also gets a baseline status: `holds` (every row passes), `aspirational` (the source breaks it, so it states a target, not the code) or `unverifiable` (some file could not be decided). Two more outputs carry it:
+A decision sentence may carry a stable ID and severity, `Rule SET-1 (MUST): checkout publishes SettlementRequested.`; the ID is the SARIF `ruleId`. An accepted record may waive it for some paths, in one sentence: `Waives SET-1 for checkout/** until 2027-06-30, owned by team-checkout: the queue client ships in Q2.` After its review date the waiver has expired and the failure counts again.
+
+Each rule also gets a baseline status: `holds` (every row passes), `aspirational` (the source breaks it, so it states a target, not the code), `waived` (it breaks only where a live waiver allows) or `unverifiable` (some file could not be decided). Two more outputs carry it:
 
 - `--format facts`: one JSON fact per rule for a scorecard, `pass`, `fail` or `unknown` (never counted as a pass), with its evidence handles.
 - `--format rules --out .claude/rules/archintel`: one path-scoped Claude Code rules file per rule, with `paths:` from the rule's glob or the directories of the code it cites, the rule as the decision record states it, its status and the cited lines. A rule with no path is left out, never written without `paths`. The directory is replaced as a whole and must be one `archintel` created.
