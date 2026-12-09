@@ -488,7 +488,7 @@ export function addMarkdownClaims(b: Builder, rev: Revision, text: string, md: R
     };
     b.addSpan(span);
     // A configuration rule (#92) names a repository path or glob and a literal key or package, never a mapped entity.
-    const config = ['declares-key', 'shares', 'forbids-import', 'allows-imports', 'allows-importers', 'independent', 'layers', 'acyclic'].includes(st.predicate);
+    const config = ['declares-key', 'shares', 'forbids-import', 'forbids-reach', 'allows-imports', 'allows-importers', 'independent', 'layers', 'acyclic'].includes(st.predicate);
     // A waiver (#127) names a rule ID and a path glob, never a mapped entity.
     const waiver = st.predicate === 'waives';
     const subject = config ? ent(`path:${st.subject}`, 'path', st.subject) : waiver ? ent(`rule:${st.subject}`, 'rule', st.subject) : resolveName(st.subject);

@@ -129,3 +129,20 @@ test('inbound allowlist (import-linter `protected`, ArchUnit `onlyBeAccessed`): 
   assert.match(rows[2].baseline.text, /^No file outside libs\/ui\/\*\* and apps\/admin\/\*\* imports a file matching libs\/ui\/\*\*, among 7 read in full\.$/);
   assert.match(rows[3].baseline.text, /apps\/api\/app\.py, apps\/web\/src\/main\.ts/, 'manifests are no importers; partly read code is');
 });
+
+test('#168 transitive: "does not reach" cites one import per hop; it holds only when every file reached was read in full', () => {
+  assert.deepEqual(extractMarkdown('## Decision\n\nRule R-1 (MUST): `apps/**` does not reach `libs/db/**`.').statements.map((s) => [s.subject, s.predicate, s.object]), [['apps/**', 'forbids-reach', 'libs/db/**']]);
+  const corpus = run.ingest.corpus, ids = scenarioSnapshots(run.ingest, corpus);
+  const base = corpus.claims.find((k) => k.predicate === 'forbids-import' && k.attrs.ruleId === 'IMP-1')!;
+  const rule = (id: string, subject: string, object: string) => ({ ...base, id, subject: `path:${subject}`, predicate: 'forbids-reach', object, attrs: { ...base.attrs, ruleId: id } });
+  const added = [rule('re-1', 'pkgs/c/**', 'pkgs/b/**'), rule('re-2', 'pkgs/b/**', 'pkgs/c/**'), rule('re-3', 'apps/web/**', 'pkgs/**')];
+  const rows = compare({ ...corpus, claims: [...corpus.claims, ...added] }, ids.baseline!, ids.target!, run.ingest.scenario.asOf)
+    .filter((r) => r.target.claimIds.some((id) => id.startsWith('re-')));
+  assert.deepEqual(rows.map((r) => [r.classification, r.subject, r.baseline.claimIds.length]), [
+    ['changed', 'pkgs/c/index.ts reaches pkgs/b/index.ts', 2], // no direct import: c imports a, a imports b
+    ['retained', 'apps/web/** does not reach pkgs/**', 1], // libs/db/index.ts, reached and read in full
+    ['retained', 'pkgs/b/** does not reach pkgs/c/**', 2], // b and a, everything reached
+    ['not-comparable', 'apps/web/** does not reach pkgs/**: files not read in full', 1], // main.ts: an unresolved import could reach it
+  ]);
+  assert.equal(rows[0].baseline.text, 'Reaches pkgs/b/index.ts through 2 imports: pkgs/c/index.ts imports pkgs/a/index.ts; pkgs/a/index.ts imports pkgs/b/index.ts.');
+});
