@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // archintel: read-only Architecture Intelligence Agent. Errors shown here never name hidden items.
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -56,6 +56,9 @@ const USAGE = `usage: archintel <command>
       cite --handle <span> --purpose <retrieve|cite|export>
       query step only: template-only review workflows on the authorized view, rechecked before
       output; JSON on stdout, or files under --out for migrate and views; spawns no process
+  check --ledger <dir|postgres-url> --authority <file> (--token <file> --jwks <file> | --principal <name>) [--out <file>] [--tombstones <file>]
+      query step only: every rule in the run's target against its baseline on the authorized view, as SARIF 2.1.0
+      (stdout, or --out); exit 1 when a rule whose target is due fails; undecidable rows are review, never pass
   serve --ledger <dir|postgres-url> --authority <file> --jwks <file> [--port <n>] [--tombstones <file>]
       local HTTP API on 127.0.0.1: POST /v1/<operation> with a bearer token; query operations only
   mcp --ledger <dir|postgres-url> --authority <file> --jwks <file> (--token-file <file> | env ARCHINTEL_TOKEN) [--tombstones <file>]
@@ -228,6 +231,20 @@ async function main(argv: string[]): Promise<number> {
         process.stdout.write(`wrote ${Object.keys(result.files).length} files to ${v.out}\n`);
       } else process.stdout.write(stableStringify(result));
     });
+  }
+  if (cmd === 'check') {
+    const v = opt(rest, ['ledger', 'authority', 'principal', 'token', 'jwks', 'out', 'tombstones']);
+    need(v, ['ledger', 'authority'], true);
+    const { check } = await import('./workflows/check.ts');
+    let errors = 0;
+    await audited(v, 'compareSnapshots', async (r) => {
+      const res = await check(r);
+      errors = res.errors;
+      if (v.out) writeFileSync(v.out, stableStringify(res.sarif));
+      else process.stdout.write(stableStringify(res.sarif));
+      process.stderr.write(`check: ${res.errors} failing, ${res.warnings} not yet due, ${res.review} to review, ${res.passed} passing\n`);
+    });
+    return errors ? 1 : 0;
   }
   if (cmd === 'catalog') {
     const [sub, ...r] = rest;
