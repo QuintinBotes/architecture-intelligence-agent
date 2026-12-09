@@ -1,6 +1,8 @@
 # Architecture Intelligence Agent
 
-A read-only, permission-aware architecture analyst. It turns pinned source evidence into review packets (current and target views, a gap ledger, a proposal and a Proposed ADR) where every factual statement resolves to an authorized evidence span. Design: [`docs/`](docs/README.md). Toolchain and reuse: [ADR-011](docs/adrs/011-toolchain-and-reuse.md).
+A deterministic architecture rule checker with citations; no model runs by default. It reads the rules your decision records declare, checks them against code facts extracted by [Proofmesh](https://github.com/QuintinBotes/proofmesh), and says for each rule whether the source keeps it, breaks it or cannot show either, citing the line that says so.
+
+It is read-only and permission-aware. It turns pinned source evidence into review packets (current and target views, a gap ledger, a proposal and a Proposed ADR) where every factual statement resolves to an authorized evidence span. Design: [`docs/`](docs/README.md). Toolchain and reuse: [ADR-011](docs/adrs/011-toolchain-and-reuse.md).
 
 Status: **M1 (offline evidence-to-gap slice) passes.** Later milestones are in progress; see [traceability](docs/traceability.md). Nothing here is approved for live data.
 
