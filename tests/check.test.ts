@@ -141,7 +141,7 @@ test('#147 ratchet: baselineState against a previous run; only a new or changed 
   const { ratchet } = await import('../src/workflows/check.ts');
   const due = await check(ctx('2030-01-01T00:00:00Z'));
   assert.equal(due.errors, 1);
-  const fps = results(due.sarif).map((x) => x.fingerprints['archintel/v1']);
+  const fps = results(due.sarif).map((x) => x.fingerprints['archintel/v2']);
   assert.ok(fps.every((f) => /^sha256:/.test(f)) && new Set(fps).size === fps.length, 'one stable fingerprint per result');
   const same = ratchet(due.sarif, due.sarif);
   assert.deepEqual([same.newErrors, same.counts], [0, { new: 0, unchanged: 3, updated: 0, absent: 0 }], 'a known violation does not fail a ratcheted run');
@@ -150,12 +150,16 @@ test('#147 ratchet: baselineState against a previous run; only a new or changed 
   const notYetDue = await check(ctx());
   const moved = ratchet(due.sarif, notYetDue.sarif);
   assert.deepEqual([moved.newErrors, moved.counts.updated], [1, 1], 'a warning that became an error is changed and counts');
-  const fixed = ratchet(notYetDue.sarif, { ...due.sarif, runs: [{ ...(due.sarif as any).runs[0], results: [...results(due.sarif), { ...results(due.sarif)[0], fingerprints: { 'archintel/v1': 'sha256:gone' } }] }] });
+  const fixed = ratchet(notYetDue.sarif, { ...due.sarif, runs: [{ ...(due.sarif as any).runs[0], results: [...results(due.sarif), { ...results(due.sarif)[0], fingerprints: { 'archintel/v2': 'sha256:gone' } }] }] });
   assert.equal(fixed.counts.absent, 1);
   assert.equal(results(fixed.sarif).at(-1)!.baselineState, 'absent', 'a fixed violation is listed as absent');
   const other = { ...due.sarif, runs: [{ ...(due.sarif as any).runs[0], properties: { ...(due.sarif as any).runs[0].properties, baselineScope: 'git-z/elsewhere' } }] };
   assert.throws(() => ratchet(due.sarif, other), /baseline SARIF is from another source \(git-z\/elsewhere\)/);
   assert.throws(() => ratchet(due.sarif, {}), /not an archintel check run/);
+  // #178: results are grouped per importing file since v2, so a v1 baseline is refused, not read as all new.
+  const v1 = { ...due.sarif, runs: [{ ...(due.sarif as any).runs[0], results: results(due.sarif).map((x) => ({ ...x, fingerprints: { 'archintel/v1': x.fingerprints['archintel/v2'] } })) }] };
+  assert.throws(() => ratchet(due.sarif, v1), /no archintel\/v2 fingerprints: an older archintel wrote it/);
+  assert.equal(ratchet(due.sarif, empty).counts.new, 3, 'an empty baseline is no older version');
 });
 
 test('#147 CLI: --fail-on new needs --baseline-sarif; a run against itself reports nothing new', () => {

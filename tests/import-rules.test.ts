@@ -73,9 +73,9 @@ test('gap rows: a violation per import, one held row, one row for files not read
   const ids = scenarioSnapshots(run.ingest, run.ingest.corpus);
   const rows = compare(run.ingest.corpus, ids.baseline!, ids.target!, run.ingest.scenario.asOf);
   assert.deepEqual(rows.map((r) => [r.classification, r.subject, r.baseline.claimIds.length]), [
-    ['changed', 'apps/report/src/view.ts imports libs/db/types.ts', 1], // IMP-2 and IMP-3 (#148 allowlist)
-    ['changed', 'apps/report/src/view.ts imports libs/db/types.ts', 1],
-    ['changed', 'apps/web/src/main.ts imports libs/db/index.ts', 1],
+    ['changed', 'apps/report/src/view.ts imports libs/db/**', 1], // IMP-2; #178: one row per importing file and target group
+    ['changed', 'apps/report/src/view.ts imports outside libs/ui/**', 1], // IMP-3 (#148 allowlist)
+    ['changed', 'apps/web/src/main.ts imports libs/db/**', 1],
     ['changed', 'import cycle among pkgs/a, pkgs/b', 2], // #149: pkgs/c imports a but is in no cycle
     ['retained', 'apps/admin/** does not import libs/db/**', 1],
     ['retained', 'apps/admin/** may only import libs/db-client/**, libs/ui/**', 1],
@@ -120,8 +120,8 @@ test('inbound allowlist (import-linter `protected`, ArchUnit `onlyBeAccessed`): 
   const rows = compare({ ...corpus, claims: [...corpus.claims, ...added] }, ids.baseline!, ids.target!, run.ingest.scenario.asOf)
     .filter((r) => r.target.claimIds.some((id) => id.startsWith('in-')));
   assert.deepEqual(rows.map((r) => [r.classification, r.subject, r.baseline.claimIds.length]), [
-    ['changed', 'apps/report/src/view.ts imports libs/db/types.ts', 1],
-    ['changed', 'apps/web/src/main.ts imports libs/db/index.ts', 1],
+    ['changed', 'apps/report/src/view.ts imports libs/db/**', 1],
+    ['changed', 'apps/web/src/main.ts imports libs/db/**', 1],
     ['retained', 'libs/ui/** is imported only by apps/admin/**', 7], // every other file a language adapter read
     ['not-comparable', 'libs/db/** is imported only by libs/db-client/**: files not read in full', 2],
     ['not-comparable', 'libs/ui/** is imported only by apps/admin/**: files not read in full', 2],
@@ -157,8 +157,8 @@ test('#167 entry point: from outside a module only its entry file is imported; i
   const rows = compare({ ...corpus, claims: [...corpus.claims, ...added] }, ids.baseline!, ids.target!, run.ingest.scenario.asOf)
     .filter((r) => r.target.claimIds.some((id) => id.startsWith('en-')));
   assert.deepEqual(rows.map((r) => [r.classification, r.subject, r.baseline.claimIds.length]), [
-    ['changed', 'apps/admin/src/page.ts imports libs/ui/button.ts', 1],
-    ['changed', 'apps/report/src/view.ts imports libs/db/types.ts', 1], // libs/db/index.ts from web and libs/db-client/index.ts from admin pass
+    ['changed', 'apps/admin/src/page.ts imports libs/ui', 1], // the target module
+    ['changed', 'apps/report/src/view.ts imports libs/db', 1], // libs/db/index.ts from web and libs/db-client/index.ts from admin pass
     ['retained', 'each pkgs/* is imported only through its index.ts', 9],
     ['not-comparable', 'each libs/* is imported only through its index.ts: files not read in full', 2],
     ['not-comparable', 'each pkgs/* is imported only through its index.ts: files not read in full', 2],

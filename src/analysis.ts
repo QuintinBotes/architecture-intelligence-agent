@@ -207,7 +207,7 @@ function importRows(view: Corpus, baseline: Snapshot, B: Claim[], tDecl: Claim[]
   const unknowns = ['Imports Proofmesh did not resolve, and code loaded without an import, are not checked'];
   const rows: GapRow[] = [];
   for (const rule of rules) {
-    const { what, held, inScope, breaks, governed } = importRule(rule);
+    const { what, held, inScope, breaks, governed, group } = importRule(rule);
     const target = { text: `${what}, per ${targetText(rule)}.`, claimIds: [rule.id] };
     const row = (key: string, subject: string, classification: GapClass, baseline: GapRow['baseline'], verdict: string, nextAction: string): GapRow =>
       ({ id: hid('gap', rule.id, key), subject, classification, baseline, target, verdict, nextAction, unknowns });
@@ -279,10 +279,13 @@ function importRows(view: Corpus, baseline: Snapshot, B: Claim[], tDecl: Claim[]
       pushHeldAndOpen(cycles.length > 0);
       continue;
     }
+    // #178: one row per importing file and target group (a module, a layer, or the rule's object), citing each import:
+    // bounded by files, not imports, and a new file or a new target module is still a new row for the ratchet.
     const broken = imports.filter((k) => breaks(path(k.subject), path(k.object), k.attrs.kind));
-    for (const k of broken) {
-      rows.push(row(k.id, `${path(k.subject)} imports ${path(k.object)}`, 'changed', { text: `Imports ${path(k.object)} (${(k.attrs.kind ?? 'static').replace('_', '-')} import).`, claimIds: [k.id] },
-        `Not satisfied in source. ${dueText(rule)}`, 'Ask the owner of the file whether the rule applies to it, then remove the import or change the rule.'));
+    const imp = (k: Claim) => `${path(k.object)} (${(k.attrs.kind ?? 'static').replace('_', '-')} import)`;
+    for (const [key, ks] of Map.groupBy(broken, (k) => `${path(k.subject)} imports ${group(path(k.object))}`)) {
+      rows.push(row(key, key, 'changed', { text: ks.length === 1 ? `Imports ${imp(ks[0])}.` : `${ks.length} imports: ${ks.map(imp).join('; ')}.`, claimIds: ks.map((k) => k.id) },
+        `Not satisfied in source. ${dueText(rule)}`, 'Ask the owner of the file whether the rule applies to it, then remove the imports or change the rule.'));
     }
     pushHeldAndOpen(broken.length > 0);
   }
@@ -314,50 +317,51 @@ const globs = (list: string) => list.split(', ').filter(Boolean);
  * breaks it, and how to say it holds. Forms follow import-linter and dependency-cruiser: forbidden, allowlist,
  * independence of siblings and layers.
  */
-function importRule(rule: Claim): { what: string; held: string; inScope: (f: string) => boolean; breaks: (from: string, to: string, kind?: string) => boolean; governed?: (f: string) => boolean } {
+type ImportRule = { what: string; held: string; inScope: (f: string) => boolean; breaks: (from: string, to: string, kind?: string) => boolean; governed?: (f: string) => boolean; group: (to: string) => string };
+function importRule(rule: Claim): ImportRule {
   const from = rule.subject.slice('path:'.length), fromRe = globRegExp(from);
   if (rule.predicate === 'allows-importers') {
     // Inbound (import-linter `protected`, ArchUnit `onlyBeAccessed`): only the listed paths, and the path itself, import it.
     const ok = globs(rule.object).map(globRegExp), allowed = (f: string) => fromRe.test(f) || ok.some((re) => re.test(f));
     return { what: `${from} is imported only by ${rule.object}`, held: `No file outside ${from} and ${rule.object} imports a file matching ${from}`, inScope: (f) => !allowed(f),
-      breaks: (a, b) => fromRe.test(b) && !allowed(a), governed: (f) => fromRe.test(f) };
+      breaks: (a, b) => fromRe.test(b) && !allowed(a), governed: (f) => fromRe.test(f), group: () => from };
   }
   if (rule.predicate === 'allows-imports') {
     // Imports inside the governed path itself are always allowed.
     const ok = globs(rule.object).map(globRegExp);
     return { what: `${from} may only import ${rule.object}`, held: `No file matching ${from} imports outside ${rule.object}`, inScope: (f) => fromRe.test(f),
-      breaks: (a, b) => fromRe.test(a) && !fromRe.test(b) && !ok.some((re) => re.test(b)) };
+      breaks: (a, b) => fromRe.test(a) && !fromRe.test(b) && !ok.some((re) => re.test(b)), group: () => `outside ${rule.object}` };
   }
   if (rule.predicate === 'entry-point') {
     // #167 (Tach interfaces, import-linter private_modules), at file level: from outside a module, only its entry file.
     const moduleOf = moduleIn(from), entry = rule.object;
     return { what: `each ${from} is imported only through its ${entry}`, held: `No file outside a module under ${from.replace(/\/\*$/, '')} imports past its ${entry}`, inScope: () => true,
-      breaks: (a, b) => { const mb = moduleOf(b); return !!mb && moduleOf(a) !== mb && b !== `${mb}/${entry}`; }, governed: (f) => moduleOf(f) !== undefined };
+      breaks: (a, b) => { const mb = moduleOf(b); return !!mb && moduleOf(a) !== mb && b !== `${mb}/${entry}`; }, governed: (f) => moduleOf(f) !== undefined, group: (b) => moduleOf(b) ?? b };
   }
   if (rule.predicate === 'forbids-reach') {
-    return { what: `${from} does not reach ${rule.object}`, held: `No file matching ${from} reaches a file matching ${rule.object} through imports`, inScope: (f) => fromRe.test(f), breaks: () => false };
+    return { what: `${from} does not reach ${rule.object}`, held: `No file matching ${from} reaches a file matching ${rule.object} through imports`, inScope: (f) => fromRe.test(f), breaks: () => false, group: () => rule.object };
   }
   if (rule.predicate === 'acyclic') {
     const moduleOf = moduleIn(from);
-    return { what: `each ${from} is free of import cycles`, held: `No import cycle among the modules under ${from.replace(/\/\*$/, '')}`, inScope: (f) => moduleOf(f) !== undefined, breaks: () => false };
+    return { what: `each ${from} is free of import cycles`, held: `No import cycle among the modules under ${from.replace(/\/\*$/, '')}`, inScope: (f) => moduleOf(f) !== undefined, breaks: () => false, group: (b) => b };
   }
   if (rule.predicate === 'independent') {
     // `dir/*`: each child of dir is a module; one module importing another breaks it (dependency-cruiser's $1).
     const dir = from.replace(/\/\*$/, ''), moduleOf = moduleIn(from);
     return { what: `each ${from} is independent`, held: `No module under ${dir} imports another`, inScope: (f) => moduleOf(f) !== undefined,
-      breaks: (a, b) => { const ma = moduleOf(a), mb = moduleOf(b); return !!ma && !!mb && ma !== mb; } };
+      breaks: (a, b) => { const ma = moduleOf(a), mb = moduleOf(b); return !!ma && !!mb && ma !== mb; }, group: (b) => moduleOf(b) ?? b };
   }
   if (rule.predicate === 'layers') {
     // Top to bottom: a layer may import those below it, never one above.
     const layers = globs(rule.object).map(globRegExp);
     const layerOf = (f: string) => layers.findIndex((re) => re.test(f));
     return { what: `layers, top to bottom: ${rule.object}`, held: 'No layer imports a layer above it', inScope: (f) => layerOf(f) >= 0,
-      breaks: (a, b) => layerOf(a) >= 0 && layerOf(b) >= 0 && layerOf(a) > layerOf(b) };
+      breaks: (a, b) => layerOf(a) >= 0 && layerOf(b) >= 0 && layerOf(a) > layerOf(b), group: (b) => globs(rule.object)[layerOf(b)] ?? b };
   }
   const toRe = globRegExp(rule.object);
   const typesOk = rule.attrs.except === 'type_only'; // #151: an import only of types does not break the rule
   return { what: `${from} does not import ${rule.object}${typesOk ? ' except type-only imports' : ''}`, held: `No file matching ${from} imports a file matching ${rule.object}`,
-    inScope: (f) => fromRe.test(f), breaks: (a, b, kind) => fromRe.test(a) && toRe.test(b) && !(typesOk && kind === 'type_only') };
+    inScope: (f) => fromRe.test(f), breaks: (a, b, kind) => fromRe.test(a) && toRe.test(b) && !(typesOk && kind === 'type_only'), group: () => rule.object };
 }
 const order = (c: GapClass) => ['changed', 'disputed', 'unresolved-omission', 'added-to-target', 'explicitly-retired', 'retained', 'not-comparable', 'open-question'].indexOf(c);
 
