@@ -5,6 +5,7 @@ import { after, before, test } from 'node:test';
 import { compare, globRegExp } from '../src/analysis.ts';
 import { ingestFixture, type FixtureRun } from '../src/demo.ts';
 import { extractMarkdown } from '../src/extract/adr.ts';
+import { importReadStatus } from '../src/extract/proofmesh.ts';
 import { fixturePath } from '../src/ingest.ts';
 import { scenarioSnapshots } from '../src/packet.ts';
 import { check } from '../src/workflows/check.ts';
@@ -164,4 +165,17 @@ test('#167 entry point: from outside a module only its entry file is imported; i
     ['not-comparable', 'each pkgs/* is imported only through its index.ts: files not read in full', 2],
     ['not-comparable', 'each services/* is imported only through its index.ts', 0],
   ]);
+});
+
+test('#176 import read status: code read or partial; no imports only where Proofmesh read the file or knows it is prose, data or binary', () => {
+  const cases: [string | undefined, string | null, string | undefined][] = [
+    ['complete', null, 'complete'], ['partial', null, 'partial'],
+    ['unsupported', null, 'unsupported'], // a manifest or workflow an adapter read
+    ['unsupported', 'no_adapter:.md', 'unsupported'], // proofmesh#1297: prose no adapter reads cannot import code
+    ['unsupported', 'templated:helm', undefined], // T010: nothing from a template
+    ['unsupported', 'excluded:vendor', undefined], ['unsupported', 'no_adapter_run:python', undefined],
+    ['not_run', 'no_adapter:.hs', undefined], // unread source: its imports are unknown
+    [undefined, null, undefined],
+  ];
+  for (const [imports, detail, want] of cases) assert.equal(importReadStatus(imports, detail), want, `${imports} ${detail}`);
 });
