@@ -197,3 +197,13 @@ test('#150: a waiver that matches no failing result, or names no rule, is a revi
     assert.deepEqual([r.waived, r.errors, r.review], [1, 0, 4], 'the matching waiver still applies');
   } finally { await w.cleanup(); rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('#153: the decision record\'s Consequences section is the rule\'s help and its rules file says why', async () => {
+  const r = await check(ctx());
+  const rule = (r.sarif as Record<string, any>).runs[0].tool.driver.rules[0];
+  assert.equal(rule.help.text, 'Checkout no longer waits for settlement. Duplicate delivery must be handled by settlement.');
+  assert.doesNotMatch(rule.help.text, /disregard/i, 'an HTML comment in the record is not text');
+  assert.ok(run.ingest.corpus.spans.some((s) => s.id === rule.properties.helpSpan), 'cited by its section span');
+  assert.match(Object.values(renderRules(r))[0], /\nWhy, from the decision record: Checkout no longer waits for settlement\./);
+  assert.equal(r.rules[0].why?.spanHandle, rule.properties.helpSpan);
+});

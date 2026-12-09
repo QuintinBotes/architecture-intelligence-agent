@@ -84,6 +84,8 @@ Decision records may live in the repository next to the code. Name the directory
 
 To adopt rules on a codebase that already breaks some, ratchet: `--baseline-sarif previous.sarif --fail-on new`. Each result gets a SARIF `baselineState` against the previous run of the same source and target (`new`, `unchanged`, `updated`, or `absent` for a violation since fixed). Only a new or changed due MUST failure exits 1. Results are matched by a fingerprint of the rule and the row's subject, never by line numbers.
 
+A rule's SARIF `help`, and its rules file, carry the decision record's Consequences section, so a reviewer sees why the rule exists.
+
 Each rule also gets a baseline status: `holds` (every row passes), `aspirational` (the source breaks it, so it states a target, not the code), `waived` (it breaks only where a live waiver allows) or `unverifiable` (some file could not be decided). Two more outputs carry it:
 
 - `--format facts`: one JSON fact per rule for a scorecard, `pass`, `fail` or `unknown` (never counted as a pass), with its evidence handles.
