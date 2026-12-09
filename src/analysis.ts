@@ -202,7 +202,10 @@ export function importRows(view: Corpus, baseline: Snapshot, B: Claim[], tDecl: 
   if (!rules.length) return [];
   const files = snapshotFiles(view, baseline);
   const path = (id: string) => id.slice(id.indexOf(':') + 1); // a repository path, or a package for `imports-package`
-  const imports = B.filter((k) => k.predicate === 'imports'), packages = B.filter((k) => k.predicate === 'imports-package');
+  // By file, target and kind, never by claim ID (which follows the commit): cited imports, cycles, paths and each
+  // result's primary location stay the same while the code does.
+  const site = (k: Claim) => `${k.subject}\0${k.object}\0${k.attrs.kind ?? ''}`, bySite = (a: Claim, b: Claim) => (site(a) < site(b) ? -1 : site(a) > site(b) ? 1 : 0);
+  const imports = B.filter((k) => k.predicate === 'imports').sort(bySite), packages = B.filter((k) => k.predicate === 'imports-package').sort(bySite);
   const reads = new Map(B.filter((k) => k.predicate === 'imports-read').map((k) => [path(k.subject), k]));
   const unknowns = ['Imports Proofmesh did not resolve, and code loaded without an import, are not checked'];
   const rows: GapRow[] = [];
