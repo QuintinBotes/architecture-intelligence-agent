@@ -71,6 +71,8 @@ node src/cli.ts check --ledger l --authority fixtures/checkout/authority.json --
 node src/cli.ts check --ledger l --authority fixtures/checkout/authority.json --principal reviewer --format rules --out .claude/rules/archintel
 ```
 
+Recipes for CI, coding agents, an agent factory, refactoring proofs and scorecards: [`docs/recipes.md`](docs/recipes.md).
+
 ## Dogfooding
 
 Proofmesh and the memory plugin are used here and their gaps are fixed upstream, not worked around: [Proofmesh feedback](docs/proofmesh-feedback.md), [memory feedback](docs/memory-plugin-feedback.md). Unknot pattern cards are vendored read-only in `vendor/unknot`.
