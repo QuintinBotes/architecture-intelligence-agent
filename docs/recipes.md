@@ -16,6 +16,8 @@ Run `check` after sync and upload the SARIF. A rule whose target date has passed
   with: { sarif_file: archintel.sarif, category: archintel }
 ```
 
+On a codebase that already breaks some rules, gate only on new violations. Keep the main branch's SARIF as an artifact and pass it to the pull request's run: `--baseline-sarif main.sarif --fail-on new`. Known violations stay visible as `unchanged`, fixed ones show as `absent`, and only a new or changed due MUST failure blocks the merge.
+
 Reviewers, human or a review bot reading code-scanning alerts, then see each result on its line, with the decision record as a related location. They do not need to work out the architecture again.
 
 ## Rules that coding agents load by themselves

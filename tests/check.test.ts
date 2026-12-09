@@ -136,3 +136,40 @@ test('#127 check: the record\'s rule ID; an accepted waiver suppresses a due fai
     assert.deepEqual([results(before.sarif)[0].level, before.errors], ['warning', 0], 'not yet due');
   } finally { await w.cleanup(); rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('#147 ratchet: baselineState against a previous run; only a new or changed due failure counts; another scope is refused', async () => {
+  const { ratchet } = await import('../src/workflows/check.ts');
+  const due = await check(ctx('2030-01-01T00:00:00Z'));
+  assert.equal(due.errors, 1);
+  const fps = results(due.sarif).map((x) => x.fingerprints['archintel/v1']);
+  assert.ok(fps.every((f) => /^sha256:/.test(f)) && new Set(fps).size === fps.length, 'one stable fingerprint per result');
+  const same = ratchet(due.sarif, due.sarif);
+  assert.deepEqual([same.newErrors, same.counts], [0, { new: 0, unchanged: 3, updated: 0, absent: 0 }], 'a known violation does not fail a ratcheted run');
+  const empty = { ...due.sarif, runs: [{ ...(due.sarif as any).runs[0], results: [] }] };
+  assert.deepEqual([ratchet(due.sarif, empty).newErrors, ratchet(due.sarif, empty).counts.new], [1, 3], 'a violation the previous run did not have is new');
+  const notYetDue = await check(ctx());
+  const moved = ratchet(due.sarif, notYetDue.sarif);
+  assert.deepEqual([moved.newErrors, moved.counts.updated], [1, 1], 'a warning that became an error is changed and counts');
+  const fixed = ratchet(notYetDue.sarif, { ...due.sarif, runs: [{ ...(due.sarif as any).runs[0], results: [...results(due.sarif), { ...results(due.sarif)[0], fingerprints: { 'archintel/v1': 'sha256:gone' } }] }] });
+  assert.equal(fixed.counts.absent, 1);
+  assert.equal(results(fixed.sarif).at(-1)!.baselineState, 'absent', 'a fixed violation is listed as absent');
+  const other = { ...due.sarif, runs: [{ ...(due.sarif as any).runs[0], properties: { ...(due.sarif as any).runs[0].properties, baselineScope: 'git-z/elsewhere' } }] };
+  assert.throws(() => ratchet(due.sarif, other), /baseline SARIF is from another source \(git-z\/elsewhere\)/);
+  assert.throws(() => ratchet(due.sarif, {}), /not an archintel check run/);
+});
+
+test('#147 CLI: --fail-on new needs --baseline-sarif; a run against itself reports nothing new', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'archintel-ratchet-'));
+  try {
+    const cli = (...a: string[]) => spawnSync(process.execPath, [join(import.meta.dirname, '..', 'src', 'cli.ts'), ...a], { encoding: 'utf8' });
+    assert.match(cli('check', '--ledger', 'L', '--authority', 'A', '--principal', 'reviewer', '--fail-on', 'new').stderr, /--fail-on new needs --baseline-sarif/);
+    assert.match(cli('check', '--ledger', 'L', '--authority', 'A', '--principal', 'reviewer', '--fail-on', 'some').stderr, /--fail-on must be new or all/);
+    assert.equal(cli('ingest-fixture', '--ledger', join(dir, 'ledger')).status, 0);
+    const base = ['check', '--ledger', join(dir, 'ledger'), '--authority', fixturePath('checkout', 'authority.json'), '--principal', 'reviewer'];
+    assert.equal(cli(...base, '--out', join(dir, 'prev.sarif')).status, 0);
+    const r = cli(...base, '--baseline-sarif', join(dir, 'prev.sarif'), '--fail-on', 'new');
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stderr, /against the baseline run, 0 new, 0 changed, 3 unchanged, 0 no longer reported; 0 new failing/);
+    assert.ok(results(JSON.parse(r.stdout)).every((x) => x.baselineState === 'unchanged'));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

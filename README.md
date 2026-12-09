@@ -82,6 +82,8 @@ This is local single-user mode ([ADR-012](docs/adrs/012-local-single-user-mode.m
 
 Decision records may live in the repository next to the code. Name the directory as the scenario's target, `"target": {"instance": "<baseline instance>", "page": "<repo>:docs/adr", "version": "<baseline ref>"}`. Every accepted record in it at that commit is then part of the target, under the repository's own grant.
 
+To adopt rules on a codebase that already breaks some, ratchet: `--baseline-sarif previous.sarif --fail-on new`. Each result gets a SARIF `baselineState` against the previous run of the same source and target (`new`, `unchanged`, `updated`, or `absent` for a violation since fixed). Only a new or changed due MUST failure exits 1. Results are matched by a fingerprint of the rule and the row's subject, never by line numbers.
+
 Each rule also gets a baseline status: `holds` (every row passes), `aspirational` (the source breaks it, so it states a target, not the code), `waived` (it breaks only where a live waiver allows) or `unverifiable` (some file could not be decided). Two more outputs carry it:
 
 - `--format facts`: one JSON fact per rule for a scorecard, `pass`, `fail` or `unknown` (never counted as a pass), with its evidence handles.

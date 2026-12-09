@@ -4,7 +4,7 @@
 import { compare, globRegExp, type GapClass, type GapRow } from '../analysis.ts';
 import type { Claim, Corpus } from '../model.ts';
 import { scenarioSnapshots } from '../packet.ts';
-import { findById, PublicError } from '../util.ts';
+import { findById, PublicError, sha256 } from '../util.ts';
 import { authorized, READ, type WorkflowContext } from './run.ts';
 
 const PASS: GapClass[] = ['retained', 'explicitly-retired'];
@@ -107,6 +107,8 @@ function checkView(ctx: WorkflowContext, view: Corpus): CheckResult {
       ...(primary ? { locations: [primary] } : {}),
       ...(rule && rule.properties.spanHandle !== primary?.properties.spanHandle ? { relatedLocations: [{ id: 0, ...rule, message: { text: r.target.text } }] } : {}),
       partialFingerprints: { gapRow: r.id },
+      // Stable across runs (#147): the rule and what the row is about, never line numbers or evidence IDs.
+      fingerprints: { [FINGERPRINT]: sha256(`${ruleId ?? ''}|${r.subject}`) },
       properties: { classification: r.classification, baseline: r.baseline.text, nextAction: r.nextAction, unknowns: r.unknowns },
     };
   });
@@ -124,11 +126,42 @@ function checkView(ctx: WorkflowContext, view: Corpus): CheckResult {
           properties: { baselineStatus: x.status, severity: x.severity, due: x.due },
         })) } },
         // The scope and commit say whose source this was: `local/<repo>` for a single-user run (ADR-012).
-        properties: { baseline: b.id, baselineScope: b.scope, baselineLabel: b.label, target: t.id, asOf, versions: ctx.ingest.versions },
+        properties: { baseline: b.id, baselineScope: b.scope, baselineLabel: b.label, target: t.id, targetScope: t.scope, asOf, versions: ctx.ingest.versions },
         results,
       }],
     },
   };
+}
+
+const FINGERPRINT = 'archintel/v1';
+type SarifResult = Record<string, any>;
+
+/**
+ * Ratchet against a previous run (#147), as ArchUnit's frozen rules and dependency-cruiser's known violations do:
+ * each result gets a SARIF `baselineState` by fingerprint (`new`, `unchanged`, or `updated` when its kind or level
+ * moved), and each previous result no longer reported is appended as `absent`. `newErrors` counts the error-level
+ * results that are not unchanged. A previous run of another baseline or target scope is refused, never matched.
+ */
+export function ratchet(sarif: Record<string, any>, previous: Record<string, any>): { sarif: Record<string, any>; newErrors: number; counts: Record<'new' | 'unchanged' | 'updated' | 'absent', number> } {
+  const run = sarif.runs[0], prev = previous?.runs?.[0];
+  if (!prev?.properties || !Array.isArray(prev.results)) throw new PublicError('INVALID_REQUEST', 'The baseline SARIF is not an archintel check run.');
+  for (const k of ['baselineScope', 'targetScope'] as const) {
+    if (prev.properties[k] !== run.properties[k]) throw new PublicError('INVALID_REQUEST', `The baseline SARIF is from another ${k === 'baselineScope' ? 'source' : 'target'} (${prev.properties[k] ?? 'unknown'}); it was not compared.`);
+  }
+  const fp = (x: SarifResult) => x.fingerprints?.[FINGERPRINT] as string | undefined;
+  const before = new Map((prev.results as SarifResult[]).filter((x) => fp(x) && x.baselineState !== 'absent').map((x) => [fp(x)!, x]));
+  const counts = { new: 0, unchanged: 0, updated: 0, absent: 0 };
+  const results: SarifResult[] = (run.results as SarifResult[]).map((x) => {
+    const p = before.get(fp(x) ?? '');
+    const baselineState = !p ? 'new' : p.kind === x.kind && p.level === x.level ? 'unchanged' : 'updated';
+    counts[baselineState]++;
+    return { ...x, baselineState };
+  });
+  const now = new Set(results.map(fp));
+  const gone = [...before.values()].filter((x) => !now.has(fp(x))).map((x) => ({ ...x, baselineState: 'absent' }));
+  counts.absent = gone.length;
+  const newErrors = results.filter((x) => x.level === 'error' && !x.suppressions?.length && x.baselineState !== 'unchanged').length;
+  return { sarif: { ...sarif, runs: [{ ...run, results: [...results, ...gone], properties: { ...run.properties, comparedTo: { baseline: prev.properties.baseline, asOf: prev.properties.asOf } } }] }, newErrors, counts };
 }
 
 const MEANING: Record<RuleStatus['status'], string> = {

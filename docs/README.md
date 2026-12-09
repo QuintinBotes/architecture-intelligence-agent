@@ -11,6 +11,7 @@ Design baseline: 2026-12-03. Status: proposed, not approved or implemented. This
 5. [Reuse assessment](reuse-assessment.md), [decision records](adrs/README.md), [evaluation](evaluation.md), [operations](operations.md), [implementation plan](implementation-plan.md), [traceability](traceability.md): how to decide whether to proceed.
 6. [Claude Code handoff](claude-code-handoff.md): goal, paste-ready start prompt, exact first milestone and stopping condition.
 7. [Recipes](recipes.md): using `archintel check` and the MCP server from CI, coding agents, an agent factory, a refactoring proof and a scorecard.
+8. [Conformance tools compared](research-conformance-tools.md): what established architecture checkers do that `check` did not, and the issue for each gap.
 
 ## Provisional assumptions and decision owners
 
