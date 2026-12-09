@@ -209,12 +209,12 @@ export function ingest(input: IngestInput): IngestResult {
       if ((kind !== 'component' && kind !== 'api') || declaredBy.get(s.qualifiedName)!.length > 1) continue;
       const id = catalogId(s.qualifiedName);
       if ([...m.components, ...m.apis].some((x) => x.id === id)) continue; // the reviewed mapping wins
-      // Title is the signature's last field (proofmesh#940), so it runs to the end; a value holding "; " is ambiguous (proofmesh#963).
-      const title = /(?:^|; )title: (.*)$/.exec(s.signature ?? '')?.[1];
+      const sig = signatureFields(s.signature ?? '');
+      const title = sig.title;
       const x = { id, name: title ?? name, aliases: title ? [name, title] : [name] };
       if (kind === 'api') m.apis.push({ ...x, openapi: definition.get(s.qualifiedName) ?? '', provider: provider.has(s.qualifiedName) ? catalogId(provider.get(s.qualifiedName)!) : '' });
       else {
-        const loc = /(?:^|; )location: (.*?)(?:; title: |$)/.exec(s.signature ?? '')?.[1];
+        const loc = sig.location;
         // Only a path inside the repository; '.' (the whole repository) and a URL annotation attribute no code.
         const inRepo = loc && loc !== '.' && !loc.includes(':') && !loc.split('/').includes('..');
         m.components.push({ ...x, paths: inRepo ? [`${loc}/`] : [] });
@@ -489,4 +489,8 @@ export function deriveTargetRules(b: Builder) {
 }
 
 export const loadJson = <T>(path: string): T => JSON.parse(readFileSync(path, 'utf8')) as T;
+/** A build-adapter signature's fields: split at `; ` outside a JSON string, a quoted value decoded (proofmesh FR10092, #963). */
+export const signatureFields = (sig: string): Record<string, string> =>
+  Object.fromEntries([...sig.matchAll(/(?:^|; )(.*?): ("(?:[^"\\]|\\.)*"|[^;]*?)(?=; |$)/gy)].map(([, k, v]) => [k, v.startsWith('"') ? JSON.parse(v) : v]));
+
 export const fixturePath = (...p: string[]) => join(import.meta.dirname, '..', 'fixtures', ...p);
