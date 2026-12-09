@@ -60,7 +60,7 @@ test('ingest: an imports claim per resolved repository import, citing it; an imp
   ]);
   const span = run.ingest.corpus.spans.find((s) => s.id === claims('imports').find((k) => k.object === 'path:libs/db/index.ts')!.evidence[0])!;
   assert.deepEqual(span.selector.lines, [1, 1], 'the import line');
-  // A package import Proofmesh does not resolve (proofmesh#1285) and Python imports leave the file partial; a manifest is no read.
+  // A declared package (react) is read since proofmesh#1285; one the manifest does not declare (left-pad) and Python imports leave the file partial; a manifest is no read.
   assert.deepEqual(Object.fromEntries(claims('imports-read').map((k) => [k.subject, k.object])), {
     'path:apps/admin/src/page.ts': 'read', 'path:apps/api/app.py': 'partial', 'path:apps/report/src/view.ts': 'read', 'path:apps/web/src/main.ts': 'partial',
     'path:libs/db-client/index.ts': 'read', 'path:libs/db/index.ts': 'read', 'path:libs/db/types.ts': 'read', 'path:libs/ui/button.ts': 'read',
@@ -105,7 +105,7 @@ test('check: the due MUST violation fails the run; partial files keep a rule unv
     ['apps/report/**', 'aspirational'], ['apps/report/**', 'aspirational'], ['apps/report/**', 'holds'], ['apps/web/**', 'aspirational'], ['libs/**', 'holds'], ['libs/**', 'holds'], ['pkgs/**', 'aspirational'], ['services/**', 'unverifiable'],
   ], 'a layers rule governs every layer; independence governs its whole directory');
   assert.equal(r.rules.find((x) => x.paths[0] === 'apps/web/**')!.ruleId, 'IMP-1');
-  assert.deepEqual(r.rules.find((x) => x.ruleId === 'IMP-1')!.locations, ['apps/web/src/main.ts#L1-L1', 'apps/web/src/main.ts#L1-L4'], 'the violating import, and the file read only in part');
+  assert.deepEqual(r.rules.find((x) => x.ruleId === 'IMP-1')!.locations, ['apps/web/src/main.ts#L1-L1', 'apps/web/src/main.ts#L1-L5'], 'the violating import, and the file read only in part');
 });
 
 test('inbound allowlist (import-linter `protected`, ArchUnit `onlyBeAccessed`): only the listed paths import the subject', () => {
