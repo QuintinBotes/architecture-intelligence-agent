@@ -10,6 +10,7 @@ Design baseline: 2026-12-03. Status: proposed, not approved or implemented. This
 4. [Pattern catalog](pattern-catalog.md): the architectures the system studies. Catalog entries are not design choices for the agent.
 5. [Reuse assessment](reuse-assessment.md), [decision records](adrs/README.md), [evaluation](evaluation.md), [operations](operations.md), [implementation plan](implementation-plan.md), [traceability](traceability.md): how to decide whether to proceed.
 6. [Claude Code handoff](claude-code-handoff.md): goal, paste-ready start prompt, exact first milestone and stopping condition.
+7. [Recipes](recipes.md): using `archintel check` and the MCP server from CI, coding agents, an agent factory, a refactoring proof and a scorecard.
 
 ## Provisional assumptions and decision owners
 
