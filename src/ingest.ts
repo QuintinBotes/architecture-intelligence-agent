@@ -21,14 +21,20 @@ export interface Mappings {
 export interface Scenario {
   asOf: string; concern: string;
   baseline: { label: string; instance: string; repo: string; ref: string; env: string };
-  target: { label: string; instance: string; page: string; version: number };
+  /** A wiki page version, or (#125) Git ADRs: `instance` the baseline's, `page` `<repo>:<directory>`, `version` the baseline ref or a commit. */
+  target: { label: string; instance: string; page: string; version: number | string };
   impactSubject: string;
 }
 export interface GitSource {
   instance: string; repo: string; path: string; commits: string[];
   /** The source commit when `path` holds a local copy of exactly one (a materialized GitHub pin): revisions and the snapshot are recorded under it. */
   as?: string;
+  /** A directory of Markdown decision records (#125): its accepted ones at each commit form one target snapshot. */
+  adrs?: string;
 }
+/** The ADR directory a scenario's target names in its own baseline repository (#125), if it names one. */
+export const adrDir = (s: Scenario): string | undefined =>
+  s.target.instance === s.baseline.instance && s.target.page.startsWith(`${s.baseline.repo}:`) ? s.target.page.slice(s.baseline.repo.length + 1) : undefined;
 export interface IngestInput {
   git: GitSource[];
   wikiExports: string[];
@@ -147,6 +153,25 @@ export function ingest(input: IngestInput): IngestResult {
         id: snapId, scope: `${src.instance}/${src.repo}`, state: 'current',
         effectiveAt: info.authoredAt, revisionIds: [...revByPath.values()].map((r) => r.rev.id).sort(), label: `${src.repo}@${native.slice(0, 12)}`,
       });
+
+      // Decision records kept with the code (#125): md2 over each Markdown file under the directory, on the same
+      // file revisions and grants; every accepted, unsuperseded one at this commit is part of one target snapshot.
+      if (src.adrs) {
+        const dir = src.adrs.replace(/\/+$/, '');
+        const formed: string[] = [];
+        for (const [path, r] of [...revByPath].sort(([a], [b]) => (a < b ? -1 : 1))) {
+          if (!path.startsWith(`${dir}/`) || !path.endsWith('.md')) continue;
+          const md = extractMarkdown(r.text, b.idsOf);
+          const res = addMarkdownClaims(b, r.rev, r.text, md, `${src.repo}:${path}`);
+          limitations.push(...res.skipped);
+          if (res.skipped.length) r.rev.coverage = 'partial';
+          if (res.formsTarget) formed.push(r.rev.id);
+        }
+        if (formed.length) c.snapshots.push({
+          id: hid('snap', src.instance, src.repo, dir, native, 'adrs'), scope: `${src.instance}/${src.repo}:${dir}`, state: 'target',
+          effectiveAt: info.authoredAt, revisionIds: formed.sort(), label: `${src.repo}:${dir} decision records v${native}`,
+        });
+      }
 
       const pm = extractCommit(src.path, commit, input.proofmeshDataDir, src.repo);
       versions.proofmesh = `build ${proofmeshBuild()}, store ${pm.storeFormat}, export ${pm.exportSchema}, adapters ${pm.adapters.map((a) => `${a.id}@${a.version}`).sort().join(' ')}`;
@@ -405,7 +430,7 @@ export function uniqueLimitations(all: Limitation[]): Limitation[] {
 
 /** One wiki page version: item, revision, section and statement spans, declared statements and snapshot; returns its limitations. */
 export function addWikiVersion(b: Builder, instance: string, v: WikiVersion, capturedAt: string): Limitation[] {
-  const { c, ent, addClaim, resolveName } = b;
+  const { c } = b;
   const nativeId = v.pageId;
   const item = b.itemFor(instance, nativeId, () => {
     // A format-2 audience rides as a second parent so it persists with the item (read in sourceRef).
@@ -423,6 +448,18 @@ export function addWikiVersion(b: Builder, instance: string, v: WikiVersion, cap
   };
   c.revisions.push(rev);
   if (v.isCurrent) item.currentRevision = rev.id;
+  const m = addMarkdownClaims(b, rev, text, md, `${instance}/${nativeId}`);
+  if (m.isDecision && !m.formsTarget) return m.skipped;
+  c.snapshots.push(pageSnapshot(instance, nativeId, v.version, rev, m.isDecision ? 'target' : 'current'));
+  return m.skipped;
+}
+
+/**
+ * md2 over one Markdown revision (a wiki page version, or a Git ADR file #125): section and statement spans,
+ * declared claims and frontmatter claims. A decision forms a target only when accepted and not superseded.
+ */
+export function addMarkdownClaims(b: Builder, rev: Revision, text: string, md: ReturnType<typeof extractMarkdown>, fallbackRef: string): { skipped: Limitation[]; isDecision: boolean; formsTarget: boolean } {
+  const { c, ent, addClaim, resolveName } = b;
   const status = (md.frontmatter.status ?? 'unknown').toLowerCase();
   const isDecision = md.headings.some((h) => /^decision/i.test(h.text));
   const lines = text.split('\n');
@@ -475,7 +512,7 @@ export function addWikiVersion(b: Builder, instance: string, v: WikiVersion, cap
   if (skipped.length) rev.coverage = 'partial';
   // md2 decision records: frontmatter status and supersession links are declared claims on the record.
   const fm = md.frontmatter;
-  const ref = fm.id ?? `${instance}/${nativeId}`;
+  const ref = fm.id ?? fallbackRef;
   const fmClaim = (key: string, predicate: string, object: string) => {
     const line = md.frontmatterLines[key];
     if (!line) return; // key the line scan cannot place (e.g. quoted): no anchor, no claim
@@ -498,12 +535,10 @@ export function addWikiVersion(b: Builder, instance: string, v: WikiVersion, cap
   }
   // Only an accepted decision that does not declare itself superseded forms a target; supersession
   // declared by another accepted record is applied in authorizedView. Conflicting accepted records all stay.
-  if (isDecision && (status !== 'accepted' || refs('superseded-by').length)) return skipped;
-  c.snapshots.push(pageSnapshot(instance, nativeId, v.version, rev, isDecision ? 'target' : 'current'));
-  return skipped;
+  return { skipped, isDecision, formsTarget: isDecision && status === 'accepted' && !refs('superseded-by').length };
 }
 
-export const pageSnapshot = (instance: string, pageId: string, version: number, rev: Revision, state: Snapshot['state']): Snapshot => ({
+export const pageSnapshot = (instance: string, pageId: string, version: number | string, rev: Revision, state: Snapshot['state']): Snapshot => ({
   id: hid('snap', instance, pageId, version), scope: `${instance}/${pageId}`, state, effectiveAt: rev.authoredAt ?? rev.capturedAt, revisionIds: [rev.id], label: `${instance} page ${pageId} v${version}`,
 });
 

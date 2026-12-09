@@ -3,7 +3,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rm
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { FixtureAuthority, type AuthorityConfig } from './authz.ts';
-import { fixturePath, ingest, loadJson, type Ingest, type Mappings, type Scenario } from './ingest.ts';
+import { adrDir, fixturePath, ingest, loadJson, type Ingest, type Mappings, type Scenario } from './ingest.ts';
 import { reviewPacket, type Packet, type PacketRequest } from './packet.ts';
 import { LocalLedger } from './ledger/sqlite.ts';
 import { loadIngest, runRecord, type Ledger } from './ledger/port.ts';
@@ -38,7 +38,7 @@ export async function ingestFixture(fixtureDir = fixturePath('checkout'), opts: 
     cpSync(join(fixtureDir, 'wiki', 'pages'), join(wiki, 'pages'), { recursive: true });
   }
   const result = ingest({
-    git: [{ instance: scenario.baseline.instance, repo: scenario.baseline.repo, path: repo, commits: [B] }],
+    git: [{ instance: scenario.baseline.instance, repo: scenario.baseline.repo, path: repo, commits: [B], adrs: adrDir(scenario) }],
     wikiExports: [wiki],
     mappings: loadJson<Mappings>(join(fixtureDir, 'mappings.json')),
     proofmeshDataDir: opts.proofmeshDataDir ?? join(work, 'proofmesh'),

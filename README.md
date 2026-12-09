@@ -67,6 +67,8 @@ A decision sentence may carry a stable ID and severity, `Rule SET-1 (MUST): chec
 
 Rule forms md2 reads: interactions (`checkout publishes SettlementRequested`, `calls`, `consumes`, `no longer calls`), ownership (`is owned by`), configuration (`Each apps/*/package.json declares federation.name`, `<path> shares react with singleton and eager`) and imports (`apps/web/** does not import libs/db/**`). An import rule fails on each import that breaks it, citing the line. It holds only over files whose imports Proofmesh read in full; any other matching file is `review`. The [support matrix](docs/support-matrix-artifacts.md) lists the details.
 
+Decision records may live in the repository next to the code. Name the directory as the scenario's target, `"target": {"instance": "<baseline instance>", "page": "<repo>:docs/adr", "version": "<baseline ref>"}`. Every accepted record in it at that commit is then part of the target, under the repository's own grant.
+
 Each rule also gets a baseline status: `holds` (every row passes), `aspirational` (the source breaks it, so it states a target, not the code), `waived` (it breaks only where a live waiver allows) or `unverifiable` (some file could not be decided). Two more outputs carry it:
 
 - `--format facts`: one JSON fact per rule for a scorecard, `pass`, `fail` or `unknown` (never counted as a pass), with its evidence handles.

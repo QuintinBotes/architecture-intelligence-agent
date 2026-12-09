@@ -8,7 +8,7 @@ import { FixtureConnector } from '../connectors/fixture.ts';
 import { GithubApi, GithubConnector, materialize, type GithubRepo } from '../connectors/github.ts';
 import { MediaWikiConnector, type MediaWikiConfig } from '../connectors/mediawiki.ts';
 import type { Connector } from '../connectors/port.ts';
-import { baseVersions, ingest, loadJson, pageSnapshot, uniqueLimitations, type Limitation, type Mappings, type Scenario } from '../ingest.ts';
+import { adrDir, baseVersions, ingest, loadJson, pageSnapshot, uniqueLimitations, type Limitation, type Mappings, type Scenario } from '../ingest.ts';
 import { runRecord } from '../ledger/port.ts';
 import type { Corpus } from '../model.ts';
 import { hid, PublicError, sha256, usageError } from '../util.ts';
@@ -71,7 +71,7 @@ export async function liveRunContext(o: WorkerOptions, config: ConnectorConfig, 
     const path = join(work, 'baseline');
     const m = await materialize(o.connector as GithubConnector, scope, Number(baseline.repo), path);
     if (m.upstream !== baseline.ref) throw new PublicError('CONFIG', `The scenario baseline ref must be the commit scope ${scope} synced (${m.upstream})`);
-    const r = ingest({ git: [{ instance: scope, repo: baseline.repo, path, commits: [m.commit], as: m.upstream }], wikiExports: [], mappings: o.mappings, proofmeshDataDir: join(work, 'proofmesh'), capturedAt: o.capturedAt });
+    const r = ingest({ git: [{ instance: scope, repo: baseline.repo, path, commits: [m.commit], as: m.upstream, adrs: adrDir(scenario) }], wikiExports: [], mappings: o.mappings, proofmeshDataDir: join(work, 'proofmesh'), capturedAt: o.capturedAt });
     // Scoped limitations other scopes' syncs recorded (wiki pages) carry over; run-wide lines are this context's own.
     const limitations = uniqueLimitations([...(prev?.limitations ?? []).filter((l) => l.about), ...r.limitations]);
     await ledger.write(tenant, r.corpus, runRecord({ ...r, limitations, versions: { ...versions, ...r.versions }, scenario, baselineCommit: m.upstream }));
