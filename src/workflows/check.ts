@@ -24,6 +24,8 @@ export interface RuleStatus {
   paths: string[];
   /** Cited source lines, `path#Lstart-Lend`. */
   locations: string[];
+  /** The decision record's Consequences section (#153), when the requester can read it: why the rule exists. */
+  why?: { text: string; spanHandle: string };
 }
 export interface CheckResult { sarif: Record<string, unknown>; rules: RuleStatus[]; baseline: string; asOf: string; errors: number; warnings: number; passed: number; review: number; waived: number }
 /** A rule's status from the kinds of its rows: any unwaived failure is aspirational; holds needs a pass and nothing undecided. */
@@ -67,11 +69,18 @@ function checkView(ctx: WorkflowContext, view: Corpus): CheckResult {
     return undefined;
   };
 
+  // The Consequences section of the record a statement is in, from the authorized view's section spans (#153).
+  const consequences = (st: Claim): RuleStatus['why'] => {
+    const rev = findById(view.spans, st.evidence[0] ?? '')?.revisionId;
+    const sec = rev ? view.spans.find((s) => s.revisionId === rev && /^consequences$/i.test(s.selector.heading ?? '') && s.text?.trim()) : undefined;
+    return sec ? { text: sec.text!.replace(/^#+[^\n]*\n/, '').trim().replace(/\s+/g, ' '), spanHandle: sec.id } : undefined;
+  };
+
   // Accepted waivers on the view (#127), by the rule ID they name.
   const waivers = view.claims.filter((k) => k.predicate === 'waives' && (k.attrs.approval === 'accepted' || k.attrs.approval === 'approved'));
   const today = asOf.slice(0, 10);
   const rows = compare(view, b, t, asOf);
-  const rules = new Map<string, { id: string; text: string; severity: RuleStatus['severity']; kinds: Set<string>; due: boolean; rows: number; evidence: Set<string>; paths: Set<string>; locations: Set<string> }>();
+  const rules = new Map<string, { id: string; text: string; severity: RuleStatus['severity']; kinds: Set<string>; due: boolean; rows: number; evidence: Set<string>; paths: Set<string>; locations: Set<string>; why?: RuleStatus['why'] }>();
   const counts = { errors: 0, warnings: 0, passed: 0, review: 0, waived: 0 };
   const used = new Set<string>();
   const results: Record<string, any>[] = rows.map((r) => {
@@ -90,7 +99,7 @@ function checkView(ctx: WorkflowContext, view: Corpus): CheckResult {
     if (active) { counts.waived++; kind = 'waived'; }
     else if (level === 'error') counts.errors++; else if (level === 'warning' || level === 'note') counts.warnings++; else if (kind === 'pass') counts.passed++; else counts.review++;
     if (claimId) {
-      const x = rules.get(ruleId) ?? { id: ruleId, text: r.target.text, severity, kinds: new Set(), due: false, rows: 0, evidence: new Set(), paths: new Set(), locations: new Set() };
+      const x = rules.get(ruleId) ?? { id: ruleId, text: r.target.text, severity, kinds: new Set(), due: false, rows: 0, evidence: new Set(), paths: new Set(), locations: new Set(), why: st && consequences(st) };
       x.kinds.add(kind); x.rows++; x.due ||= due(r);
       for (const l of [primary, rule]) if (l) x.evidence.add(l.properties.spanHandle);
       const subject = byId.get(claimId)?.subject ?? '';
@@ -129,7 +138,7 @@ function checkView(ctx: WorkflowContext, view: Corpus): CheckResult {
   }
   const statuses: RuleStatus[] = [...rules.values()].map((x) => ({
     ruleId: x.id, rule: x.text, severity: x.severity, status: statusOf(x.kinds),
-    due: x.due, rows: x.rows, evidence: [...x.evidence].sort(), paths: [...x.paths].sort(), locations: [...x.locations].sort(),
+    due: x.due, rows: x.rows, evidence: [...x.evidence].sort(), paths: [...x.paths].sort(), locations: [...x.locations].sort(), ...(x.why ? { why: x.why } : {}),
   }));
   return {
     ...counts, rules: statuses, baseline: b.id, asOf,
@@ -138,7 +147,8 @@ function checkView(ctx: WorkflowContext, view: Corpus): CheckResult {
       runs: [{
         tool: { driver: { name: 'archintel', informationUri: 'https://github.com/QuintinBotes/architecture-intelligence-agent', rules: statuses.map((x) => ({
           id: x.ruleId, shortDescription: { text: x.rule }, defaultConfiguration: { level: x.severity === 'must' ? 'error' : x.severity === 'should' ? 'warning' : 'note' },
-          properties: { baselineStatus: x.status, severity: x.severity, due: x.due },
+          ...(x.why ? { help: { text: x.why.text, markdown: `**Why (decision record):** ${x.why.text}` } } : {}),
+          properties: { baselineStatus: x.status, severity: x.severity, due: x.due, ...(x.why ? { helpSpan: x.why.spanHandle } : {}) },
         })) } },
         // The scope and commit say whose source this was: `local/<repo>` for a single-user run (ADR-012).
         properties: { baseline: b.id, baselineScope: b.scope, baselineLabel: b.label, target: t.id, targetScope: t.scope, asOf, versions: ctx.ingest.versions },
@@ -197,6 +207,7 @@ export function renderRules(r: CheckResult): Record<string, string> {
     ['---', 'paths:', ...x.paths.map((p) => `  - ${JSON.stringify(p)}`), '---', '',
       `# Architecture rule ${x.ruleId.length <= 24 ? `${x.ruleId} ` : ''}(${x.severity.toUpperCase()}, archintel)`, '', `> ${x.rule.replace(/\s+/g, ' ')}`, '',
       MEANING[x.status] + (x.status === 'aspirational' ? (x.due ? ' Its target date has passed.' : ' Its target date is not yet due.') : ''), '',
+      ...(x.why ? [`Why, from the decision record: ${x.why.text}`, ''] : []),
       ...(x.locations.length ? ['Cited source:', '', ...x.locations.map((l) => `- \`${l}\``), ''] : []),
       `Checked against baseline \`${r.baseline}\` as of ${r.asOf} by \`archintel check\`. Regenerate with \`archintel check --format rules --out .claude/rules/archintel\`; do not edit by hand.`, ''].join('\n'),
   ]));
