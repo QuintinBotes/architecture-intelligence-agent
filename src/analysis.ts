@@ -208,7 +208,8 @@ function importRows(view: Corpus, baseline: Snapshot, B: Claim[], tDecl: Claim[]
   const rows: GapRow[] = [];
   for (const rule of rules) {
     const from = path(rule.subject), to = rule.object, fromRe = globRegExp(from), toRe = globRegExp(to);
-    const what = `${from} does not import ${to}`;
+    const typesOk = rule.attrs.except === 'type_only'; // #151: an import only of types does not break the rule
+    const what = `${from} does not import ${to}${typesOk ? ' except type-only imports' : ''}`;
     const target = { text: `${what}, per ${targetText(rule)}.`, claimIds: [rule.id] };
     const row = (key: string, subject: string, classification: GapClass, baseline: GapRow['baseline'], verdict: string, nextAction: string): GapRow =>
       ({ id: hid('gap', rule.id, key), subject, classification, baseline, target, verdict, nextAction, unknowns });
@@ -218,9 +219,9 @@ function importRows(view: Corpus, baseline: Snapshot, B: Claim[], tDecl: Claim[]
         'Unknown: no visible file to compare; this does not show the files are absent.', 'Check the path in the rule against the baseline repository.'));
       continue;
     }
-    const broken = imports.filter((k) => fromRe.test(path(k.subject)) && toRe.test(path(k.object)));
+    const broken = imports.filter((k) => fromRe.test(path(k.subject)) && toRe.test(path(k.object)) && !(typesOk && k.attrs.kind === 'type_only'));
     for (const k of broken) {
-      rows.push(row(k.id, `${path(k.subject)} imports ${path(k.object)}`, 'changed', { text: `Imports ${path(k.object)} (${k.attrs.kind ?? 'static'} import).`, claimIds: [k.id] },
+      rows.push(row(k.id, `${path(k.subject)} imports ${path(k.object)}`, 'changed', { text: `Imports ${path(k.object)} (${(k.attrs.kind ?? 'static').replace('_', '-')} import).`, claimIds: [k.id] },
         `Not satisfied in source. ${dueText(rule)}`, 'Ask the owner of the file whether the rule applies to it, then remove the import or change the rule.'));
     }
     const full = matched.filter((f) => reads.get(f)?.attrs.outcome === 'read');

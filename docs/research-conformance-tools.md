@@ -8,7 +8,7 @@ Researched 2026-12-09. Question: what do established architecture conformance ch
 | Allowlist, layers, independence | import-linter (protected, layers, independence contracts); dependency-cruiser (`allowed`, `$1` capture groups); ArchUnit `layeredArchitecture()` | Only `does not import` (#126) | [#148](https://github.com/QuintinBotes/architecture-intelligence-agent/issues/148) |
 | Cycles between modules | ArchUnit `slices().beFreeOfCycles()`; import-linter acyclic siblings; dependency-cruiser `circular` | None | [#149](https://github.com/QuintinBotes/architecture-intelligence-agent/issues/149) |
 | Stale exceptions reported | import-linter `unmatched_ignore_imports_alerting` (default: error) | A waiver that matches nothing is silent | [#150](https://github.com/QuintinBotes/architecture-intelligence-agent/issues/150) |
-| Rules by dependency kind | dependency-cruiser `dependencyTypes` (for example `type-only`) | Kind is recorded on each import claim, but no rule can use it | [#151](https://github.com/QuintinBotes/architecture-intelligence-agent/issues/151) |
+| Rules by dependency kind | dependency-cruiser `dependencyTypes` (for example `type-only`) | Kind is recorded on each import claim, but no rule can use it | [#151](https://github.com/QuintinBotes/architecture-intelligence-agent/issues/151), built |
 | Guidance with a broken rule | import-linter `broken_contract_guidance` | The SARIF rule has a short description only | [#153](https://github.com/QuintinBotes/architecture-intelligence-agent/issues/153) |
 | Rules from a diagram | ArchUnit `adhereToPlantUmlDiagram` | Not planned: archintel reads decision records. Its derived views (ADR-008) go the other way, from evidence to diagram | — |
 
