@@ -42,6 +42,17 @@ Each rule becomes a `.claude/rules/archintel/*.md` file with `paths:` frontmatte
 
 This is how swarm-code-factory can use it: the MCP server as a tool source behind its gateway, and `check` as one of its policy gates.
 
+## A coding agent checks its edit before committing
+
+An agent that has edited files can check them without committing, and see only what its edit broke:
+
+```sh
+archintel check --repo . --out /tmp/head.sarif                      # the rules at HEAD, as they stand
+archintel check --repo . --worktree --baseline-sarif /tmp/head.sarif --fail-on new
+```
+
+The second run checks the working tree, new untracked files included, as a commit archintel makes on HEAD. Nothing in the checkout changes ([ADR-012](adrs/012-local-single-user-mode.md), #200). It exits 1 only for a due MUST failure the edit introduced or changed. A violation already at HEAD is `unchanged` and does not block the agent. The stderr line `against the baseline run, N new …` is the summary to read back. Files ignored by `.gitignore` or by the user's own ignore file are never checked.
+
 ## A refactoring proof obligation
 
 A refactor must not break a rule that held before it. Compare the facts before and after the change:
