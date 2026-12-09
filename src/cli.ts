@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { authorityUnavailable, authorizedView, FixtureAuthority, type AuthorityConfig } from './authz.ts';
 import { ingestFixture, provenance, runDemo, writeOutput } from './demo.ts';
-import { baseVersions, fixturePath, ingest, loadJson, uniqueLimitations, type Ingest, type Scenario } from './ingest.ts';
+import { adrDir, baseVersions, fixturePath, ingest, loadJson, uniqueLimitations, type Ingest, type Scenario } from './ingest.ts';
 import { loadIngest, openLedger, runRecord } from './ledger/port.ts';
 import type { Principal } from './model.ts';
 import { reviewPacket } from './packet.ts';
@@ -174,7 +174,7 @@ async function main(argv: string[]): Promise<number> {
         if (v.scope === instance && job.state === 'done') {
           // The baseline snapshot and Proofmesh code facts at the pinned commit, exactly as ingest-fixture builds them (#51).
           // Rows the worker already holds are skipped; this run context is the latest whichever scope syncs next.
-          const r = ingest({ git: [{ instance, repo, path: join(work, repo), commits: [baselineCommit] }], wikiExports: [], mappings: o.mappings, proofmeshDataDir: join(work, 'proofmesh'), capturedAt: o.capturedAt });
+          const r = ingest({ git: [{ instance, repo, path: join(work, repo), commits: [baselineCommit], adrs: adrDir(scenario) }], wikiExports: [], mappings: o.mappings, proofmeshDataDir: join(work, 'proofmesh'), capturedAt: o.capturedAt });
           const carried = ((await ledger.run(o.tenant))?.limitations ?? []).filter((l) => l.about); // other scopes' page limitations
           await ledger.write(o.tenant, r.corpus, runRecord({ ...r, limitations: uniqueLimitations([...carried, ...r.limitations]), scenario, baselineCommit }));
         } else if (!(await ledger.run(o.tenant))) {

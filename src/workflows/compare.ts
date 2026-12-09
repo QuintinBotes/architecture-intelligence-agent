@@ -37,7 +37,7 @@ function compareView(ctx: WorkflowContext, view: Corpus, req: CompareRequest): C
     throw new PublicError('AMBIGUOUS_MAPPING', 'The evidence was resolved under a different mapping version than requested; it was not compared.');
   }
   const scope = resolveScope(view, req.scope);
-  const B = claimsIn(view, b), T = claimsIn(view, t);
+  const B = claimsIn(view, b).filter((k) => k.state !== 'target'), T = claimsIn(view, t); // Git ADRs sit in the baseline (#125)
   if (!T.some((k) => k.predicate === 'interacts')) throw new PublicError('SCOPE_MISMATCH', EMPTY_TARGET); // nothing compare() can use (#80)
   const mentions = (ks: Claim[]) => new Set(ks.flatMap((k) => [k.subject, k.object]).flatMap((e) => [e, ...expand(e)]));
   if (!mentions(B).has(scope) || !mentions(T).has(scope)) throw SCOPE_MISMATCH();

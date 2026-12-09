@@ -1,0 +1,12 @@
+{
+  "comment": "Fake source authority for the synthetic fixture: the decision records share the repository's grant.",
+  "tenant": "t1",
+  "issuer": "https://idp.x.test",
+  "principals": {
+    "reviewer": {"subject": "sub-0001", "groups": ["eng"], "purposes": ["retrieve", "cite", "export"]},
+    "outsider": {"subject": "sub-0009", "groups": ["contractors"], "purposes": ["retrieve", "cite", "export"]}
+  },
+  "grants": [
+    {"instance": "git-a", "scope": "shop", "groups": ["eng"]}
+  ]
+}

@@ -35,7 +35,8 @@ const styleText = (s: string | undefined) =>
   ({ 'sync-http': 'synchronous HTTP call', sync: 'synchronous call', 'async-event': 'asynchronous event' } as Record<string, string>)[s ?? ''] ?? 'interaction (style unspecified)';
 
 export function compare(view: Corpus, baseline: Snapshot, target: Snapshot, asOf: string): GapRow[] {
-  const B = claimsIn(view, baseline), T = claimsIn(view, target);
+  // Decision records kept in the repository (#125) are in the baseline's revisions; their target claims are not source facts.
+  const B = claimsIn(view, baseline).filter((k) => k.state !== 'target'), T = claimsIn(view, target);
   const rows: GapRow[] = [];
   const tDecl = T.filter((k) => k.kind === 'declared');
   const byId = new Map(view.claims.map((k) => [k.id, k]));

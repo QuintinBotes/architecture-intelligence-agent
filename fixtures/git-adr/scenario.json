@@ -1,0 +1,7 @@
+{
+  "asOf": "2026-12-03T00:00:00Z",
+  "concern": "Did checkout adopt the asynchronous settlement decision recorded in the repository?",
+  "baseline": {"label": "Source baseline at commit B", "instance": "git-a", "repo": "shop", "ref": "B", "env": "source-only"},
+  "target": {"label": "Accepted decision records in docs/adr at commit B", "instance": "git-a", "page": "shop:docs/adr", "version": "B"},
+  "impactSubject": "api:settlement-v1"
+}

@@ -45,7 +45,9 @@ export function scenarioSnapshots(ingest: Ingest, view: Corpus): { baseline: Sna
   return {
     baseline: findSnap((s) => s.scope === `${scenario.baseline.instance}/${scenario.baseline.repo}` && s.revisionIds.length > 0
       && view.revisions.some((r) => s.revisionIds.includes(r.id) && r.nativeRevision === ingest.baselineCommit)),
-    target: findSnap((s) => s.state === 'target' && s.scope === `${scenario.target.instance}/${scenario.target.page}` && s.label.endsWith(`v${scenario.target.version}`)),
+    // A Git ADR target (#125) may name its version by the baseline ref.
+    target: findSnap((s) => s.state === 'target' && s.scope === `${scenario.target.instance}/${scenario.target.page}`
+      && s.label.endsWith(`v${String(scenario.target.version) === scenario.baseline.ref ? ingest.baselineCommit : scenario.target.version}`)),
   };
 }
 
