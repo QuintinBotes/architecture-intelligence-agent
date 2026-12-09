@@ -11,7 +11,24 @@ const PASS: GapClass[] = ['retained', 'explicitly-retired'];
 const FAIL: GapClass[] = ['changed', 'added-to-target'];
 const SCHEMA = 'https://json.schemastore.org/sarif-2.1.0.json';
 
-export interface CheckResult { sarif: Record<string, unknown>; errors: number; warnings: number; passed: number; review: number }
+/**
+ * One rule on the baseline (#128): `holds` when every row it has passes, `aspirational` when the source breaks it
+ * (a target, not a fact), `unverifiable` when no row decides it. `due` is false only before its target date.
+ */
+export interface RuleStatus {
+  ruleId: string; rule: string; status: 'holds' | 'aspirational' | 'unverifiable'; due: boolean; rows: number; evidence: string[];
+  /** Repository globs the rule governs (#129): a configuration rule's own glob, else the directory of each code file its rows cite. */
+  paths: string[];
+  /** Cited source lines, `path#Lstart-Lend`. */
+  locations: string[];
+}
+export interface CheckResult { sarif: Record<string, unknown>; rules: RuleStatus[]; baseline: string; asOf: string; errors: number; warnings: number; passed: number; review: number }
+/** A rule's status from the kinds of its rows: any failure is aspirational; holds needs a pass and nothing undecided. */
+export const statusOf = (kinds: Set<string>): RuleStatus['status'] => (kinds.has('fail') ? 'aspirational' : kinds.has('pass') && !kinds.has('review') ? 'holds' : 'unverifiable');
+/** A scorecard fact per rule (#130): `unknown` is never a pass. */
+export const facts = (r: CheckResult) => r.rules.map((x) => ({
+  ruleId: x.ruleId, rule: x.rule, status: x.status === 'holds' ? 'pass' : x.status === 'aspirational' ? 'fail' : 'unknown', due: x.due, evidence: x.evidence, baseline: r.baseline, asOf: r.asOf,
+}));
 
 export const check = (ctx: WorkflowContext): Promise<CheckResult> => authorized(ctx, READ, (view) => checkView(ctx, view));
 
@@ -47,33 +64,71 @@ function checkView(ctx: WorkflowContext, view: Corpus): CheckResult {
   };
 
   const rows = compare(view, b, t, asOf);
-  const rules = new Map<string, { id: string; shortDescription: { text: string } }>();
+  const rules = new Map<string, { id: string; text: string; kinds: Set<string>; due: boolean; rows: number; evidence: Set<string>; paths: Set<string>; locations: Set<string> }>();
   const counts = { errors: 0, warnings: 0, passed: 0, review: 0 };
   const results = rows.map((r) => {
-    const ruleId = r.target.claimIds[0] ?? r.id; // the target statement; a baseline-only row has none
-    if (!rules.has(ruleId)) rules.set(ruleId, { id: ruleId, shortDescription: { text: r.target.text } });
+    const ruleId = r.target.claimIds[0]; // the target statement; a baseline-only row has none
     const kind = PASS.includes(r.classification) ? 'pass' : FAIL.includes(r.classification) ? 'fail' : 'review';
     const level = kind !== 'fail' ? 'none' : due(r) ? 'error' : 'warning';
     if (level === 'error') counts.errors++; else if (level === 'warning') counts.warnings++; else if (kind === 'pass') counts.passed++; else counts.review++;
     const primary = location(r.baseline.claimIds) ?? location(r.target.claimIds);
     const rule = location(r.target.claimIds);
+    if (r.target.claimIds.length) {
+      const x = rules.get(ruleId) ?? { id: ruleId, text: r.target.text, kinds: new Set(), due: false, rows: 0, evidence: new Set(), paths: new Set(), locations: new Set() };
+      x.kinds.add(kind); x.rows++; x.due ||= due(r);
+      for (const l of [primary, rule]) if (l) x.evidence.add(l.properties.spanHandle);
+      const subject = byId.get(ruleId)?.subject ?? '';
+      // shortcut: a component rule is scoped to the directories of the files cited, not the component's mapped paths; widen when entities carry paths.
+      const file = primary && primary !== rule && !primary.physicalLocation.artifactLocation.uri.includes(':') ? primary.physicalLocation : undefined;
+      // A glob with no slash is root-only in md2 but would match anywhere in Claude Code, so it gets a leading '/'.
+      if (subject.startsWith('path:')) { const g = subject.slice('path:'.length); x.paths.add(g.includes('/') ? g : `/${g}`); }
+      else if (file) x.paths.add(file.artifactLocation.uri.includes('/') ? `${file.artifactLocation.uri.slice(0, file.artifactLocation.uri.lastIndexOf('/'))}/**/*` : file.artifactLocation.uri);
+      if (file) x.locations.add(`${file.artifactLocation.uri}${file.region ? `#L${file.region.startLine}-L${file.region.endLine}` : ''}`);
+      rules.set(ruleId, x);
+    }
     return {
-      ruleId, kind, level, message: { text: `${r.subject}: ${r.verdict}` },
+      ...(ruleId ? { ruleId } : {}), kind, level, message: { text: `${r.subject}: ${r.verdict}` },
       ...(primary ? { locations: [primary] } : {}),
       ...(rule && rule.properties.spanHandle !== primary?.properties.spanHandle ? { relatedLocations: [{ id: 0, ...rule, message: { text: r.target.text } }] } : {}),
       partialFingerprints: { gapRow: r.id },
       properties: { classification: r.classification, baseline: r.baseline.text, nextAction: r.nextAction, unknowns: r.unknowns },
     };
   });
+  const statuses: RuleStatus[] = [...rules.values()].map((x) => ({
+    ruleId: x.id, rule: x.text, status: statusOf(x.kinds),
+    due: x.due, rows: x.rows, evidence: [...x.evidence].sort(), paths: [...x.paths].sort(), locations: [...x.locations].sort(),
+  }));
   return {
-    ...counts,
+    ...counts, rules: statuses, baseline: b.id, asOf,
     sarif: {
       $schema: SCHEMA, version: '2.1.0',
       runs: [{
-        tool: { driver: { name: 'archintel', informationUri: 'https://github.com/QuintinBotes/architecture-intelligence-agent', rules: [...rules.values()] } },
+        tool: { driver: { name: 'archintel', informationUri: 'https://github.com/QuintinBotes/architecture-intelligence-agent', rules: statuses.map((x) => ({ id: x.ruleId, shortDescription: { text: x.rule }, properties: { baselineStatus: x.status, due: x.due } })) } },
         properties: { baseline: b.id, target: t.id, asOf, versions: ctx.ingest.versions },
         results,
       }],
     },
   };
+}
+
+const MEANING: Record<RuleStatus['status'], string> = {
+  holds: 'Holds on the baseline: the source keeps this rule. Keep it that way.',
+  aspirational: 'Aspirational: the baseline source breaks this rule, so it describes a target, not the code as it is. Do not assume the code follows it.',
+  unverifiable: 'Unverifiable on the baseline: not every file it covers could be checked. Do not assume the code follows it.',
+};
+
+/**
+ * Path-scoped Claude Code rules files (#129), one per rule that governs at least one path: `paths:` frontmatter
+ * from the rule's globs, the rule as the decision record states it, its baseline status and the cited lines.
+ * A rule with no path is left out, never written without `paths` (that would load it for every file).
+ */
+export function renderRules(r: CheckResult): Record<string, string> {
+  return Object.fromEntries(r.rules.filter((x) => x.paths.length).map((x) => [
+    `archintel-${x.ruleId.replace(/[^A-Za-z0-9]+/g, '-').slice(-16).replace(/^-/, '')}.md`,
+    ['---', 'paths:', ...x.paths.map((p) => `  - ${JSON.stringify(p)}`), '---', '',
+      '# Architecture rule (archintel)', '', `> ${x.rule.replace(/\s+/g, ' ')}`, '',
+      MEANING[x.status] + (x.status === 'aspirational' ? (x.due ? ' Its target date has passed.' : ' Its target date is not yet due.') : ''), '',
+      ...(x.locations.length ? ['Cited source:', '', ...x.locations.map((l) => `- \`${l}\``), ''] : []),
+      `Checked against baseline \`${r.baseline}\` as of ${r.asOf} by \`archintel check\`. Regenerate with \`archintel check --format rules --out .claude/rules/archintel\`; do not edit by hand.`, ''].join('\n'),
+  ]));
 }
