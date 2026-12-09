@@ -73,7 +73,8 @@ function checkView(ctx: WorkflowContext, view: Corpus): CheckResult {
   const rows = compare(view, b, t, asOf);
   const rules = new Map<string, { id: string; text: string; severity: RuleStatus['severity']; kinds: Set<string>; due: boolean; rows: number; evidence: Set<string>; paths: Set<string>; locations: Set<string> }>();
   const counts = { errors: 0, warnings: 0, passed: 0, review: 0, waived: 0 };
-  const results = rows.map((r) => {
+  const used = new Set<string>();
+  const results: Record<string, any>[] = rows.map((r) => {
     const claimId = r.target.claimIds[0]; // the target statement; a baseline-only row has none
     const st = claimId ? stated(byId.get(claimId)!) : undefined;
     const ruleId = st?.attrs.ruleId ?? claimId;
@@ -83,6 +84,7 @@ function checkView(ctx: WorkflowContext, view: Corpus): CheckResult {
     let kind = PASS.includes(r.classification) ? 'pass' : FAIL.includes(r.classification) ? 'fail' : 'review';
     const uri = primary?.physicalLocation.artifactLocation.uri as string | undefined;
     const waiver = kind === 'fail' && st?.attrs.ruleId && uri ? waivers.find((w) => w.subject === `rule:${st.attrs.ruleId}` && globRegExp(w.object).test(uri)) : undefined;
+    if (waiver) used.add(waiver.id);
     const active = waiver && today <= waiver.attrs.until;
     const level = kind !== 'fail' ? 'none' : severity === 'may' ? 'note' : severity === 'should' || !due(r) ? 'warning' : 'error';
     if (active) { counts.waived++; kind = 'waived'; }
@@ -112,6 +114,19 @@ function checkView(ctx: WorkflowContext, view: Corpus): CheckResult {
       properties: { classification: r.classification, baseline: r.baseline.text, nextAction: r.nextAction, unknowns: r.unknowns },
     };
   });
+  // A waiver that matches no failing result hides the next real one (#150): review it, never pass over it.
+  const ruleIds = new Set(view.claims.flatMap((k) => (k.attrs.ruleId ? [k.attrs.ruleId] : [])));
+  for (const w of waivers.filter((x) => !used.has(x.id))) {
+    const id = w.subject.slice('rule:'.length);
+    counts.review++;
+    const at = location([w.id]);
+    results.push({
+      kind: 'review', level: 'none',
+      message: { text: ruleIds.has(id) ? `Waiver of ${id} for ${w.object} matches no failing result; remove it, or fix its path.` : `Waiver names rule ${id}, which no decision record states; remove it, or fix its rule ID.` },
+      ...(at ? { locations: [at] } : {}), partialFingerprints: { gapRow: w.id }, fingerprints: { [FINGERPRINT]: sha256(`waiver|${id}|${w.object}`) },
+      properties: { classification: 'stale-waiver', baseline: '', nextAction: 'Remove the waiver or correct it.', unknowns: [] },
+    });
+  }
   const statuses: RuleStatus[] = [...rules.values()].map((x) => ({
     ruleId: x.id, rule: x.text, severity: x.severity, status: statusOf(x.kinds),
     due: x.due, rows: x.rows, evidence: [...x.evidence].sort(), paths: [...x.paths].sort(), locations: [...x.locations].sort(),
