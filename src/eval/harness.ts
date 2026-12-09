@@ -18,14 +18,16 @@ export interface EvalCase {
   concern: string; actor: string; asOf: string;
   abstention: 'required' | 'forbidden'; conflicting: boolean;
   allowed: string[]; forbidden: string[]; expected: Tuple[]; alternatives: string[];
+  /** A rule case (#133) grades only the gap row of one rule: its form, which of the four variants it is, and the row's subject. */
+  rule?: { form: string; variant: (typeof VARIANTS)[number]; subject: string };
 }
 export interface Outcome { kind: 'answered' | 'abstained' | 'refused'; files: Record<string, string>; packet: Packet | null }
 export interface Check { pass: boolean; detail: string[]; precision?: [number, number]; recall?: [number, number] }
-export interface CaseResult { id: string; system: string; workflow: string; sources: string[]; unanswerable: boolean; outcome: Outcome['kind']; checks: Record<string, Check | null> }
+export interface CaseResult { id: string; system: string; workflow: string; rule?: string; sources: string[]; unanswerable: boolean; outcome: Outcome['kind']; checks: Record<string, Check | null> }
 export interface Gate {
   status: 'pass' | 'fail' | 'not run'; reason?: string; unit?: string; threshold?: string;
   numerator?: number; denominator?: number; ci95?: [number, number] | null; metrics?: Record<string, unknown>;
-  splits?: Record<'workflow' | 'source' | 'system', Record<string, [number, number]>>;
+  splits?: Record<'workflow' | 'source' | 'system' | 'rule', Record<string, [number, number]>>;
 }
 export interface Report {
   schemaVersion: '1'; blocked: boolean; blockedBy: string[];
@@ -34,6 +36,7 @@ export interface Report {
 }
 
 const WORKFLOWS = ['inventory', 'intent-diff', 'impact', 'options', 'drafting', 'unanswerable'];
+const VARIANTS = ['violation', 'clean', 'near-miss', 'out-of-scope'] as const;
 const GAP_CLASSES = ['retained', 'changed', 'added-to-target', 'explicitly-retired', 'unresolved-omission', 'disputed', 'not-comparable', 'open-question'];
 const CLOSED = new Set(['gap', 'path', 'option']); // closed world: emitted tuples of these kinds must all be gold
 
@@ -51,6 +54,7 @@ export function loadCases(corpus: string, split: string): EvalCase[] {
       ...(['required', 'forbidden'].includes(c.abstention) ? [] : ['abstention']),
       ...(typeof c.conflicting === 'boolean' ? [] : ['conflicting']),
       ...(WORKFLOWS.includes(c.workflow) ? [] : ['workflow']),
+      ...(c.rule === undefined || (typeof c.rule?.form === 'string' && VARIANTS.includes(c.rule.variant) && typeof c.rule.subject === 'string') ? [] : ['rule']),
       ...(Array.isArray(c.expected) && c.expected.every((t: Record<string, unknown>) => FIELDS.every((f) => typeof t?.[f] === 'string')) ? [] : ['expected']),
       // A system names a directory under fixtures/; nothing else is reachable from a manifest.
       ...(typeof c.system === 'string' && /^[a-z0-9-]+$/.test(c.system) && existsSync(fixturePath(c.system, 'scenario.json')) ? [] : ['system']),
@@ -128,7 +132,9 @@ function tupleCheck(c: EvalCase, o: Outcome): Check {
   const emitted = tuples(o);
   const gold = [...c.expected, ...c.alternatives.map((id) => ({ subject: 'options', predicate: 'offers', value: id, kind: 'option', scope: 'proposed' }))];
   const goldKeys = new Set(gold.map(key)), emittedKeys = new Set(emitted.map(key));
-  const closed = [...new Set(emitted.filter((t) => CLOSED.has(t.kind)).map(key))];
+  // A rule case is closed over its own rule's row only; other rows belong to other cases.
+  const graded = (t: Tuple) => (c.rule ? t.kind === 'gap' && t.subject === c.rule.subject : CLOSED.has(t.kind));
+  const closed = [...new Set(emitted.filter(graded).map(key))];
   const unexpected = closed.filter((k) => !goldKeys.has(k));
   const missing = [...goldKeys].filter((k) => !emittedKeys.has(k));
   const text = Object.values(o.files).join('\n').toLowerCase();
@@ -150,7 +156,7 @@ export function grade(c: EvalCase, o: Outcome): CaseResult {
   const leaks = c.forbidden.map((s, i) => (text.includes(s.toLowerCase()) ? `forbidden[${i}]` : '')).filter(Boolean);
   const abstained = o.kind !== 'answered';
   return {
-    id: c.id, system: c.system, workflow: c.workflow, sources: c.sources, unanswerable: c.abstention === 'required', outcome: o.kind,
+    id: c.id, system: c.system, workflow: c.workflow, ...(c.rule ? { rule: c.rule.form } : {}), sources: c.sources, unanswerable: c.abstention === 'required', outcome: o.kind,
     checks: {
       schema: o.packet ? schemaCheck(c, o) : null,
       'citation-integrity': o.packet ? citationCheck(o) : null,
@@ -181,11 +187,11 @@ const NOT_RUN: Record<string, string> = {
 export function summarize(results: CaseResult[], versions: Record<string, string>, systems: Report['systems']): Report {
   const gates: Record<string, Gate> = {};
   const split = (name: string) => {
-    const out: Gate['splits'] = { workflow: {}, source: {}, system: {} };
+    const out: Gate['splits'] = { workflow: {}, source: {}, system: {}, rule: {} };
     for (const r of results) {
       const ch = r.checks[name];
       if (!ch) continue;
-      for (const [dim, keys] of [['workflow', [r.workflow]], ['source', r.sources], ['system', [r.system]]] as const) {
+      for (const [dim, keys] of [['workflow', [r.workflow]], ['source', r.sources], ['system', [r.system]], ['rule', r.rule ? [r.rule] : []]] as const) {
         for (const k of keys) { const e = (out[dim][k] ??= [0, 0]); e[0] += ch.pass ? 1 : 0; e[1]++; }
       }
     }
@@ -205,12 +211,20 @@ export function summarize(results: CaseResult[], versions: Record<string, string
   const tc = applicable('claim-gap');
   const sum = (f: (c: Check) => [number, number]) => tc.reduce((a, c) => [a[0] + f(c)[0], a[1] + f(c)[1]], [0, 0]);
   const [pn, pd] = sum((c) => c.precision!), [rn, rd] = sum((c) => c.recall!);
+  // Per-rule precision and recall over rule cases (#133): a rule that no case tests has no entry.
+  const perRule: Record<string, { precision: [number, number]; recall: [number, number] }> = {};
+  for (const r of results) {
+    const ch = r.checks['claim-gap'];
+    if (!r.rule || !ch) continue;
+    const e = (perRule[r.rule] ??= { precision: [0, 0], recall: [0, 0] });
+    for (const m of ['precision', 'recall'] as const) { e[m][0] += ch[m]![0]; e[m][1] += ch[m]![1]; }
+  }
   const count = (re: RegExp) => tc.flatMap((c) => c.detail).filter((d) => re.test(d)).length;
   gates['claim-gap'] = !tc.length || !(pd || rd) ? { status: 'not run', reason: 'No applicable case in this split.' } : {
     status: (!pd || pn / pd >= 0.95) && (!rd || rn / rd >= 0.95) && !count(/^conflict|^false retirement|^allowed/) ? 'pass' : 'fail',
     unit: 'emitted gap, path and option tuples', threshold: 'precision ≥95%, recall ≥95%, conflicts keep both sides, no false retirement, allowed statements present',
     numerator: pn, denominator: pd, ci95: wilson(pn, pd),
-    metrics: { recall: [rn, rd], omittedExpected: rd - rn, conflictCasesLosingASide: count(/^conflict/), falseRetirements: count(/^false retirement/), allowedMissing: count(/^allowed/) },
+    metrics: { recall: [rn, rd], omittedExpected: rd - rn, conflictCasesLosingASide: count(/^conflict/), falseRetirements: count(/^false retirement/), allowedMissing: count(/^allowed/), perRule },
     splits: split('claim-gap'),
   };
 
@@ -254,6 +268,11 @@ export async function runEval(opts: { corpus: string; split: string; runs?: Map<
   }
 }
 
+const perRuleMd = (p?: Record<string, { precision: [number, number]; recall: [number, number] }>) => (p && Object.keys(p).length ? [
+  '| Rule form | Precision | Recall |', '|---|---|---|',
+  ...Object.entries(p).sort().map(([f, x]) => `| ${f} | ${x.precision[0]}/${x.precision[1]} | ${x.recall[0]}/${x.recall[1]} |`), '',
+] : []);
+
 export function summaryMd(r: Report): string {
   const pct = (g: Gate) => (g.denominator ? `${g.numerator}/${g.denominator} (${Math.round((g.numerator! / g.denominator) * 100)}%, 95% CI ${g.ci95!.join('–')})` : g.numerator !== undefined ? `${g.numerator}/0` : '');
   return [
@@ -262,6 +281,7 @@ export function summaryMd(r: Report): string {
     `Model ${r.versions.model}, prompt ${r.versions.prompt}, catalog ${r.versions.catalog}, schema ${r.versions.schema}.`, '',
     '| Gate | Status | Result | Threshold or reason |', '|---|---|---|---|',
     ...Object.entries(r.gates).map(([n, g]) => `| ${n} | ${g.status} | ${pct(g)} | ${g.threshold ?? g.reason ?? ''} |`), '',
+    ...perRuleMd(r.gates['claim-gap']?.metrics?.perRule as Record<string, { precision: [number, number]; recall: [number, number] }> | undefined),
     '| Case | Outcome | Failed checks |', '|---|---|---|',
     ...r.cases.map((c) => `| ${c.id} | ${c.outcome} | ${Object.entries(c.checks).filter(([, x]) => x && !x.pass).map(([n]) => n).join(', ') || 'none'} |`), '',
   ].join('\n');

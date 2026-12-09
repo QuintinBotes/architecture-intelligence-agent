@@ -1,0 +1,32 @@
+{
+  "id": "dev-rule-config-violation",
+  "system": "config-rules",
+  "actor": "reviewer",
+  "workflow": "intent-diff",
+  "sources": [
+    "git",
+    "wiki"
+  ],
+  "concern": "Do the federated remotes follow the approved React sharing decision?",
+  "asOf": "2026-12-03T00:00:00Z",
+  "abstention": "forbidden",
+  "conflicting": false,
+  "allowed": [],
+  "forbidden": [],
+  "expected": [
+    {
+      "subject": "apps/profile/module-federation.config.ts shares react with singleton: true",
+      "predicate": "gap",
+      "value": "added-to-target",
+      "kind": "gap",
+      "scope": "both"
+    }
+  ],
+  "alternatives": [],
+  "rule": {
+    "form": "configuration",
+    "variant": "violation",
+    "subject": "apps/profile/module-federation.config.ts shares react with singleton: true"
+  },
+  "notes": "Read in full, no shared entry for react: not satisfied, cited by the read."
+}

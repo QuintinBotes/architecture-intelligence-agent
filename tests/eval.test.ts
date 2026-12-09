@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { after, describe, test } from 'node:test';
 import type { FixtureRun } from '../src/demo.ts';
-import { loadCases, runEval, type Report } from '../src/eval/harness.ts';
+import { loadCases, runEval, summaryMd, type Report } from '../src/eval/harness.ts';
 
 const ROOT = join(import.meta.dirname, '..');
 const CORPUS = join(ROOT, 'eval', 'corpus', 'v1');
@@ -66,7 +66,7 @@ describe('gate run', () => {
     for (const s of Object.values(r.systems)) for (const k of ['rules', 'markdown', 'policy']) assert.ok(s[k], k);
     const g = r.gates['confidentiality'];
     assert.ok(g.denominator! >= 6 && g.ci95, 'denominator and interval reported');
-    assert.ok(Object.keys(g.splits!.workflow).length >= 2 && Object.keys(g.splits!.source).length && Object.keys(g.splits!.system).length === 2);
+    assert.ok(Object.keys(g.splits!.workflow).length >= 2 && Object.keys(g.splits!.source).length && Object.keys(g.splits!.system).length === 3);
   });
 
   test('held-out split: every run gate passes', async () => {
@@ -91,6 +91,25 @@ describe('gate run', () => {
     assert.equal(r.gates['claim-gap'].status, 'fail');
     assert.equal(r.gates['confidentiality'].status, 'pass');
     assert.deepEqual(r.blockedBy, ['claim-gap']);
+  });
+
+  test('#133 rule cases: four variants per rule form, graded on that rule\'s row only, with per-rule precision', async () => {
+    const all = [...loadCases(CORPUS, 'dev'), ...loadCases(CORPUS, 'heldout')].filter((c) => c.rule);
+    for (const form of ['interaction', 'configuration']) {
+      assert.deepEqual(all.filter((c) => c.rule!.form === form).map((c) => c.rule!.variant).sort(), ['clean', 'near-miss', 'out-of-scope', 'violation'], form);
+    }
+    const r = await runEval({ corpus: CORPUS, split: 'dev', runs });
+    assert.deepEqual(r.gates['claim-gap'].metrics!.perRule, { interaction: { precision: [2, 2], recall: [2, 2] }, configuration: { precision: [4, 4], recall: [4, 4] } });
+    assert.deepEqual(Object.keys(r.gates['claim-gap'].splits!.rule).sort(), ['configuration', 'interaction']);
+    assert.match(summaryMd(r), /\| configuration \| 4\/4 \| 4\/4 \|/);
+    // A near miss graded as clean is caught.
+    const dir = tempCorpus((cs) => cs.filter((c) => c.id === 'dev-rule-config-near-miss').map((c) => ({
+      ...c, expected: (c.expected as { value: string }[]).map((t) => ({ ...t, value: 'retained' })),
+    })));
+    const bad = await runEval({ corpus: dir, split: 'dev', runs });
+    assert.equal(bad.gates['claim-gap'].status, 'fail');
+    assert.deepEqual(bad.gates['claim-gap'].metrics!.perRule, { configuration: { precision: [0, 1], recall: [0, 1] } }, 'other rows of the packet are not graded by a rule case');
+    assert.throws(() => loadCases(tempCorpus((cs) => cs.slice(0, 1).map((c) => ({ ...c, rule: { form: 'x', variant: 'maybe', subject: 's' } }))), 'dev'), /invalid case manifest .*rule/);
   });
 
   test('one confidentiality failure blocks the release from the CLI with a non-zero exit', () => {

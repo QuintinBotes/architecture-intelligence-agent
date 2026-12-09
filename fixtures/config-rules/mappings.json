@@ -1,0 +1,8 @@
+{
+  "comment": "Configuration rules name paths, not components, so no entity mapping is needed.",
+  "approvedBy": "architect-1",
+  "approvedAt": "2026-11-25",
+  "components": [],
+  "apis": [],
+  "events": []
+}

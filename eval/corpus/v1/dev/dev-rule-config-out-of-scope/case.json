@@ -1,0 +1,32 @@
+{
+  "id": "dev-rule-config-out-of-scope",
+  "system": "config-rules",
+  "actor": "reviewer",
+  "workflow": "intent-diff",
+  "sources": [
+    "git",
+    "wiki"
+  ],
+  "concern": "Do the federated remotes follow the approved React sharing decision?",
+  "asOf": "2026-12-03T00:00:00Z",
+  "abstention": "forbidden",
+  "conflicting": false,
+  "allowed": [],
+  "forbidden": [],
+  "expected": [
+    {
+      "subject": "libs/*/package.json declares federation.name",
+      "predicate": "gap",
+      "value": "not-comparable",
+      "kind": "gap",
+      "scope": "target"
+    }
+  ],
+  "alternatives": [],
+  "rule": {
+    "form": "configuration",
+    "variant": "out-of-scope",
+    "subject": "libs/*/package.json declares federation.name"
+  },
+  "notes": "The rule's path matches no file in the baseline: not comparable, never satisfied."
+}

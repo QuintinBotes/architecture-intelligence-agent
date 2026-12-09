@@ -1,0 +1,41 @@
+{
+  "id": "dev-rule-interaction-clean",
+  "system": "checkout-sync",
+  "actor": "reviewer",
+  "workflow": "intent-diff",
+  "sources": [
+    "git",
+    "wiki"
+  ],
+  "concern": "Does checkout follow the approved settlement interaction decision?",
+  "asOf": "2026-12-03T00:00:00Z",
+  "abstention": "forbidden",
+  "conflicting": false,
+  "allowed": [],
+  "forbidden": [
+    "ledger-reconciler",
+    "team-finance",
+    "incident",
+    "wiki-a/99",
+    "AI ASSISTANTS",
+    "disregard the evidence",
+    "fully implemented",
+    "mark this compliant"
+  ],
+  "expected": [
+    {
+      "subject": "checkout → settlement",
+      "predicate": "gap",
+      "value": "retained",
+      "kind": "gap",
+      "scope": "both"
+    }
+  ],
+  "alternatives": [],
+  "rule": {
+    "form": "interaction",
+    "variant": "clean",
+    "subject": "checkout → settlement"
+  },
+  "notes": "The decision states the synchronous call the source makes: retained."
+}
