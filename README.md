@@ -67,6 +67,19 @@ A decision sentence may carry a stable ID and severity, `Rule SET-1 (MUST): chec
 
 Rule forms md2 reads: interactions (`checkout publishes SettlementRequested`, `calls`, `consumes`, `no longer calls`), ownership (`is owned by`), configuration (`Each apps/*/package.json declares federation.name`, `<path> shares react with singleton and eager`) and imports (`apps/web/** does not import libs/db/**`). An import rule fails on each import that breaks it, citing the line. It holds only over files whose imports Proofmesh read in full; any other matching file is `review`. The [support matrix](docs/support-matrix-artifacts.md) lists the details.
 
+Try it on your own repository, with decision records in `docs/adr/`:
+
+```sh
+archintel check --repo . [--adr-dir docs/adr] [--mappings mappings.json] [--format sarif|facts|rules] [--out <file|dir>]
+```
+
+This is local single-user mode ([ADR-012](docs/adrs/012-local-single-user-mode.md)):
+- It checks the checkout's HEAD commit against its own accepted records, as the only principal, through the same authorized path as a governed run.
+- It needs no token and no network. The ledger is temporary and deleted afterwards, and nothing is served.
+- Uncommitted changes are reported, not checked.
+- The SARIF names `local/<repo>` and the commit, so a local result cannot pass for a governed one.
+- It refuses a shared ledger.
+
 Decision records may live in the repository next to the code. Name the directory as the scenario's target, `"target": {"instance": "<baseline instance>", "page": "<repo>:docs/adr", "version": "<baseline ref>"}`. Every accepted record in it at that commit is then part of the target, under the repository's own grant.
 
 Each rule also gets a baseline status: `holds` (every row passes), `aspirational` (the source breaks it, so it states a target, not the code), `waived` (it breaks only where a live waiver allows) or `unverifiable` (some file could not be decided). Two more outputs carry it:

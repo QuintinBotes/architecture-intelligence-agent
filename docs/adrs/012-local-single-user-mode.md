@@ -1,6 +1,6 @@
 # ADR-012 | Local single-user mode for `archintel check`
 
-**Status:** Proposed; IAM and security approval required before it is built (#131). Nothing in this record is implemented.
+**Status:** Accepted by the owner on 2026-12-09 (option 2) and built (#131). IAM and security review it before any shared or pilot use.
 
 **Context and drivers:** Today `archintel check` needs a token, a JWKS and an authority file, because the service is multi-tenant (ADR-006, constitution III). That is right for a shared deployment, but it stops anyone from trying the checker on their own repository. Since #125, decision records can live in the repository, so one person's checkout holds everything a check needs. The person running it can already read every file in it. The constraint: authorization must not get a second code path, and nothing may leave the broker unauthorized.
 
@@ -15,7 +15,7 @@
    The run goes through the same `authorized()` path and the same audit event as any other.
 3. *Skip authorization locally.* Rejected: a second, unauthorized code path is exactly what constitution III forbids, and it would drift.
 
-**Decision (proposed) and rationale:** Option 2. The authority is real in its own terms: the source is a directory the invoking OS user has just read, and a grant covers only what was read. All policy code stays the same, so noninterference holds by construction. Option 1 remains the documented path for shared ledgers.
+**Decision and rationale:** Option 2. The authority is real in its own terms: the source is a directory the invoking OS user has just read, and a grant covers only what was read. All policy code stays the same, so noninterference holds by construction. Option 1 remains the documented path for shared ledgers.
 
 **Consequences:**
 - Results are true for one person's working copy at one commit. They must not be written to a shared ledger: local mode refuses `--ledger`, a PostgreSQL URL and `--tombstones`.
