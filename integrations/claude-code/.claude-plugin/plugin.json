@@ -1,6 +1,6 @@
 {
   "name": "archintel",
   "version": "0.5.0",
-  "description": "Read-only architecture evidence for Claude Code: authorized evidence, impact paths, snapshot gaps, review packets and citations through the archintel MCP server, and a skill on the rule statuses. No hooks, no commands, no write tools.",
+  "description": "Read-only architecture evidence for Claude Code: authorized evidence, impact paths, snapshot gaps, review packets, citations and rule statuses through the archintel MCP server, and a skill on the rule statuses. No hooks, no commands, no write tools.",
   "license": "Apache-2.0"
 }

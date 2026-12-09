@@ -15,6 +15,8 @@ import { authenticateAudited, type IssuerTrust } from './policy/identity.ts';
 import { impactPaths, type PathsRequest, type PathsResult } from './retrieval/edges.ts';
 import { queryEvidence, requestId, type Envelope, type EvidenceRequest, type EvidenceResult } from './retrieval/lexical.ts';
 import { findById, PublicError } from './util.ts';
+import { globRegExp } from './analysis.ts';
+import { check, type RuleStatus } from './workflows/check.ts';
 import { compareSnapshots, type Comparison } from './workflows/compare.ts';
 import { resolveCitation, type Citation, type WorkflowContext } from './workflows/run.ts';
 
@@ -37,6 +39,10 @@ export const OPERATIONS = {
   draftPacket: {
     description: 'The review packet (gaps, impact, options, proposed ADR) as local files for a human to review. Writes nothing.',
     fields: { constraints: { type: 'object' } },
+  },
+  checkRules: {
+    description: 'The rules the caller may see, each with its baseline status (holds, aspirational, unverifiable, waived), due flag and evidence handles; with path, only the rules governing that repository path.',
+    fields: { path: { type: 'string' } },
   },
   resolveCitation: {
     description: 'Re-authorize one cited span handle for a purpose and return its locator, or a generic unavailable.',
@@ -101,6 +107,8 @@ export interface DraftResult extends Envelope {
   baseline: Packet['baseline']; target: Packet['target']; cited: string[]; files: Record<string, string>;
 }
 export interface CitationRequest { opaqueHandle: string; purpose: 'retrieve' | 'cite' | 'export' }
+export interface RulesRequest { path?: string }
+export type RulesResult = Envelope & { baseline: string; rules: RuleStatus[] };
 export type CitationResult = Envelope & Citation;
 
 /** Each operation: (bearer token, request) → response envelope, or a PublicError. */
@@ -110,6 +118,7 @@ export interface Service {
   compareSnapshots(token: string, req: CompareRequest): Promise<CompareResult>;
   draftPacket(token: string, req: DraftRequest): Promise<DraftResult>;
   resolveCitation(token: string, req: CitationRequest): Promise<CitationResult>;
+  checkRules(token: string, req: RulesRequest): Promise<RulesResult>;
 }
 
 export interface ServiceDeps {
@@ -166,6 +175,16 @@ export function createService(deps: ServiceDeps): Service {
         schemaVersion: '1', requestId: requestId(c, 'draftPacket', req.constraints ?? null), asOf: c.asOf, coverage, partial: coverage === 'partial',
         reviewRequired: true, abstained: packet.abstained, policyEpoch: packet.policyEpoch, baseline: packet.baseline, target: packet.target, cited: packet.cited, files,
       };
+    }),
+
+    // #152: what `archintel check` says per rule, for an agent about to edit a file; the same authorized view.
+    checkRules: gated('checkRules', async (c, req: RulesRequest): Promise<RulesResult> => {
+      const r = await check(wf(c));
+      // A rules-file glob with a leading '/' is root-anchored; without a slash it is root-only in md2 too.
+      const governs = (x: RuleStatus) => !req.path || x.paths.some((g) => globRegExp(g.replace(/^\//, '')).test(req.path!.replace(/^\.?\//, '')));
+      const rules = r.rules.filter(governs);
+      const coverage: Coverage = rules.some((x) => x.status === 'unverifiable') ? 'partial' : 'supported';
+      return { schemaVersion: '1', requestId: requestId(c, 'checkRules', req.path ?? null), asOf: c.asOf, coverage, partial: coverage === 'partial', baseline: r.baseline, rules };
     }),
 
     resolveCitation: gated('resolveCitation', async (c, req: CitationRequest): Promise<CitationResult> => {

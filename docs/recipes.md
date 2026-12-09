@@ -31,7 +31,7 @@ Each rule becomes a `.claude/rules/archintel/*.md` file with `paths:` frontmatte
 
 ## An agent workspace or factory
 
-- **Context:** register `archintel mcp` as an MCP server in the workspace's tool gateway. Each agent's token is the principal for every call, so an agent sees only the evidence its requester may see. The tools are read-only: `queryEvidence`, `impactPaths`, `compareSnapshots`, `draftPacket`, `resolveCitation`.
+- **Context:** register `archintel mcp` as an MCP server in the workspace's tool gateway. Each agent's token is the principal for every call, so an agent sees only the evidence its requester may see. The tools are read-only: `queryEvidence`, `impactPaths`, `compareSnapshots`, `draftPacket`, `resolveCitation`, and `checkRules {path}` for the rules that govern a file before an agent edits it.
 - **Gate:** run `archintel check` as a static gate on the agent's branch: exit 1 blocks.
 - **Guidance:** put the rendered `.claude/rules/archintel/` into the workspace before the agent starts.
 
