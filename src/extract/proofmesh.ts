@@ -32,10 +32,15 @@ export interface PmConfigFact {
 }
 /** How a configuration reader read a file (proofmesh#1068): `complete`, or `partial` or `failed` with Proofmesh's reason. */
 export interface PmConfigRead { path: string; status: 'complete' | 'partial' | 'failed'; reason: string | null }
+/** A file's import of a repository file (#126): `static`, `dynamic`, `re_export` or `type_only`, with its evidence. */
+export interface PmImport { path: string; target: string; kind: string; evidence: PmEvidence[]; adapter: string; adapterVersion: string }
+/** How a language adapter read a file's imports: `complete`, or `partial` when some import did not resolve. */
+export interface PmImportRead { path: string; status: string }
 export interface PmSnapshot {
   commit: string; storeFormat: string; exportSchema: string;
   adapters: { id: string; version: string }[]; files: Record<string, string>;
   symbols: PmSymbol[]; facts: PmFact[]; config: PmConfigFact[]; configReads: PmConfigRead[];
+  imports: PmImport[]; importReads: PmImportRead[];
   coverage: PmCoverage[]; // what Proofmesh says it did not read, or read only in part
 }
 /** reason is our class; detail is Proofmesh's own disposition detail or unresolved name, verbatim. */
@@ -191,11 +196,23 @@ export function readSnapshotExport(src: Buffer | string): PmSnapshot {
       });
     }
     // Every file a configuration reader considered says how it read it, apart from the file's other readers (proofmesh#1068).
-    const configReads: PmConfigRead[] = (db.prepare('SELECT path, disposition_detail, capabilities FROM file ORDER BY path').all() as Record<string, string | null>[])
-      .flatMap((f) => {
-        const status = (JSON.parse(f.capabilities ?? '{}') as Record<string, string>).configuration as PmConfigRead['status'] | undefined;
-        return status ? [{ path: f.path!, status, reason: status === 'complete' ? null : f.disposition_detail?.replace(/^configuration_partial:/, '') ?? status }] : [];
-      });
+    const fileRows = db.prepare('SELECT path, disposition_detail, capabilities FROM file ORDER BY path').all() as Record<string, string | null>[];
+    const configReads: PmConfigRead[] = fileRows.flatMap((f) => {
+      const status = (JSON.parse(f.capabilities ?? '{}') as Record<string, string>).configuration as PmConfigRead['status'] | undefined;
+      return status ? [{ path: f.path!, status, reason: status === 'complete' ? null : f.disposition_detail?.replace(/^configuration_partial:/, '') ?? status }] : [];
+    });
+    // Files whose imports a language adapter read; `unsupported` (a manifest, a document) is not a read.
+    const importReads: PmImportRead[] = fileRows.flatMap((f) => {
+      const status = (JSON.parse(f.capabilities ?? '{}') as Record<string, string>).imports;
+      return status === 'complete' || status === 'partial' ? [{ path: f.path!, status }] : [];
+    });
+    const imports: PmImport[] = (db.prepare(`SELECT a.id, f.path, t.path AS target, a.detail, a.adapter, a.adapter_version
+        FROM assertion a JOIN file f ON f.id = a.source_id JOIN file t ON t.id = a.target_id
+        WHERE a.type = 'imports' AND a.source_kind = 'file' AND a.target_kind = 'file' AND a.resolution = 'resolved' AND a.analysis_mode = 'no_execution'
+        ORDER BY f.path, a.site_byte`).all() as Record<string, string>[]).map((r) => ({
+      path: r.path, target: r.target, kind: (r.detail ? JSON.parse(r.detail).kind : undefined) ?? 'static',
+      evidence: (evStmt.all(r.id) as Record<string, string & number>[]).map(toEvidence), adapter: r.adapter, adapterVersion: r.adapter_version,
+    }));
     const config: PmConfigFact[] = (db.prepare(`SELECT a.id, f.path, x.module, x.name, a.detail, a.adapter, a.adapter_version
         FROM assertion a JOIN file f ON f.id = a.source_id JOIN external_symbol x ON x.id = a.target_id
         WHERE a.type = 'defines_config' AND a.source_kind = 'file' AND a.resolution = 'resolved_external' AND a.analysis_mode = 'no_execution'
@@ -218,7 +235,7 @@ export function readSnapshotExport(src: Buffer | string): PmSnapshot {
     return {
       commit: manifest.commit, storeFormat: fmt, exportSchema: m[1], coverage,
       adapters: (manifest.adapters ?? []).map((a: { id: string; version: string }) => ({ id: a.id, version: a.version })),
-      files: manifest.files ?? {}, symbols: [...sym.values()], facts, config, configReads,
+      files: manifest.files ?? {}, symbols: [...sym.values()], facts, config, configReads, imports, importReads,
     };
   } finally {
     db?.close();

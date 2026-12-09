@@ -1,0 +1,32 @@
+{
+  "id": "dev-rule-import-clean",
+  "system": "import-rules",
+  "actor": "reviewer",
+  "workflow": "intent-diff",
+  "sources": [
+    "git",
+    "wiki"
+  ],
+  "concern": "Do the apps keep to the approved database import decision?",
+  "asOf": "2026-12-03T00:00:00Z",
+  "abstention": "forbidden",
+  "conflicting": false,
+  "allowed": [],
+  "forbidden": [],
+  "expected": [
+    {
+      "subject": "libs/** does not import apps/**",
+      "predicate": "gap",
+      "value": "retained",
+      "kind": "gap",
+      "scope": "both"
+    }
+  ],
+  "alternatives": [],
+  "rule": {
+    "form": "import",
+    "variant": "clean",
+    "subject": "libs/** does not import apps/**"
+  },
+  "notes": "Every matching file was read in full and imports nothing under apps/."
+}

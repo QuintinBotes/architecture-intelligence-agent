@@ -126,25 +126,30 @@ export function compare(view: Corpus, baseline: Snapshot, target: Snapshot, asOf
       verdict: 'Open question: no owner in visible evidence does not mean the component is unowned.', nextAction: 'Ask the platform reviewer to name the owner; no team is invented.', unknowns: ['Owner'],
     });
   }
-  rows.push(...configRows(view, baseline, B, tDecl, targetText, dueText));
+  rows.push(...configRows(view, baseline, B, tDecl, targetText, dueText), ...importRows(view, baseline, B, tDecl, targetText, dueText));
   return rows.sort(byKey((r) => `${order(r.classification)}|${r.subject}`));
 }
 
-/** A path glob: `*` within one segment, `**` followed by `/` any number of segments. */
+/** A path glob: `*` within one segment, `**` followed by `/` any number of segments, a trailing `**` anything below. */
 export const globRegExp = (g: string) =>
-  new RegExp(`^${g.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*\*\/|\*/g, (m) => (m === '*' ? '[^/]*' : '(?:[^/]+/)*'))}$`);
+  new RegExp(`^${g.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*\*\/|\*\*$|\*/g, (m) => (m === '*' ? '[^/]*' : m === '**' ? '.*' : '(?:[^/]+/)*'))}$`);
 
 /**
  * Configuration rules (#92): each baseline file a rule's path matches, against the configuration facts read
  * from it. A file is compared only when a `config-read` claim says it was read in full; otherwise the row is
  * not comparable, never satisfied. Settings a `shares` rule names must all match.
  */
-function configRows(view: Corpus, baseline: Snapshot, B: Claim[], tDecl: Claim[], targetText: (k: Claim) => string, dueText: (k: Claim) => string): GapRow[] {
+/** Repository paths of the files in a snapshot the view can see. */
+function snapshotFiles(view: Corpus, baseline: Snapshot): string[] {
   const inSnap = new Set(baseline.revisionIds);
-  const files = view.revisions.filter((r) => inSnap.has(r.id)).flatMap((r) => {
+  return view.revisions.filter((r) => inSnap.has(r.id)).flatMap((r) => {
     const id = findById(view.items, r.itemId)?.nativeId;
     return id ? [id.slice(id.indexOf(':') + 1)] : [];
   });
+}
+
+function configRows(view: Corpus, baseline: Snapshot, B: Claim[], tDecl: Claim[], targetText: (k: Claim) => string, dueText: (k: Claim) => string): GapRow[] {
+  const files = snapshotFiles(view, baseline);
   const bySubject = Map.groupBy(B, (k) => k.subject);
   const rows: GapRow[] = [];
   const unknowns = ['Whether a build or runtime uses this configuration is not checked'];
@@ -182,6 +187,52 @@ function configRows(view: Corpus, baseline: Snapshot, B: Claim[], tDecl: Claim[]
       rows.push(unmet.length
         ? row('changed', { text: `Shares ${rule.object} without ${unmet.join(', ')}.`, claimIds: [fact.id] }, `Partly satisfied in source. ${dueText(rule)}`, 'Ask the owner of the file whether the rule applies to it, then change the file or the rule.')
         : row('retained', { text: `${rule.predicate === 'shares' ? `Shares ${rule.object}` : `Declares ${rule.object}`} in source.`, claimIds: [fact.id] }, 'Source satisfies the rule.', 'None in source; whether the build uses this file is not checked.'));
+    }
+  }
+  return rows;
+}
+/**
+ * Import rules (#126): `<from> does not import <to>`. One `changed` row per import that breaks the rule, citing it.
+ * With none, one `retained` row citing the matching files whose imports were read in full, and one `not-comparable`
+ * row for matching files read only in part or not at all. Rows stay bounded: never one per clean file.
+ */
+function importRows(view: Corpus, baseline: Snapshot, B: Claim[], tDecl: Claim[], targetText: (k: Claim) => string, dueText: (k: Claim) => string): GapRow[] {
+  const rules = tDecl.filter((k) => k.predicate === 'forbids-import');
+  if (!rules.length) return [];
+  const files = snapshotFiles(view, baseline);
+  const path = (id: string) => id.slice('path:'.length);
+  const imports = B.filter((k) => k.predicate === 'imports');
+  const reads = new Map(B.filter((k) => k.predicate === 'imports-read').map((k) => [path(k.subject), k]));
+  const unknowns = ['Imports Proofmesh did not resolve, and code loaded without an import, are not checked'];
+  const rows: GapRow[] = [];
+  for (const rule of rules) {
+    const from = path(rule.subject), to = rule.object, fromRe = globRegExp(from), toRe = globRegExp(to);
+    const what = `${from} does not import ${to}`;
+    const target = { text: `${what}, per ${targetText(rule)}.`, claimIds: [rule.id] };
+    const row = (key: string, subject: string, classification: GapClass, baseline: GapRow['baseline'], verdict: string, nextAction: string): GapRow =>
+      ({ id: hid('gap', rule.id, key), subject, classification, baseline, target, verdict, nextAction, unknowns });
+    const matched = files.filter((f) => fromRe.test(f)).sort();
+    if (!matched.length) {
+      rows.push(row('none', what, 'not-comparable', { text: 'No file in visible baseline evidence matches this path.', claimIds: [] },
+        'Unknown: no visible file to compare; this does not show the files are absent.', 'Check the path in the rule against the baseline repository.'));
+      continue;
+    }
+    const broken = imports.filter((k) => fromRe.test(path(k.subject)) && toRe.test(path(k.object)));
+    for (const k of broken) {
+      rows.push(row(k.id, `${path(k.subject)} imports ${path(k.object)}`, 'changed', { text: `Imports ${path(k.object)} (${k.attrs.kind ?? 'static'} import).`, claimIds: [k.id] },
+        `Not satisfied in source. ${dueText(rule)}`, 'Ask the owner of the file whether the rule applies to it, then remove the import or change the rule.'));
+    }
+    const full = matched.filter((f) => reads.get(f)?.attrs.outcome === 'read');
+    const open = matched.filter((f) => reads.get(f)?.attrs.outcome !== 'read');
+    if (!broken.length && full.length) {
+      rows.push(row('held', what, 'retained', { text: `No file matching ${from} imports a file matching ${to}, among ${full.length} read in full.`, claimIds: full.map((f) => reads.get(f)!.id) },
+        'Source satisfies the rule in the files read in full.', 'None in source for these files.'));
+    }
+    if (open.length) {
+      const shown = open.slice(0, 5).join(', ') + (open.length > 5 ? ` and ${open.length - 5} more` : '');
+      rows.push(row('open', `${what}: files not read in full`, 'not-comparable',
+        { text: `${open.length} matching ${open.length === 1 ? 'file was' : 'files were'} not read in full for imports (${shown}).`, claimIds: open.flatMap((f) => reads.get(f)?.id ?? []) },
+        'Unknown: the rule is neither confirmed nor refuted for these files.', 'Check these files by hand at the baseline commit.'));
     }
   }
   return rows;

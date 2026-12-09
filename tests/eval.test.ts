@@ -66,7 +66,7 @@ describe('gate run', () => {
     for (const s of Object.values(r.systems)) for (const k of ['rules', 'markdown', 'policy']) assert.ok(s[k], k);
     const g = r.gates['confidentiality'];
     assert.ok(g.denominator! >= 6 && g.ci95, 'denominator and interval reported');
-    assert.ok(Object.keys(g.splits!.workflow).length >= 2 && Object.keys(g.splits!.source).length && Object.keys(g.splits!.system).length === 3);
+    assert.ok(Object.keys(g.splits!.workflow).length >= 2 && Object.keys(g.splits!.source).length && Object.keys(g.splits!.system).length === 4);
   });
 
   test('held-out split: every run gate passes', async () => {
@@ -95,12 +95,12 @@ describe('gate run', () => {
 
   test('#133 rule cases: four variants per rule form, graded on that rule\'s row only, with per-rule precision', async () => {
     const all = [...loadCases(CORPUS, 'dev'), ...loadCases(CORPUS, 'heldout')].filter((c) => c.rule);
-    for (const form of ['interaction', 'configuration']) {
+    for (const form of ['interaction', 'configuration', 'import']) {
       assert.deepEqual(all.filter((c) => c.rule!.form === form).map((c) => c.rule!.variant).sort(), ['clean', 'near-miss', 'out-of-scope', 'violation'], form);
     }
     const r = await runEval({ corpus: CORPUS, split: 'dev', runs });
-    assert.deepEqual(r.gates['claim-gap'].metrics!.perRule, { interaction: { precision: [2, 2], recall: [2, 2] }, configuration: { precision: [4, 4], recall: [4, 4] } });
-    assert.deepEqual(Object.keys(r.gates['claim-gap'].splits!.rule).sort(), ['configuration', 'interaction']);
+    assert.deepEqual(r.gates['claim-gap'].metrics!.perRule, { interaction: { precision: [2, 2], recall: [2, 2] }, configuration: { precision: [4, 4], recall: [4, 4] }, import: { precision: [4, 4], recall: [4, 4] } });
+    assert.deepEqual(Object.keys(r.gates['claim-gap'].splits!.rule).sort(), ['configuration', 'import', 'interaction']);
     assert.match(summaryMd(r), /\| configuration \| 4\/4 \| 4\/4 \|/);
     // A near miss graded as clean is caught.
     const dir = tempCorpus((cs) => cs.filter((c) => c.id === 'dev-rule-config-near-miss').map((c) => ({

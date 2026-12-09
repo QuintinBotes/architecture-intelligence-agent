@@ -71,7 +71,8 @@
         { "file": "tests/artifacts.ingest.test.ts" },
         { "file": "tests/artifacts.catalog.test.ts" },
         { "file": "tests/config-rules.test.ts" },
-        { "file": "tests/check.test.ts" }
+        { "file": "tests/check.test.ts" },
+        { "file": "tests/import-rules.test.ts" }
       ],
       "blockers": [
       ]

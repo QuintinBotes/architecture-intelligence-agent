@@ -1,0 +1,32 @@
+{
+  "id": "dev-rule-import-out-of-scope",
+  "system": "import-rules",
+  "actor": "reviewer",
+  "workflow": "intent-diff",
+  "sources": [
+    "git",
+    "wiki"
+  ],
+  "concern": "Do the apps keep to the approved database import decision?",
+  "asOf": "2026-12-03T00:00:00Z",
+  "abstention": "forbidden",
+  "conflicting": false,
+  "allowed": [],
+  "forbidden": [],
+  "expected": [
+    {
+      "subject": "services/** does not import libs/**",
+      "predicate": "gap",
+      "value": "not-comparable",
+      "kind": "gap",
+      "scope": "target"
+    }
+  ],
+  "alternatives": [],
+  "rule": {
+    "form": "import",
+    "variant": "out-of-scope",
+    "subject": "services/** does not import libs/**"
+  },
+  "notes": "No file matches services/**: not comparable, never satisfied."
+}

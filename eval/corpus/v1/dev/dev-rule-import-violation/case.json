@@ -1,0 +1,32 @@
+{
+  "id": "dev-rule-import-violation",
+  "system": "import-rules",
+  "actor": "reviewer",
+  "workflow": "intent-diff",
+  "sources": [
+    "git",
+    "wiki"
+  ],
+  "concern": "Do the apps keep to the approved database import decision?",
+  "asOf": "2026-12-03T00:00:00Z",
+  "abstention": "forbidden",
+  "conflicting": false,
+  "allowed": [],
+  "forbidden": [],
+  "expected": [
+    {
+      "subject": "apps/web/src/main.ts imports libs/db/index.ts",
+      "predicate": "gap",
+      "value": "changed",
+      "kind": "gap",
+      "scope": "both"
+    }
+  ],
+  "alternatives": [],
+  "rule": {
+    "form": "import",
+    "variant": "violation",
+    "subject": "apps/web/src/main.ts imports libs/db/index.ts"
+  },
+  "notes": "A static import of the forbidden module, cited on its line."
+}
