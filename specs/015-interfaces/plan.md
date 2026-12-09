@@ -25,7 +25,7 @@ Two thin adapters call only that service:
   and re-verified on every call, so expiry ends access.
 
 The Claude Code plugin (`integrations/claude-code/`) is a manifest and an `.mcp.json` that start
-`archintel mcp`; no hooks, commands or write tools. The CLI keeps its commands; `serve` and `mcp`
+`archintel mcp`; no commands or write tools, and since ADR-015 one opt-in, read-only Stop hook. The CLI keeps its commands; `serve` and `mcp`
 are added. The parity test (T14) runs the same authorized request through CLI, HTTP and MCP.
 
 ## Technical Context
