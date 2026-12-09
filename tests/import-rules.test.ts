@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { compare, globRegExp } from '../src/analysis.ts';
+import { compare, cuts, globRegExp } from '../src/analysis.ts';
 import { ingestFixture, type FixtureRun } from '../src/demo.ts';
 import { extractMarkdown } from '../src/extract/adr.ts';
 import { importReadStatus } from '../src/extract/proofmesh.ts';
@@ -102,6 +102,7 @@ test('gap rows: a violation per import, one held row, one row for files not read
   assert.equal(rows[0].baseline.text, 'Imports libs/db/types.ts (type-only import).', '#151: without the exception, a type-only import breaks the rule');
   assert.match(rows[4].baseline.text, /among 1 read in full/, 'the db-client lookalike is not libs\/db');
   assert.equal(rows[3].baseline.text, '2 modules import each other in a cycle: pkgs/a/index.ts imports pkgs/b/index.ts; pkgs/b/index.ts imports pkgs/a/index.ts.');
+  assert.match(rows[3].nextAction, /^Removing pkgs\/b → pkgs\/a \(1 import\) would end it \(a greedy estimate, not the minimum\)\. Ask the owners/, '#212: ties by name; the heavier edge is kept');
 });
 
 test('check: the due MUST violation fails the run; partial files keep a rule unverifiable; paths scope the rules files', async () => {
@@ -226,6 +227,12 @@ test('#195 package rules end to end: a subpath, a scoped wildcard, node built-in
     assert.equal(text('P-6'), 'Imports package @nestjs/common (static import).');
     assert.equal(text('P-8'), 'Imports package lodash/fp (static import).', 'the type-only lodash import is excepted');
   } finally { rmSync(repo, { recursive: true, force: true }); }
+});
+
+test('#212 cycle cuts: heavier module edges are kept, the lighter ones that close a cycle are named', () => {
+  const w = new Map([['a\0b', 3], ['b\0a', 1], ['b\0c', 2], ['c\0a', 2], ['c\0d', 9]]);
+  assert.equal(cuts(new Set(['a', 'b', 'c']), w), 'Removing c → a (2 imports), b → a (1 import) would end it (a greedy estimate, not the minimum).', 'an edge leaving the cycle is not considered');
+  assert.equal(cuts(new Set(['a', 'b']), new Map([['a\0b', 1], ['b\0a', 5]])), 'Removing a → b (1 import) would end it (a greedy estimate, not the minimum).');
 });
 
 test('#176 import read status: code read or partial; no imports only where Proofmesh read the file or knows it is prose, data or binary', () => {

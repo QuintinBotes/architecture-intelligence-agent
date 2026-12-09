@@ -266,17 +266,19 @@ export function importRows(view: Corpus, baseline: Snapshot, B: Claim[], tDecl: 
     if (rule.predicate === 'acyclic') {
       // #149: a cycle between modules is one row citing one import per edge; at most MAX_CYCLES rows, then a count.
       const moduleOf = moduleIn(rule.subject.slice('path:'.length));
-      const edges = new Map<string, Claim>();
+      const edges = new Map<string, Claim>(), weight = new Map<string, number>();
       for (const k of imports) {
-        const a = moduleOf(path(k.subject)), b = moduleOf(path(k.object));
-        if (a && b && a !== b && !edges.has(`${a}\0${b}`)) edges.set(`${a}\0${b}`, k);
+        const a = moduleOf(path(k.subject)), b = moduleOf(path(k.object)), e = `${a}\0${b}`;
+        if (!a || !b || a === b) continue;
+        if (!edges.has(e)) edges.set(e, k);
+        weight.set(e, (weight.get(e) ?? 0) + 1);
       }
       const cycles = stronglyConnected([...edges.keys()].map((e) => e.split('\0') as [string, string])).filter((c) => c.length > 1);
       for (const c of cycles.slice(0, MAX_CYCLES)) {
         const inC = new Set(c), cited = [...edges].filter(([e]) => e.split('\0').every((m) => inC.has(m))).map(([, k]) => k);
         rows.push(row(`cycle:${c.join(',')}`, `import cycle among ${c.join(', ')}`, 'changed',
           { text: `${c.length} modules import each other in a cycle: ${cited.map((k) => `${path(k.subject)} imports ${path(k.object)}`).join('; ')}.`, claimIds: cited.map((k) => k.id) },
-          `Not satisfied in source. ${dueText(rule)}`, 'Ask the owners of these modules which import to invert or move, then remove the cycle or change the rule.'));
+          `Not satisfied in source. ${dueText(rule)}`, `${cuts(inC, weight)} Ask the owners of these modules which import to invert or move, then remove the cycle or change the rule.`));
       }
       if (cycles.length > MAX_CYCLES) rows.push(row('more', `${what}: more cycles`, 'not-comparable', { text: `${cycles.length - MAX_CYCLES} more cycles are not listed.`, claimIds: [] }, 'Unknown beyond the listed cycles.', 'Remove the listed cycles and check again.'));
       pushHeldAndOpen(cycles.length > 0);
@@ -301,6 +303,27 @@ export const moduleIn = (glob: string) => {
   const dirRe = globRegExp(glob.replace(/\/\*$/, ''));
   return (f: string) => { const parts = f.split('/'); for (let i = 1; i < parts.length; i++) if (dirRe.test(parts.slice(0, i).join('/'))) return i < parts.length - 1 ? parts.slice(0, i + 1).join('/') : undefined; return undefined; };
 };
+/**
+ * #212: module edges whose removal ends a cycle, as a greedy estimate. Edges are kept from the heaviest (most imports)
+ * down, ties by name, while they add no cycle; the rest are named. The true minimum (feedback arc set) is NP-hard.
+ */
+export function cuts(inC: Set<string>, weight: Map<string, number>): string {
+  const es = [...weight].filter(([e]) => e.split('\0').every((m) => inC.has(m))).sort(([e1, w1], [e2, w2]) => w2 - w1 || (e1 < e2 ? -1 : e1 > e2 ? 1 : 0));
+  const kept = new Map<string, string[]>(), cut: string[] = [];
+  const reaches = (from: string, to: string) => {
+    const seen = new Set([from]), queue = [from];
+    for (let v = queue.shift(); v !== undefined; v = queue.shift()) {
+      if (v === to) return true;
+      for (const w of kept.get(v) ?? []) if (!seen.has(w)) { seen.add(w); queue.push(w); }
+    }
+    return false;
+  };
+  for (const [e, w] of es) {
+    const [a, b] = e.split('\0');
+    if (reaches(b, a)) cut.push(`${a} → ${b} (${w} ${w === 1 ? 'import' : 'imports'})`); else kept.set(a, [...(kept.get(a) ?? []), b]);
+  }
+  return `Removing ${cut.join(', ')} would end it (a greedy estimate, not the minimum).`;
+}
 /** Tarjan's strongly connected components, each sorted, in a stable order. */
 function stronglyConnected(edges: [string, string][]): string[][] {
   const next = Map.groupBy(edges, ([a]) => a), index = new Map<string, number>(), low = new Map<string, number>(), stack: string[] = [], on = new Set<string>(), out: string[][] = [];
