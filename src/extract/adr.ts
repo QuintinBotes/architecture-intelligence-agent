@@ -78,6 +78,8 @@ const RULE_PREFIX = /^rule ([A-Za-z][\w:.-]*)(?: \((must|should|may)\))?:\s+(.+)
 // A waiver (#127): `Waives SET-1 for checkout/** until 2027-03-01, owned by team-checkout: <reason>`. One sentence.
 RULES.push({ re: new RegExp(String.raw`^waives ([A-Za-z][\w:.-]*) for ${PATH} until (\d{4}-\d{2}-\d{2}), owned by ([^:]+?): (.+)$`, 'i'),
   build: (m) => ({ subject: m[1], predicate: 'waives', object: m[2], settings: { until: m[3], owner: m[4], reason: m[5] } }) });
+const IGNORING = new RegExp(String.raw`, ignoring (${PATH}(?:(?:,? and |, )${PATH})*)$`, 'i');
+const IMPORT_PREDICATES = new Set(['forbids-import', 'forbids-package', 'allows-packages', 'forbids-reach', 'entry-point', 'allows-imports', 'allows-importers', 'independent', 'layers', 'acyclic']);
 const list = (s: string) => s.split(/,? and |, /).map((x) => x.replace(/`/g, '').trim()).join(', ');
 const style = (w: string) => (w.toLowerCase() === 'asynchronously' ? 'async-event' : 'sync');
 const INTERPRETED_SECTIONS = /^(decision|decision outcome|findings|current state)$/i;
@@ -181,10 +183,14 @@ export function extractMarkdown(text: string, idsOf: (name: string) => string[] 
       const td = /^target date:\s*(\d{4}-(?:Q[1-4]|\d{2}(?:-\d{2})?))$/i.exec(sentence);
       if (td) { targetDate = td[1]; continue; }
       const pre = RULE_PREFIX.exec(sentence);
-      const body = pre ? pre[3] : sentence;
+      const full = pre ? pre[3] : sentence;
+      // #214: an import rule may leave paths out; on any other sentence the suffix is not read.
+      const ig = IGNORING.exec(full), body = ig ? full.slice(0, ig.index) : full;
       const rule = RULES.map((r) => ({ r, m: r.re.exec(body) })).find((x) => x.m);
-      if (!rule || (pre && rule.r.build(rule.m!).predicate === 'waives')) { skip(); continue; }
-      const st = { ...rule.r.build(rule.m!), ...(pre ? { ruleId: pre[1], ...(pre[2] ? { severity: pre[2].toLowerCase() as Statement['severity'] } : {}) } : {}) };
+      const built = rule && rule.r.build(rule.m!);
+      if (!built || (pre && built.predicate === 'waives') || (ig && !IMPORT_PREDICATES.has(built.predicate))) { skip(); continue; }
+      const st = { ...built, ...(ig ? { settings: { ...built.settings, ignore: list(ig[1]) } } : {}),
+        ...(pre ? { ruleId: pre[1], ...(pre[2] ? { severity: pre[2].toLowerCase() as Statement['severity'] } : {}) } : {}) };
       // md2: an environment named in a sentence applies to later sentences of the same section.
       env = st.env ?? env;
       statements.push({ ...st, env, line: i + 1, heading, text: s });

@@ -235,6 +235,29 @@ test('#212 cycle cuts: heavier module edges are kept, the lighter ones that clos
   assert.equal(cuts(new Set(['a', 'b']), new Map([['a\0b', 1], ['b\0a', 5]])), 'Removing a → b (1 import) would end it (a greedy estimate, not the minimum).');
 });
 
+test('#214 ignoring: an ignored file takes no part in an import rule, and the rule says what it ignores', () => {
+  const md = extractMarkdown(['## Decision', '',
+    'Each `pkgs/*` is free of import cycles, ignoring `pkgs/b/**`.',
+    'Rule X-1 (MUST): `apps/**` does not import `libs/db/**` except type-only imports, ignoring `**/*.spec.ts` and `apps/web/**`.',
+    'checkout calls settlement, ignoring `x/**`.', // not an import rule: not read
+  ].join('\n'));
+  assert.deepEqual(md.statements.map((s) => [s.predicate, s.subject, s.settings]), [
+    ['acyclic', 'pkgs/*', { ignore: 'pkgs/b/**' }], ['forbids-import', 'apps/**', { except: 'type_only', ignore: '**/*.spec.ts, apps/web/**' }],
+  ]);
+  assert.deepEqual(md.uninterpreted, { Decision: 1 });
+  const corpus = run.ingest.corpus, ids = scenarioSnapshots(run.ingest, corpus);
+  const base = corpus.claims.find((k) => k.predicate === 'forbids-import' && k.attrs.ruleId === 'IMP-1')!;
+  const rule = (id: string, predicate: string, subject: string, object: string, ignore: string) => ({ ...base, id, subject: `path:${subject}`, predicate, object, attrs: { ...base.attrs, ruleId: id, ignore } });
+  const added = [rule('ig-1', 'acyclic', 'pkgs/*', 'pkgs/*', 'pkgs/b/**'), rule('ig-2', 'forbids-import', 'apps/**', 'libs/db/**', 'apps/web/**, apps/report/**')];
+  const rows = compare({ ...corpus, claims: [...corpus.claims, ...added] }, ids.baseline!, ids.target!, run.ingest.scenario.asOf)
+    .filter((r) => r.target.claimIds.some((id) => id.startsWith('ig-')));
+  assert.deepEqual(rows.map((r) => [r.classification, r.subject, r.baseline.claimIds.length]), [
+    ['retained', 'apps/** does not import libs/db/**, ignoring apps/web/**, apps/report/**', 1], // admin; web and report's violations are out
+    ['retained', 'each pkgs/* is free of import cycles, ignoring pkgs/b/**', 2], // no cycle without pkgs/b
+    ['not-comparable', 'apps/** does not import libs/db/**, ignoring apps/web/**, apps/report/**: files not read in full', 1], // app.py; main.ts is ignored
+  ]);
+});
+
 test('#176 import read status: code read or partial; no imports only where Proofmesh read the file or knows it is prose, data or binary', () => {
   const cases: [string | undefined, string | null, string | undefined][] = [
     ['complete', null, 'complete'], ['partial', null, 'partial'],

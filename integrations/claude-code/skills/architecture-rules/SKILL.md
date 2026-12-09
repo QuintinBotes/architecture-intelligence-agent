@@ -38,6 +38,7 @@ Rule SET-1 (MUST): checkout calls settlement.
 `apps/**` does not reach `libs/db/**`.
 Each `libs/*` is imported only through its `index.ts`.
 Each `apps/*` is independent.
+Each `packages/*` is free of import cycles, ignoring `**/test/**` and `**/*.spec.ts`.
 Each `pkgs/*` is free of import cycles.
 Layers, top to bottom: `apps/**`, `domain/**` and `libs/**`.
 Each `apps/*/package.json` declares `federation.name`.
