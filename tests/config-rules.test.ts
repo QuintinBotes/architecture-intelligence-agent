@@ -37,6 +37,7 @@ const HOST_REACT = 'apps/host/module-federation.config.ts shares react with eage
 const HOST_DOM = 'apps/host/module-federation.config.ts shares react-dom with eager: true, singleton: true';
 const CART_REACT = 'apps/cart/module-federation.config.ts shares react with import: false';
 const CHECKOUT_REACT = 'apps/checkout/module-federation.config.ts shares react with import: false';
+const PROFILE_REACT = 'apps/profile/module-federation.config.ts shares react with singleton: true';
 const key = (pkg: string) => `apps/${pkg}/package.json declares federation.name`;
 const FACTS = new Set(['config-read', 'declares-key', 'shares']);
 const fact = (file: string, predicate: string, object: string) =>
@@ -51,6 +52,7 @@ test('configuration rules in a decision record are declared target claims; other
     ['declared', 'target', 'path:apps/checkout/module-federation.config.ts', 'shares', 'react', undefined, undefined, 'false'],
     ['declared', 'target', 'path:apps/host/module-federation.config.ts', 'shares', 'react', 'true', 'true', undefined],
     ['declared', 'target', 'path:apps/host/module-federation.config.ts', 'shares', 'react-dom', 'true', 'true', undefined],
+    ['declared', 'target', 'path:apps/profile/module-federation.config.ts', 'shares', 'react', 'true', undefined, undefined],
     ['declared', 'target', 'path:libs/*/package.json', 'declares-key', 'federation.name', undefined, undefined, undefined],
   ]);
   assert.ok(rules.every((k) => k.attrs.approval === 'accepted' && k.attrs.targetDate === '2027-Q1' && k.evidence.length === 1));
@@ -78,14 +80,16 @@ test('Proofmesh configuration facts are imported as config-read, declares-key an
   assert.deepEqual(lines(read).map(String).sort(), ['2,2', '3,3', '4,6', '5,5', '7,10', '8,8', '9,9']);
   // A spread in `shared` leaves the file read in part: its entries are imported, the file is unreadable.
   const cart = fact('apps/cart/module-federation.config.ts', 'config-read', 'unreadable');
-  assert.equal(cart.attrs.reason, 'Proofmesh read it only in part (framework: partial)');
+  assert.equal(cart.attrs.reason, 'Proofmesh read it only in part (a shared entry is a spread, shorthand, method or computed key)');
   assert.ok(fact('apps/cart/module-federation.config.ts', 'shares', 'react'));
+  // proofmesh#1068: a config with no `shared` was read in full, so the read cites the whole file.
+  assert.deepEqual(lines(fact('apps/profile/module-federation.config.ts', 'config-read', 'read')), [[1, 4]]);
 });
 
 test('without configuration facts every matched file is not comparable, never satisfied', () => {
   const c = { ...run.corpus, claims: run.corpus.claims.filter((k) => k.state !== 'current' || !FACTS.has(k.predicate)) };
   const rows = gaps(c);
-  assert.ok(rows.length === 8 && rows.every((r) => r.classification === 'not-comparable'));
+  assert.ok(rows.length === 9 && rows.every((r) => r.classification === 'not-comparable'));
   assert.ok(rows.every((r) => r.target.claimIds.length === 1 && /^Unknown/.test(r.verdict)), 'each row cites its rule and says unknown');
   assert.match(rows.find((r) => r.subject === key('host'))!.baseline.text, /^No configuration facts for this file/);
   assert.match(rows.find((r) => r.subject.startsWith('libs/'))!.baseline.text, /No file in visible baseline evidence matches/);
@@ -95,7 +99,7 @@ test('with Proofmesh facts: a match, a missing key, singleton but not eager, imp
   const rows = gaps(run.corpus);
   assert.deepEqual(table(run.corpus), {
     [key('host')]: 'retained', [key('checkout')]: 'retained', [HOST_REACT]: 'retained', [CHECKOUT_REACT]: 'retained',
-    [key('cart')]: 'added-to-target', [HOST_DOM]: 'changed', [CART_REACT]: 'not-comparable',
+    [key('cart')]: 'added-to-target', [PROFILE_REACT]: 'added-to-target', [HOST_DOM]: 'changed', [CART_REACT]: 'not-comparable',
     'libs/*/package.json declares federation.name': 'not-comparable',
   });
   const row = (s: string) => rows.find((r) => r.subject === s)!;
@@ -106,7 +110,8 @@ test('with Proofmesh facts: a match, a missing key, singleton but not eager, imp
   assert.equal(row(HOST_DOM).baseline.text, 'Shares react-dom without eager: true (source: not set).');
   assert.deepEqual(row(CHECKOUT_REACT).baseline.claimIds, [fact('apps/checkout/module-federation.config.ts', 'shares', 'react').id]);
   assert.deepEqual(row(CART_REACT).baseline.claimIds, [fact('apps/cart/module-federation.config.ts', 'config-read', 'unreadable').id]);
-  assert.equal(row(CART_REACT).baseline.text, 'The file could not be read: Proofmesh read it only in part (framework: partial).');
+  assert.equal(row(CART_REACT).baseline.text, 'The file could not be read: Proofmesh read it only in part (a shared entry is a spread, shorthand, method or computed key).');
+  assert.deepEqual(row(PROFILE_REACT).baseline.claimIds, [fact('apps/profile/module-federation.config.ts', 'config-read', 'read').id], 'absence from a file read in full with no facts');
   assert.match(row(CART_REACT).verdict, /^Unknown/);
 });
 

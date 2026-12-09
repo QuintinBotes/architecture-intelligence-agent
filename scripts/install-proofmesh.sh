@@ -5,7 +5,7 @@
 # Builds the TypeScript and syntax adapters. PROOFMESH_ADAPTERS=csharp also builds the C# adapter, which
 # needs the .NET 10 SDK; without it C# files are read at the syntax tier only (adapter_unavailable:csharp).
 set -eu
-PIN="${PROOFMESH_COMMIT:-b969a5812574e162347746d7d28286037b778d9b}"
+PIN="${PROOFMESH_COMMIT:-6b7c9d8922b58144eeb7696469060632092ead50}"
 REPO="${PROOFMESH_REPO:-https://github.com/QuintinBotes/proofmesh.git}"
 DEST="${PROOFMESH_DIR:-$(cd "$(dirname "$0")/.." && pwd)/.tools/proofmesh}"
 
