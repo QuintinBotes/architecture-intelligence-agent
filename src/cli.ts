@@ -57,18 +57,19 @@ const USAGE = `usage: archintel <command>
       query step only: template-only review workflows on the authorized view, rechecked before
       output; JSON on stdout, or files under --out for migrate and views; spawns no process
   check --ledger <dir|postgres-url> --authority <file> (--token <file> --jwks <file> | --principal <name>) [--format sarif|facts|rules] [--out <file|dir>] [--tombstones <file>]
-  check --repo <dir> [--worktree] [--adr-dir docs/adr] [--mappings <file>] [--format sarif|facts|rules] [--out <file|dir>]
+  check --repo <dir> [--worktree] [--proofmesh-data <dir>] [--adr-dir docs/adr] [--mappings <file>] [--format sarif|facts|rules] [--out <file|dir>]
   check … --baseline-sarif <previous.sarif> [--fail-on new|all]
       ratchet: each result gets a SARIF baselineState against a previous run of the same source and target;
       with --fail-on new only a new or changed due MUST failure exits 1 (default all)
       --repo checks one checkout at its HEAD commit against its own accepted decision records, as the
       only principal, with a temporary ledger: no token, no network, nothing shared (ADR-012); --worktree checks
-      uncommitted changes too, as a commit archintel makes on HEAD without touching the checkout (#200)
+      uncommitted changes too, as a commit archintel makes on HEAD without touching the checkout (#200);
+      --proofmesh-data keeps Proofmesh's index in a directory you own, so a second run indexes only changes (#205)
       query step only: every rule in the run's target against its baseline on the authorized view, as SARIF 2.1.0
       (each rule's baseline status holds, aspirational or unverifiable) or, with --format facts, one JSON fact per rule
       (pass, fail or unknown), or with --format rules one path-scoped Claude Code rules file per rule into --out <dir>;
       stdout, or --out; exit 1 when a rule whose target is due fails; undecidable is never pass
-  suggest --repo <dir> --modules <dir/*> [--worktree] [--adr-dir docs/adr] [--out <file>]
+  suggest --repo <dir> --modules <dir/*> [--worktree] [--proofmesh-data <dir>] [--adr-dir docs/adr] [--out <file>]
       drafts a Proposed decision record of import rules that hold at HEAD, each checked by the code check
       uses, for a person to edit and accept; local mode as check --repo; a draft is never a rule
   serve --ledger <dir|postgres-url> --authority <file> --jwks <file> [--port <n>] [--tombstones <file>]
@@ -251,7 +252,7 @@ async function main(argv: string[]): Promise<number> {
     });
   }
   if (cmd === 'check') {
-    const v = opt(rest, ['ledger', 'authority', 'principal', 'token', 'jwks', 'out', 'tombstones', 'format', 'repo', 'adr-dir', 'mappings', 'baseline-sarif', 'fail-on'], ['worktree']);
+    const v = opt(rest, ['ledger', 'authority', 'principal', 'token', 'jwks', 'out', 'tombstones', 'format', 'repo', 'adr-dir', 'mappings', 'baseline-sarif', 'fail-on', 'proofmesh-data'], ['worktree']);
     if (!['new', 'all', undefined].includes(v['fail-on'])) usageError('--fail-on must be new or all');
     if (v['fail-on'] === 'new' && !v['baseline-sarif']) usageError('--fail-on new needs --baseline-sarif');
     let local: Awaited<ReturnType<typeof ingestLocal>> | undefined;
@@ -260,10 +261,10 @@ async function main(argv: string[]): Promise<number> {
       const shared = ['ledger', 'authority', 'principal', 'token', 'jwks', 'tombstones'].find((n) => v[n]);
       if (shared) usageError(`--repo checks one checkout on its own; --${shared} is for a shared ledger`);
       const mappings: Mappings = v.mappings ? loadJson<Mappings>(v.mappings) : { approvedBy: 'local', approvedAt: 'none', components: [], apis: [], events: [] };
-      local = await ingestLocal(v.repo, v['adr-dir'] ?? 'docs/adr', mappings, { worktree: !!v.worktree });
+      local = await ingestLocal(v.repo, v['adr-dir'] ?? 'docs/adr', mappings, { worktree: !!v.worktree, proofmeshData: v['proofmesh-data'] });
       Object.assign(v, { ledger: local.ledger, authority: local.authority, principal: local.principal });
       worktreeNote('check', local);
-    } else if (v['adr-dir'] || v.mappings || v.worktree) usageError('--adr-dir, --mappings and --worktree need --repo');
+    } else if (v['adr-dir'] || v.mappings || v.worktree || v['proofmesh-data']) usageError('--adr-dir, --mappings, --worktree and --proofmesh-data need --repo');
     need(v, ['ledger', 'authority'], true);
     if (!['sarif', 'facts', 'rules', undefined].includes(v.format)) usageError('--format must be sarif, facts or rules');
     if (v.format === 'rules' && !v.out) usageError('missing --out');
@@ -289,11 +290,11 @@ async function main(argv: string[]): Promise<number> {
     return errors ? 1 : 0;
   }
   if (cmd === 'suggest') {
-    const v = opt(rest, ['repo', 'modules', 'adr-dir', 'out'], ['worktree']);
+    const v = opt(rest, ['repo', 'modules', 'adr-dir', 'out', 'proofmesh-data'], ['worktree']);
     need(v, ['repo', 'modules']);
     if (!/^[\w.@-]+(?:\/[\w.@-]+)*\/\*$/.test(v.modules!)) usageError('--modules must be a directory followed by /*, such as src/*');
     const empty: Mappings = { approvedBy: 'local', approvedAt: 'none', components: [], apis: [], events: [] };
-    const local = await ingestLocal(v.repo!, v['adr-dir'] ?? 'docs/adr', empty, { requireRecords: false, worktree: !!v.worktree });
+    const local = await ingestLocal(v.repo!, v['adr-dir'] ?? 'docs/adr', empty, { requireRecords: false, worktree: !!v.worktree, proofmeshData: v['proofmesh-data'] });
     worktreeNote('suggest', local);
     Object.assign(v, { ledger: local.ledger, authority: local.authority, principal: local.principal });
     const { suggest } = await import('./workflows/suggest.ts');

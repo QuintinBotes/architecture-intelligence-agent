@@ -3,7 +3,7 @@
 // not been tested against. Proofmesh is never used for query-time search or traversal.
 import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, rmSync, writeSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, rmSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { commandLog, PublicError } from '../util.ts';
@@ -105,14 +105,20 @@ export function exportCommit(repoPath: string, commit: string, dataDir: string, 
   try { return readFileSync(out); } finally { rmSync(out, { force: true }); }
 }
 
+const real = (p: string) => { try { return realpathSync(p); } catch { return p; } };
+
 /** Index one pinned commit and write its snapshot export to a file; the caller removes it. */
 function exportCommitFile(repoPath: string, commit: string, dataDir: string, name: string): string {
   if (!existsSync(join(dataDir, 'catalog.db'))) {
     mkdirSync(dataDir, { recursive: true });
     pm(dataDir, ['init']);
   }
-  const listed = pm(dataDir, ['repo', 'list']);
-  if (!listed.split('\n').some((l) => l.split(/\s+/).includes(name))) pm(dataDir, ['repo', 'add', repoPath, '--name', name]);
+  // A reused data directory (#205) may already name this repository: only at the same path, never another checkout.
+  const row = pm(dataDir, ['repo', 'list']).split('\n').map((l) => l.trim().split(/\s+/)).find((c) => c[1] === name);
+  if (!row) pm(dataDir, ['repo', 'add', repoPath, '--name', name]);
+  else if (real(row.slice(2).join(' ')) !== real(repoPath)) {
+    throw new PublicError('EXTRACTOR_MISMATCH', `The Proofmesh data directory registers ${name} at another path; use one data directory per checkout`);
+  }
   pm(dataDir, ['index', name, '--rev', commit]);
   const out = join(dataDir, `export-${commit}.pmsnap`);
   rmSync(out, { force: true });

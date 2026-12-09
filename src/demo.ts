@@ -59,14 +59,15 @@ export async function ingestFixture(fixtureDir = fixturePath('checkout'), opts: 
 /** `commit` is what was checked: HEAD, or with `worktree` the working tree made into a commit on `head` (#200). */
 export interface LocalRun { ledger: string; authority: string; principal: string; commit: string; head: string; dirty: boolean; cleanup: () => void }
 /** `requireRecords` false (#191, `suggest`): a checkout with no accepted record is still read. `worktree` (#200, ADR-012 amended): uncommitted changes too. */
-export interface LocalOptions { now?: string; requireRecords?: boolean; worktree?: boolean }
+/** `proofmeshData` (#205): a Proofmesh data directory the caller owns and keeps, so a second run on the same checkout indexes only what changed. */
+export interface LocalOptions { now?: string; requireRecords?: boolean; worktree?: boolean; proofmeshData?: string }
 
 /**
  * Local single-user mode (ADR-012): ingest one checkout at its HEAD commit into a ledger in a fresh temporary
  * directory, and write an authority with one principal, `local`, granted only that repository. The caller then
  * runs the ordinary authorized path against them; nothing is shared, served or sent anywhere.
  */
-export async function ingestLocal(repoDir: string, adrs: string, mappings: Mappings, { now = new Date().toISOString(), requireRecords = true, worktree = false }: LocalOptions = {}): Promise<LocalRun> {
+export async function ingestLocal(repoDir: string, adrs: string, mappings: Mappings, { now = new Date().toISOString(), requireRecords = true, worktree = false, proofmeshData }: LocalOptions = {}): Promise<LocalRun> {
   const path = resolve(repoDir), repo = basename(path), head = resolveCommit(path, 'HEAD');
   const dirty = git(path, [...userExcludes(), 'status', '--porcelain']).toString().trim() !== ''; // a new file is a change too (#200)
   const commit = worktree ? worktreeCommit(path) : head;
@@ -80,7 +81,7 @@ export async function ingestLocal(repoDir: string, adrs: string, mappings: Mappi
       target: { label: `Accepted decision records in ${dir}`, instance: 'local', page: `${repo}:${dir}`, version: commit },
     };
     const label = worktree ? `${repo}@${head.slice(0, 12)}+worktree` : undefined; // never passes for a check of a commit
-    const result = ingest({ git: [{ instance: 'local', repo, path, commits: [commit], adrs: dir, label }], wikiExports: [], mappings, proofmeshDataDir: join(work, 'proofmesh'), capturedAt: now });
+    const result = ingest({ git: [{ instance: 'local', repo, path, commits: [commit], adrs: dir, label }], wikiExports: [], mappings, proofmeshDataDir: proofmeshData ? resolve(proofmeshData) : join(work, 'proofmesh'), capturedAt: now });
     if (requireRecords && !result.corpus.snapshots.some((s) => s.state === 'target')) {
       throw new PublicError('NOT_FOUND', `No accepted decision record with a Decision section under ${dir}/ at ${commit.slice(0, 12)}.`);
     }

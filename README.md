@@ -76,7 +76,7 @@ archintel check --repo . [--adr-dir docs/adr] [--mappings mappings.json] [--form
 This is local single-user mode ([ADR-012](docs/adrs/012-local-single-user-mode.md)):
 - It checks the checkout's HEAD commit against its own accepted records, as the only principal, through the same authorized path as a governed run.
 - It needs no token and no network. The ledger is temporary and deleted afterwards, and nothing is served.
-- Uncommitted changes are reported, not checked. With `--worktree` they are checked too, as a commit archintel makes on HEAD without touching the checkout, labelled `<repo>@<HEAD>+worktree` (#200).
+- Uncommitted changes are reported, not checked. With `--worktree` they are checked too, as a commit archintel makes on HEAD without touching the checkout, labelled `<repo>@<HEAD>+worktree` (#200). `--proofmesh-data <dir>` keeps Proofmesh's index in a directory you own, so a second run on the checkout indexes only what changed (#205).
 - The SARIF names `local/<repo>` and the commit, so a local result cannot pass for a governed one.
 - It refuses a shared ledger.
 
