@@ -54,6 +54,11 @@ jobs:
         run: ARCHINTEL_PROOFMESH=$PWD/.tools/proofmesh/packages/proofmesh/bin/proofmesh.mjs node src/cli.ts eval run --corpus eval/corpus/v1 --split dev --out build/eval-report
       - name: Architecture check (this repository against ADR-013 and ADR-014; only new violations fail a pull request)
         run: ./scripts/architecture-check.sh ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        if: ${{ !cancelled() && hashFiles('build/architecture/code-scanning.sarif') != '' }}
+        with:
+          name: architecture-sarif
+          path: build/architecture/code-scanning.sarif
       - name: Deterministic packet diff against the committed golden
         run: diff -r tests/golden/review build/review
       # Runs whenever the tests wrote results, so a failing build still gets its report (feature 017).
@@ -69,6 +74,25 @@ jobs:
             build/release-report.json
             build/test-results.xml
 
+  code-scanning:
+    # Open architecture failures as code-scanning alerts on their lines (docs/recipes.md). This is the only job that
+    # may write security events, and it runs no project code: it uploads the SARIF the check job filtered.
+    needs: check
+    if: ${{ !cancelled() && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: architecture-sarif
+          path: build/architecture
+      - uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: build/architecture/code-scanning.sarif
+          category: archintel
   container:
     runs-on: ubuntu-latest
     steps:
