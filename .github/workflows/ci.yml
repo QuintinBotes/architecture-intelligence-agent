@@ -49,6 +49,8 @@ jobs:
         run: ARCHINTEL_PROOFMESH=$PWD/.tools/proofmesh/packages/proofmesh/bin/proofmesh.mjs npm run demo
       - name: Evaluation gates (dev split; exits non-zero when the release is blocked)
         run: ARCHINTEL_PROOFMESH=$PWD/.tools/proofmesh/packages/proofmesh/bin/proofmesh.mjs node src/cli.ts eval run --corpus eval/corpus/v1 --split dev --out build/eval-report
+      - name: Architecture check (this repository against ADR-013 and ADR-014; only new violations fail a pull request)
+        run: ./scripts/architecture-check.sh ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}
       - name: Deterministic packet diff against the committed golden
         run: diff -r tests/golden/review build/review
       # Runs whenever the tests wrote results, so a failing build still gets its report (feature 017).
