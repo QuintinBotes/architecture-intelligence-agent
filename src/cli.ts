@@ -58,6 +58,9 @@ const USAGE = `usage: archintel <command>
       output; JSON on stdout, or files under --out for migrate and views; spawns no process
   check --ledger <dir|postgres-url> --authority <file> (--token <file> --jwks <file> | --principal <name>) [--format sarif|facts|rules] [--out <file|dir>] [--tombstones <file>]
   check --repo <dir> [--adr-dir docs/adr] [--mappings <file>] [--format sarif|facts|rules] [--out <file|dir>]
+  check … --baseline-sarif <previous.sarif> [--fail-on new|all]
+      ratchet: each result gets a SARIF baselineState against a previous run of the same source and target;
+      with --fail-on new only a new or changed due MUST failure exits 1 (default all)
       --repo checks one checkout at its HEAD commit against its own accepted decision records, as the
       only principal, with a temporary ledger: no token, no network, nothing shared (ADR-012)
       query step only: every rule in the run's target against its baseline on the authorized view, as SARIF 2.1.0
@@ -238,7 +241,9 @@ async function main(argv: string[]): Promise<number> {
     });
   }
   if (cmd === 'check') {
-    const v = opt(rest, ['ledger', 'authority', 'principal', 'token', 'jwks', 'out', 'tombstones', 'format', 'repo', 'adr-dir', 'mappings']);
+    const v = opt(rest, ['ledger', 'authority', 'principal', 'token', 'jwks', 'out', 'tombstones', 'format', 'repo', 'adr-dir', 'mappings', 'baseline-sarif', 'fail-on']);
+    if (!['new', 'all', undefined].includes(v['fail-on'])) usageError('--fail-on must be new or all');
+    if (v['fail-on'] === 'new' && !v['baseline-sarif']) usageError('--fail-on new needs --baseline-sarif');
     let local: Awaited<ReturnType<typeof ingestLocal>> | undefined;
     if (v.repo) {
       // Local single-user mode (ADR-012): never against a shared ledger or another requester's identity.
@@ -252,11 +257,18 @@ async function main(argv: string[]): Promise<number> {
     need(v, ['ledger', 'authority'], true);
     if (!['sarif', 'facts', 'rules', undefined].includes(v.format)) usageError('--format must be sarif, facts or rules');
     if (v.format === 'rules' && !v.out) usageError('missing --out');
-    const { check, facts, renderRules } = await import('./workflows/check.ts');
+    const { check, facts, ratchet, renderRules } = await import('./workflows/check.ts');
+    const previous = v['baseline-sarif'] ? JSON.parse(readFileSync(v['baseline-sarif'], 'utf8')) : undefined;
     let errors = 0;
     await audited(v, 'compareSnapshots', async (r) => {
       const res = await check(r);
       errors = res.errors;
+      if (previous) {
+        const rt = ratchet(res.sarif, previous);
+        res.sarif = rt.sarif;
+        if (v['fail-on'] === 'new') errors = rt.newErrors;
+        process.stderr.write(`check: against the baseline run, ${rt.counts.new} new, ${rt.counts.updated} changed, ${rt.counts.unchanged} unchanged, ${rt.counts.absent} no longer reported; ${rt.newErrors} new failing\n`);
+      }
       if (v.format === 'rules') writeOutput(v.out!, renderRules(res));
       else {
         const body = stableStringify(v.format === 'facts' ? facts(res) : res.sarif);

@@ -1,0 +1,20 @@
+# Conformance tools compared
+
+Researched 2026-12-09. Question: what do established architecture conformance checkers offer that `archintel check` does not? Only public documentation was used. archintel's difference stays the same: its rules come from decision records, each with its evidence and grants. Inline configuration is not a source. The forms and workflows below are still what teams expect from a checker.
+
+| Capability | Who has it | archintel before | Issue |
+|---|---|---|---|
+| Ratchet: record known violations, fail only on new ones | ArchUnit `FreezingArchRule` (a violation store; fixed violations drop out); dependency-cruiser `--ignore-known`; SARIF 2.1.0 `result.baselineState` | Every due MUST failure fails the run, so adopting a rule means fixing all legacy violations first | [#147](https://github.com/QuintinBotes/architecture-intelligence-agent/issues/147), built |
+| Allowlist, layers, independence | import-linter (protected, layers, independence contracts); dependency-cruiser (`allowed`, `$1` capture groups); ArchUnit `layeredArchitecture()` | Only `does not import` (#126) | [#148](https://github.com/QuintinBotes/architecture-intelligence-agent/issues/148) |
+| Cycles between modules | ArchUnit `slices().beFreeOfCycles()`; import-linter acyclic siblings; dependency-cruiser `circular` | None | [#149](https://github.com/QuintinBotes/architecture-intelligence-agent/issues/149) |
+| Stale exceptions reported | import-linter `unmatched_ignore_imports_alerting` (default: error) | A waiver that matches nothing is silent | [#150](https://github.com/QuintinBotes/architecture-intelligence-agent/issues/150) |
+| Rules by dependency kind | dependency-cruiser `dependencyTypes` (for example `type-only`) | Kind is recorded on each import claim, but no rule can use it | [#151](https://github.com/QuintinBotes/architecture-intelligence-agent/issues/151) |
+| Guidance with a broken rule | import-linter `broken_contract_guidance` | The SARIF rule has a short description only | [#153](https://github.com/QuintinBotes/architecture-intelligence-agent/issues/153) |
+| Rules from a diagram | ArchUnit `adhereToPlantUmlDiagram` | Not planned: archintel reads decision records. Its derived views (ADR-008) go the other way, from evidence to diagram | — |
+
+Where archintel already goes further than these tools:
+- A rule that cannot be decided is `review`, never a pass. The others treat "no violation found" as a pass, even for files they could not parse.
+- Each result cites the decision record and the source line, within the requester's grants.
+- A rule has a target date and a severity, and waivers carry an owner and a review date.
+
+Sources: [ArchUnit user guide](https://www.archunit.org/userguide/html/000_Index.html); [import-linter contract types](https://import-linter.readthedocs.io/en/stable/contract_types/); [dependency-cruiser rules reference](https://github.com/sverweij/dependency-cruiser/blob/main/doc/rules-reference.md); [SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/os/sarif-v2.1.0-os.html).
