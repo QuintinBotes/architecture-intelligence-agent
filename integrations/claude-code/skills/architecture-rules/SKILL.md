@@ -23,4 +23,25 @@ archintel checks the rules that decision records (ADRs) declare against the code
 2. Or run `archintel check` (SARIF) and read the results for the files you touched. Exit 1 means a rule whose target date has passed is broken.
 3. In your summary, name each rule you relied on by its decision record and line. A row that is `review` or `not-comparable` is unknown, never a pass: say it is unchecked.
 
+## Writing a rule
+
+When you propose a decision record, write each rule as one sentence md2 reads, under a `## Decision` heading. Give it an ID and a severity, and optionally a target date. Any other wording is counted as uninterpreted and checks nothing. Run `archintel check --repo .` to see that it was read.
+
+```text
+Rule SET-1 (MUST): checkout calls settlement.
+`apps/web/**` does not import `libs/db/**`.
+`apps/report/**` does not import `libs/db/**` except type-only imports.
+`apps/admin/**` may only import `libs/ui/**` and `libs/log/**`.
+`libs/db/**` is imported only by `libs/db-client/**`.
+`apps/**` does not reach `libs/db/**`.
+Each `libs/*` is imported only through its `index.ts`.
+Each `apps/*` is independent.
+Each `pkgs/*` is free of import cycles.
+Layers, top to bottom: `apps/**`, `domain/**` and `libs/**`.
+Each `apps/*/package.json` declares `federation.name`.
+Target date: 2027-Q1.
+```
+
+`MUST` fails CI once the target date has passed. `SHOULD` and `MAY` only warn.
+
 The rules and statuses come from evidence the current user may read; archintel never shows what they may not. Do not try to work around a `NOT_FOUND` or `PARTIAL` answer.
