@@ -31,7 +31,8 @@ function suggestView(ctx: WorkflowContext, view: Corpus, modules: string): Sugge
   };
   const into = Map.groupBy(B.filter((k) => k.predicate === 'imports'), (k) => moduleOf(path(k.object)) ?? '');
   const notSuggested: SuggestResult['notSuggested'] = [];
-  const candidates = [`Each \`${modules}\` is free of import cycles.`, `Each \`${modules}\` is independent.`];
+  // #216: whether the modules import a dev-only package is a candidate like the others: kept only if it holds.
+  const candidates = [`Each \`${modules}\` is free of import cycles.`, `Each \`${modules}\` is independent.`, `\`${modules.replace(/\*$/, '**')}\` does not import dev dependencies.`];
   const unimported: string[] = [];
   for (const m of mods) {
     const by = [...new Set((into.get(m) ?? []).map((k) => path(k.subject)).filter((f) => moduleOf(f) !== m).map(group))].sort();
