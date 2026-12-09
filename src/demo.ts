@@ -7,7 +7,7 @@ import { adrDir, fixturePath, ingest, loadJson, type Ingest, type Mappings, type
 import { reviewPacket, type Packet, type PacketRequest } from './packet.ts';
 import { LocalLedger } from './ledger/sqlite.ts';
 import { loadIngest, runRecord, type Ledger } from './ledger/port.ts';
-import { buildFixtureRepo, git, resolveCommit, worktreeCommit } from './sources/git.ts';
+import { buildFixtureRepo, git, resolveCommit, userExcludes, worktreeCommit } from './sources/git.ts';
 import { PublicError } from './util.ts';
 
 export const MARKER = '.archintel-output';
@@ -68,7 +68,7 @@ export interface LocalOptions { now?: string; requireRecords?: boolean; worktree
  */
 export async function ingestLocal(repoDir: string, adrs: string, mappings: Mappings, { now = new Date().toISOString(), requireRecords = true, worktree = false }: LocalOptions = {}): Promise<LocalRun> {
   const path = resolve(repoDir), repo = basename(path), head = resolveCommit(path, 'HEAD');
-  const dirty = git(path, ['status', '--porcelain']).toString().trim() !== ''; // a new file is a change too (#200)
+  const dirty = git(path, [...userExcludes(), 'status', '--porcelain']).toString().trim() !== ''; // a new file is a change too (#200)
   const commit = worktree ? worktreeCommit(path) : head;
   const work = mkdtempSync(join(tmpdir(), 'archintel-local-'));
   const cleanup = () => rmSync(work, { recursive: true, force: true });

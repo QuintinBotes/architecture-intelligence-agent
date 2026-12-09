@@ -27,6 +27,19 @@ export function git(repo: string, args: string[], extraEnv: Record<string, strin
 }
 
 /**
+ * The invoking user's own ignore file (`core.excludesFile`, else git's XDG default), as a `-c` option: git here runs
+ * without global configuration, so without this a file the user ignores everywhere would count as a change (#200).
+ * Only the path is read from their configuration; nothing else from it applies.
+ */
+export function userExcludes(): string[] {
+  const home = process.env.HOME ?? '/nonexistent', xdg = process.env.XDG_CONFIG_HOME || join(home, '.config');
+  let file = '';
+  try { file = execFileSync('git', ['config', '--global', '--path', 'core.excludesFile'], { env: { PATH: SAFE_ENV.PATH, HOME: home, XDG_CONFIG_HOME: xdg }, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); } catch { /* unset */ }
+  file ||= join(xdg, 'git', 'ignore');
+  return existsSync(file) ? ['-c', `core.excludesFile=${file}`] : [];
+}
+
+/**
  * #200: the working tree as a commit on HEAD, through a copy of the index: no ref, the index and no checkout file
  * change. Untracked files are included and ignored ones are not. Its objects join the store unreferenced, as with
  * `git stash create`, until git gc prunes them.
@@ -37,7 +50,7 @@ export function worktreeCommit(repo: string): string {
     const env = { GIT_INDEX_FILE: join(dir, 'index') };
     const real = resolve(repo, git(repo, ['rev-parse', '--git-path', 'index']).toString().trim());
     if (existsSync(real)) copyFileSync(real, env.GIT_INDEX_FILE); // its stat cache spares hashing unchanged files
-    git(repo, ['add', '-A'], env);
+    git(repo, [...userExcludes(), 'add', '-A'], env);
     const tree = git(repo, ['write-tree'], env).toString().trim();
     const who = { GIT_AUTHOR_NAME: 'archintel', GIT_AUTHOR_EMAIL: 'archintel@localhost', GIT_COMMITTER_NAME: 'archintel', GIT_COMMITTER_EMAIL: 'archintel@localhost' };
     return git(repo, ['commit-tree', tree, '-p', 'HEAD', '-m', 'archintel: working tree'], who).toString().trim();
