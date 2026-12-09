@@ -11,6 +11,7 @@
       "evidence": [
         { "file": "tests/m1.test.ts", "name": "^determinism" },
         { "file": "tests/proofmesh-contract.test.ts" },
+        { "file": "tests/git-blobs.test.ts" },
         { "file": "tests/ledger.test.ts" },
         { "file": "tests/worker.crash.test.ts" },
         { "file": "tests/worker.changes.test.ts" },

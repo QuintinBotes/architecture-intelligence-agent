@@ -14,13 +14,14 @@ const SAFE_ENV = {
 };
 const MAX_BLOB = 1024 * 1024; // pilot cap: >1 MiB text is flagged, not truncated
 
-export function git(repo: string, args: string[], extraEnv: Record<string, string> = {}): Buffer {
+export function git(repo: string, args: string[], extraEnv: Record<string, string> = {}, input?: string): Buffer {
   commandLog.push(`git ${args.find((a, i) => !a.startsWith('-') && args[i - 1] !== '-c') ?? ''}`);
   return execFileSync('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', ...args], {
     cwd: repo,
     env: { ...SAFE_ENV, ...extraEnv },
     maxBuffer: 64 * 1024 * 1024,
-    stdio: ['ignore', 'pipe', 'pipe'],
+    stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
+    ...(input === undefined ? {} : { input }),
   });
 }
 
@@ -44,6 +45,33 @@ export function listTree(repo: string, commit: string): TreeEntry[] {
 export function readBlob(repo: string, blob: string, size: number): Buffer | null {
   if (size > MAX_BLOB) return null;
   return git(repo, ['cat-file', 'blob', blob]);
+}
+
+const BATCH_BYTES = 32 * 1024 * 1024; // under git()'s 64 MiB output buffer, with room for the headers
+
+/**
+ * Many blobs through `git cat-file --batch`, one process per ~32 MiB instead of one per file (#181). In the order
+ * given; null for a blob over the size cap, as readBlob. Throws if git reports a blob missing.
+ */
+export function readBlobs(repo: string, entries: { blob: string; size: number }[]): (Buffer | null)[] {
+  const out: (Buffer | null)[] = entries.map(() => null);
+  const wanted = entries.map((e, i) => [e, i] as const).filter(([e]) => e.size <= MAX_BLOB);
+  for (let start = 0; start < wanted.length;) {
+    let end = start, bytes = 0;
+    while (end < wanted.length && (end === start || bytes + wanted[end][0].size <= BATCH_BYTES)) bytes += wanted[end++][0].size;
+    const batch = wanted.slice(start, end);
+    const buf = git(repo, ['cat-file', '--batch'], {}, batch.map(([e]) => e.blob).join('\n') + '\n');
+    let at = 0;
+    for (const [e, i] of batch) {
+      const nl = buf.indexOf(10, at);
+      const [oid, type, size] = buf.subarray(at, nl).toString().split(' ');
+      if (oid !== e.blob || type !== 'blob') throw new Error(`git cat-file --batch: expected blob ${e.blob}, got ${buf.subarray(at, nl).toString()}`);
+      out[i] = buf.subarray(nl + 1, nl + 1 + Number(size));
+      at = nl + 1 + Number(size) + 1; // content, then a newline
+    }
+    start = end;
+  }
+  return out;
 }
 
 export interface CommitInfo { sha: string; authoredAt: string; parents: string[] }

@@ -7,7 +7,7 @@ import { extractCommit, proofmeshBuild, type PmEvidence, type PmSnapshot } from 
 import type { Claim, ClaimKind, Corpus, Entity, Ingest, IngestResult, Limitation, Revision, Scenario, Snapshot, SourceItem, Span } from './model.ts';
 // In model.ts so the ledger stores them without importing ingest (ADR-013 L-3).
 export type { Ingest, IngestResult, Limitation, Scenario } from './model.ts';
-import { commitInfo, listTree, readBlob, resolveCommit } from './sources/git.ts';
+import { commitInfo, listTree, readBlobs, resolveCommit } from './sources/git.ts';
 import { AUDIENCE_PARENT } from './authz.ts';
 import { readWikiExport, type WikiVersion } from './sources/wiki-export.ts';
 import { canonicalText, hid, sha256 } from './util.ts';
@@ -123,8 +123,9 @@ export function ingest(input: IngestInput): IngestResult {
       const info = commitInfo(src.path, commit);
       const revByPath = new Map<string, { rev: Revision; text: string; bytes: Buffer }>();
       snapId = hid('snap', src.instance, src.repo, native);
-      for (const entry of listTree(src.path, commit)) {
-        const bytes = readBlob(src.path, entry.blob, entry.size);
+      const tree = listTree(src.path, commit), blobs = readBlobs(src.path, tree);
+      for (const [n, entry] of tree.entries()) {
+        const bytes = blobs[n];
         const nativeId = `${src.repo}:${entry.path}`;
         const item = b.itemFor(src.instance, nativeId, () => fileItem(src.instance, src.repo, entry.path));
         if (!bytes) { limit(`${entry.path}@${native.slice(0, 12)} exceeds the size cap and was not read`, snapId); continue; }
