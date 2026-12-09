@@ -16,7 +16,7 @@ description: "Task list for 004-revocation-and-purge"
 ## Phase 2: Foundational
 
 - [x] T003 Implement `src/purge/lineage.ts`: from an item to every derived row (spans, claims and their edges, snapshots, derivations, entities, dead letters); export staging is swept in `purge.ts`
-- [x] T004 Implement `src/purge/tombstone.ts` with ledger row + append-only log file; test that it holds no private text (`tests/purge.delete.test.ts`)
+- [x] T004 Implement `src/purge/tombstone.ts` (since #164 `src/ledger/tombstone.ts`) with ledger row + append-only log file; test that it holds no private text (`tests/purge.delete.test.ts`)
 
 ## Phase 3: User Story 1 - Immediate denial on revoke (P1) 🎯 MVP
 

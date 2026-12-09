@@ -8,7 +8,7 @@ import pg from 'pg';
 import type { Ledger } from '../src/ledger/port.ts';
 import { migratePg, PgLedger } from '../src/ledger/pg.ts';
 import { LocalLedger } from '../src/ledger/sqlite.ts';
-import { tombstoneOf, appendTombstones } from '../src/purge/tombstone.ts';
+import { tombstoneOf, appendTombstones } from '../src/ledger/tombstone.ts';
 import { EMPTY } from '../src/purge/purge.ts';
 
 export const PG = process.env.ARCHINTEL_PG_URL;

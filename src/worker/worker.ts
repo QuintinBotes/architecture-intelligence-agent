@@ -7,7 +7,7 @@ import { extractMarkdown } from '../extract/adr.ts';
 import { addWikiVersion, builder, deriveTargetRules, fileItem, fileRevision, uniqueLimitations, type Limitation, type Mappings } from '../ingest.ts';
 import { runRecord, type Head, type Ledger, type PageCommit } from '../ledger/port.ts';
 import type { Corpus } from '../model.ts';
-import { appendTombstones, buried, tombstoneOf, type Tombstone } from '../purge/tombstone.ts';
+import { appendTombstones, buried, tombstoneOf, type Tombstone } from '../ledger/tombstone.ts';
 import { canonicalText, hid, PublicError, sha256 } from '../util.ts';
 import { systemClock, withRetry, type Clock } from './retry.ts';
 
