@@ -177,6 +177,19 @@ export function ingest(input: IngestInput): IngestResult {
     return span;
   }
 
+  /** The whole file as a span: what a configuration read cites when no fact came from the file (proofmesh#1068). */
+  function fileSpan(path: string, revByPath: Map<string, { rev: Revision; text: string; bytes: Buffer }>): Span | null {
+    const r = revByPath.get(path);
+    if (!r) return null;
+    const lines = Math.max(1, r.text.split('\n').length - (r.text.endsWith('\n') ? 1 : 0));
+    const span: Span = {
+      id: hid('span', r.rev.id, 1, lines, 0, r.bytes.length), revisionId: r.rev.id, selector: { lines: [1, lines], bytes: [0, r.bytes.length] },
+      quoteDigest: sha256(r.bytes), sourceLocator: `${r.rev.sourceLocator}#L1-L${lines}`,
+    };
+    b.addSpan(span);
+    return span;
+  }
+
   function importProofmesh(pm: PmSnapshot, revByPath: Map<string, { rev: Revision; text: string; bytes: Buffer }>) {
     const codeId = (s: { path: string; qualifiedName: string; kind: string }) =>
       s.kind === 'endpoint' ? ent(`endpoint:${s.qualifiedName}`, 'endpoint', s.qualifiedName) : ent(`code:${s.path}#${s.qualifiedName}`, s.kind, s.qualifiedName);
@@ -284,10 +297,13 @@ export function ingest(input: IngestInput): IngestResult {
       if (f.type === 'dispatches_to' && f.origin === 'contract_match' && f.target) matches.push({ cl, handlerPath: f.target.path, caller: f.source.path });
     }
 
-    // Configuration facts (#92, specs/018): per file, a `config-read` citing what was read, then a `declares-key`
-    // per package.json key and a `shares` per module-federation shared entry. A file read in part is unreadable.
+    // Configuration facts (#92, specs/018): per file a configuration reader considered, a `config-read` citing what
+    // was read (the whole file when nothing was), then a `declares-key` per package.json key and a `shares` per
+    // module-federation shared entry. A file read in part or not at all, by Proofmesh's own status, is unreadable.
     const PREDICATE: Record<string, string> = { 'package.json': 'declares-key', 'module-federation': 'shares' };
-    for (const [path, facts] of Map.groupBy(pm.config.filter((f) => PREDICATE[f.module]), (f) => f.path)) {
+    const configFacts = Map.groupBy(pm.config.filter((f) => PREDICATE[f.module]), (f) => f.path);
+    for (const status of pm.configReads) {
+      const path = status.path, facts = configFacts.get(path) ?? [];
       const subject = ent(`path:${path}`, 'path', path), kind = kindOf('configuration_adapter', path);
       const limitations = kind === 'observed' ? ['Static source evidence: production behavior unknown'] : [];
       const read: string[] = [];
@@ -304,12 +320,14 @@ export function ingest(input: IngestInput): IngestResult {
         });
       }
       // Evidence that did not match the pinned blob leaves the file unread here, never read in full.
-      const partial = facts[0].partial ?? (dropped ? 'its evidence did not match the pinned blob' : null);
-      if (read.length) addClaim({
-        kind, subject, predicate: 'config-read', object: partial ? 'unreadable' : 'read', state: 'current', env: 'source-only',
-        validFrom: null, validTo: null, evidence: [...new Set(read)].sort(), premises: [], limitations,
-        attrs: partial ? { outcome: 'unreadable', reason: `Proofmesh read it only in part (${partial})` } : { outcome: 'read' },
-        createdBy: tool(facts[0].adapter, facts[0].adapterVersion),
+      const reason = status.status === 'partial' ? `Proofmesh read it only in part (${status.reason})` : status.status === 'failed' ? `Proofmesh could not read it (${status.reason})`
+        : dropped ? 'Proofmesh read it only in part (its evidence did not match the pinned blob)' : null;
+      const cited = read.length ? [...new Set(read)].sort() : [fileSpan(path, revByPath)?.id ?? []].flat();
+      if (cited.length) addClaim({
+        kind, subject, predicate: 'config-read', object: reason ? 'unreadable' : 'read', state: 'current', env: 'source-only',
+        validFrom: null, validTo: null, evidence: cited, premises: [], limitations,
+        attrs: reason ? { outcome: 'unreadable', reason } : { outcome: 'read' },
+        createdBy: facts[0] ? tool(facts[0].adapter, facts[0].adapterVersion) : 'proofmesh',
       });
     }
 
