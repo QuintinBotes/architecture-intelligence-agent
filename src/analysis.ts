@@ -207,11 +207,12 @@ function importRows(view: Corpus, baseline: Snapshot, B: Claim[], tDecl: Claim[]
   const unknowns = ['Imports Proofmesh did not resolve, and code loaded without an import, are not checked'];
   const rows: GapRow[] = [];
   for (const rule of rules) {
-    const { what, held, inScope, breaks } = importRule(rule);
+    const { what, held, inScope, breaks, governed } = importRule(rule);
     const target = { text: `${what}, per ${targetText(rule)}.`, claimIds: [rule.id] };
     const row = (key: string, subject: string, classification: GapClass, baseline: GapRow['baseline'], verdict: string, nextAction: string): GapRow =>
       ({ id: hid('gap', rule.id, key), subject, classification, baseline, target, verdict, nextAction, unknowns });
-    const matched = files.filter(inScope).sort();
+    // An inbound allowlist governs every possible importer, so only files a language adapter read can break it.
+    const matched = files.filter((f) => inScope(f) && (rule.predicate !== 'allows-importers' || reads.has(f))).sort();
     // One retained row over the files read in full when nothing breaks the rule, one not-comparable row for the rest.
     const pushHeldAndOpen = (anyBroken: boolean) => {
       const full = matched.filter((f) => reads.get(f)?.attrs.outcome === 'read');
@@ -227,7 +228,7 @@ function importRows(view: Corpus, baseline: Snapshot, B: Claim[], tDecl: Claim[]
           'Unknown: the rule is neither confirmed nor refuted for these files.', 'Check these files by hand at the baseline commit.'));
       }
     };
-    if (!matched.length) {
+    if (!matched.length || (governed && !files.some(governed))) {
       rows.push(row('none', what, 'not-comparable', { text: 'No file in visible baseline evidence matches this path.', claimIds: [] },
         'Unknown: no visible file to compare; this does not show the files are absent.', 'Check the path in the rule against the baseline repository.'));
       continue;
@@ -260,7 +261,7 @@ function importRows(view: Corpus, baseline: Snapshot, B: Claim[], tDecl: Claim[]
   }
   return rows;
 }
-const IMPORT_RULES = new Set(['forbids-import', 'allows-imports', 'independent', 'layers', 'acyclic']);
+const IMPORT_RULES = new Set(['forbids-import', 'allows-imports', 'allows-importers', 'independent', 'layers', 'acyclic']);
 const MAX_CYCLES = 10;
 /** For `dir/*`: the child of dir a file is under (the module), or undefined. */
 const moduleIn = (glob: string) => {
@@ -286,8 +287,14 @@ const globs = (list: string) => list.split(', ').filter(Boolean);
  * breaks it, and how to say it holds. Forms follow import-linter and dependency-cruiser: forbidden, allowlist,
  * independence of siblings and layers.
  */
-function importRule(rule: Claim): { what: string; held: string; inScope: (f: string) => boolean; breaks: (from: string, to: string, kind?: string) => boolean } {
+function importRule(rule: Claim): { what: string; held: string; inScope: (f: string) => boolean; breaks: (from: string, to: string, kind?: string) => boolean; governed?: (f: string) => boolean } {
   const from = rule.subject.slice('path:'.length), fromRe = globRegExp(from);
+  if (rule.predicate === 'allows-importers') {
+    // Inbound (import-linter `protected`, ArchUnit `onlyBeAccessed`): only the listed paths, and the path itself, import it.
+    const ok = globs(rule.object).map(globRegExp), allowed = (f: string) => fromRe.test(f) || ok.some((re) => re.test(f));
+    return { what: `${from} is imported only by ${rule.object}`, held: `No file outside ${from} and ${rule.object} imports a file matching ${from}`, inScope: (f) => !allowed(f),
+      breaks: (a, b) => fromRe.test(b) && !allowed(a), governed: (f) => fromRe.test(f) };
+  }
   if (rule.predicate === 'allows-imports') {
     // Imports inside the governed path itself are always allowed.
     const ok = globs(rule.object).map(globRegExp);

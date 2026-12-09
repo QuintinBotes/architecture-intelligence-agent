@@ -1,6 +1,6 @@
 # Conformance tools compared
 
-Researched 2026-12-09. Question: what do established architecture conformance checkers offer that `archintel check` does not? Only public documentation was used. archintel's difference stays the same: its rules come from decision records, each with its evidence and grants. Inline configuration is not a source. The forms and workflows below are still what teams expect from a checker.
+Researched 2026-12-09; second pass the same day for inbound, entry-point and transitive rules. Question: what do established architecture conformance checkers offer that `archintel check` does not? Only public documentation was used. archintel's difference stays the same: its rules come from decision records, each with its evidence and grants. Inline configuration is not a source. The forms and workflows below are still what teams expect from a checker.
 
 | Capability | Who has it | archintel before | Issue |
 |---|---|---|---|
@@ -11,6 +11,9 @@ Researched 2026-12-09. Question: what do established architecture conformance ch
 | Rules by dependency kind | dependency-cruiser `dependencyTypes` (for example `type-only`) | Kind is recorded on each import claim, but no rule can use it | [#151](https://github.com/QuintinBotes/architecture-intelligence-agent/issues/151), built |
 | Rule status for agents before an edit | (archintel-specific: factory and coding agents) | Only rendered rules files or the CLI | [#152](https://github.com/QuintinBotes/architecture-intelligence-agent/issues/152), built |
 | Guidance with a broken rule | import-linter `broken_contract_guidance` | The SARIF rule has a short description only | [#153](https://github.com/QuintinBotes/architecture-intelligence-agent/issues/153), built |
+| Inbound allowlist: who may import a module | import-linter `protected`; ArchUnit `onlyBeAccessed().byAnyPackage(...)`, `mayOnlyBeAccessedByLayers` | Only outbound forms (#126, #148) | [#166](https://github.com/QuintinBotes/architecture-intelligence-agent/issues/166), built |
+| A module's public entry point | Tach `[[interfaces]]` `expose`; import-linter `private_modules`; Nx `enforce-module-boundaries` | Any file of a module may be imported | [#167](https://github.com/QuintinBotes/architecture-intelligence-agent/issues/167); member-level `expose` needs member import facts from Proofmesh |
+| Transitive reach | dependency-cruiser `reachable` | Direct imports only, so a ban can be routed through a third module | [#168](https://github.com/QuintinBotes/architecture-intelligence-agent/issues/168) |
 | Rules from a diagram | ArchUnit `adhereToPlantUmlDiagram` | Not planned: archintel reads decision records. Its derived views (ADR-008) go the other way, from evidence to diagram | — |
 
 Where archintel already goes further than these tools:
@@ -18,7 +21,7 @@ Where archintel already goes further than these tools:
 - Each result cites the decision record and the source line, within the requester's grants.
 - A rule has a target date and a severity, and waivers carry an owner and a review date.
 
-Sources: [ArchUnit user guide](https://www.archunit.org/userguide/html/000_Index.html); [import-linter contract types](https://import-linter.readthedocs.io/en/stable/contract_types/); [dependency-cruiser rules reference](https://github.com/sverweij/dependency-cruiser/blob/main/doc/rules-reference.md); [SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/os/sarif-v2.1.0-os.html).
+Sources: [ArchUnit user guide](https://www.archunit.org/userguide/html/000_Index.html); [import-linter contract types](https://import-linter.readthedocs.io/en/stable/contract_types/); [dependency-cruiser rules reference](https://github.com/sverweij/dependency-cruiser/blob/main/doc/rules-reference.md); [Tach interfaces](https://docs.gauge.sh/usage/interfaces); [Nx enforce module boundaries](https://nx.dev/docs/features/enforce-module-boundaries); [SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/os/sarif-v2.1.0-os.html).
 
 ## Trying it on this repository (2026-12-09)
 
@@ -30,3 +33,5 @@ Sources: [ArchUnit user guide](https://www.archunit.org/userguide/html/000_Index
   - `src/interfaces` never imports `src/ledger`, and `src/extract` never imports `src/workflows`, over the files read in full.
 
 The owner adopted these four rules as [ADR-013](adrs/013-own-layering.md) and [ADR-014](adrs/014-no-module-cycles.md) (#161). CI runs [`scripts/architecture-check.sh`](../scripts/architecture-check.sh) on every push. On a pull request it first checks the merge base, then fails only on a violation new since then. The base checkout links the same `node_modules`. Without that, `pg` would resolve on one side and not the other, and the two runs would disagree about which files were read in full.
+
+A trial of the inbound form (#166) on this repository: `src/ledger/**` is imported by `src/service.ts`, the composition roots `src/cli.ts` and `src/demo.ts`, `src/purge`, `src/worker`, `scripts` and `tests`. A rule naming exactly those would hold. It would also stop workflows, retrieval, extraction, synthesis and policy from opening the ledger, which L-1 does not cover. Adding it is a decision for the owner.

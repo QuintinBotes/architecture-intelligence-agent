@@ -107,3 +107,25 @@ test('check: the due MUST violation fails the run; partial files keep a rule unv
   assert.equal(r.rules.find((x) => x.paths[0] === 'apps/web/**')!.ruleId, 'IMP-1');
   assert.deepEqual(r.rules.find((x) => x.ruleId === 'IMP-1')!.locations, ['apps/web/src/main.ts#L1-L1', 'apps/web/src/main.ts#L1-L4'], 'the violating import, and the file read only in part');
 });
+
+test('inbound allowlist (import-linter `protected`, ArchUnit `onlyBeAccessed`): only the listed paths import the subject', () => {
+  const md = extractMarkdown(['## Decision', '', 'Rule IN-1 (MUST): `libs/db/**` is imported only by `libs/db-client/**` and `apps/admin/**`.'].join('\n'));
+  assert.deepEqual(md.statements.map((s) => [s.subject, s.predicate, s.object, s.ruleId]), [['libs/db/**', 'allows-importers', 'libs/db-client/**, apps/admin/**', 'IN-1']]);
+  // Two target claims beside ADR-93's own, on the same record revision.
+  const corpus = run.ingest.corpus, ids = scenarioSnapshots(run.ingest, corpus);
+  const base = corpus.claims.find((k) => k.predicate === 'forbids-import' && k.attrs.ruleId === 'IMP-1')!;
+  const rule = (id: string, subject: string, object: string) => ({ ...base, id, subject: `path:${subject}`, predicate: 'allows-importers', object, attrs: { ...base.attrs, ruleId: id } });
+  const added = [rule('in-1', 'libs/db/**', 'libs/db-client/**'), rule('in-2', 'libs/ui/**', 'apps/admin/**'), rule('in-3', 'services/**', 'apps/**')];
+  const rows = compare({ ...corpus, claims: [...corpus.claims, ...added] }, ids.baseline!, ids.target!, run.ingest.scenario.asOf)
+    .filter((r) => r.target.claimIds.some((id) => id.startsWith('in-')));
+  assert.deepEqual(rows.map((r) => [r.classification, r.subject, r.baseline.claimIds.length]), [
+    ['changed', 'apps/report/src/view.ts imports libs/db/types.ts', 1],
+    ['changed', 'apps/web/src/main.ts imports libs/db/index.ts', 1],
+    ['retained', 'libs/ui/** is imported only by apps/admin/**', 7], // every other file a language adapter read
+    ['not-comparable', 'libs/db/** is imported only by libs/db-client/**: files not read in full', 2],
+    ['not-comparable', 'libs/ui/** is imported only by apps/admin/**: files not read in full', 2],
+    ['not-comparable', 'services/** is imported only by apps/**', 0], // the protected path matches no file
+  ]);
+  assert.match(rows[2].baseline.text, /^No file outside libs\/ui\/\*\* and apps\/admin\/\*\* imports a file matching libs\/ui\/\*\*, among 7 read in full\.$/);
+  assert.match(rows[3].baseline.text, /apps\/api\/app\.py, apps\/web\/src\/main\.ts/, 'manifests are no importers; partly read code is');
+});
