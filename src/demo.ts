@@ -63,7 +63,8 @@ export interface LocalRun { ledger: string; authority: string; principal: string
  * directory, and write an authority with one principal, `local`, granted only that repository. The caller then
  * runs the ordinary authorized path against them; nothing is shared, served or sent anywhere.
  */
-export async function ingestLocal(repoDir: string, adrs: string, mappings: Mappings, now = new Date().toISOString()): Promise<LocalRun> {
+/** `requireRecords` false (#191, `suggest`): a checkout with no accepted decision record yet is still read. */
+export async function ingestLocal(repoDir: string, adrs: string, mappings: Mappings, now = new Date().toISOString(), requireRecords = true): Promise<LocalRun> {
   const path = resolve(repoDir), repo = basename(path), commit = resolveCommit(path, 'HEAD');
   const dirty = git(path, ['status', '--porcelain', '--untracked-files=no']).toString().trim() !== '';
   const work = mkdtempSync(join(tmpdir(), 'archintel-local-'));
@@ -76,7 +77,7 @@ export async function ingestLocal(repoDir: string, adrs: string, mappings: Mappi
       target: { label: `Accepted decision records in ${dir}`, instance: 'local', page: `${repo}:${dir}`, version: commit },
     };
     const result = ingest({ git: [{ instance: 'local', repo, path, commits: [commit], adrs: dir }], wikiExports: [], mappings, proofmeshDataDir: join(work, 'proofmesh'), capturedAt: now });
-    if (!result.corpus.snapshots.some((s) => s.state === 'target')) {
+    if (requireRecords && !result.corpus.snapshots.some((s) => s.state === 'target')) {
       throw new PublicError('NOT_FOUND', `No accepted decision record with a Decision section under ${dir}/ at ${commit.slice(0, 12)}.`);
     }
     const cfg: AuthorityConfig = {

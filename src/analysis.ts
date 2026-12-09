@@ -141,7 +141,7 @@ export const globRegExp = (g: string) =>
  * not comparable, never satisfied. Settings a `shares` rule names must all match.
  */
 /** Repository paths of the files in a snapshot the view can see. */
-function snapshotFiles(view: Corpus, baseline: Snapshot): string[] {
+export function snapshotFiles(view: Corpus, baseline: Snapshot): string[] {
   const inSnap = new Set(baseline.revisionIds);
   return view.revisions.filter((r) => inSnap.has(r.id)).flatMap((r) => {
     const id = findById(view.items, r.itemId)?.nativeId;
@@ -197,7 +197,7 @@ function configRows(view: Corpus, baseline: Snapshot, B: Claim[], tDecl: Claim[]
  * With none, one `retained` row citing the matching files whose imports were read in full, and one `not-comparable`
  * row for matching files read only in part or not at all. Rows stay bounded: never one per clean file.
  */
-function importRows(view: Corpus, baseline: Snapshot, B: Claim[], tDecl: Claim[], targetText: (k: Claim) => string, dueText: (k: Claim) => string): GapRow[] {
+export function importRows(view: Corpus, baseline: Snapshot, B: Claim[], tDecl: Claim[], targetText: (k: Claim) => string, dueText: (k: Claim) => string): GapRow[] {
   const rules = tDecl.filter((k) => IMPORT_RULES.has(k.predicate));
   if (!rules.length) return [];
   const files = snapshotFiles(view, baseline);
@@ -294,7 +294,7 @@ function importRows(view: Corpus, baseline: Snapshot, B: Claim[], tDecl: Claim[]
 const IMPORT_RULES = new Set(['forbids-import', 'forbids-reach', 'entry-point', 'allows-imports', 'allows-importers', 'independent', 'layers', 'acyclic']);
 const MAX_CYCLES = 10, MAX_PATHS = 10;
 /** For `dir/*`: the child of dir a file is under (the module), or undefined. */
-const moduleIn = (glob: string) => {
+export const moduleIn = (glob: string) => {
   const dirRe = globRegExp(glob.replace(/\/\*$/, ''));
   return (f: string) => { const parts = f.split('/'); for (let i = 1; i < parts.length; i++) if (dirRe.test(parts.slice(0, i).join('/'))) return i < parts.length - 1 ? parts.slice(0, i + 1).join('/') : undefined; return undefined; };
 };
