@@ -1,0 +1,32 @@
+{
+  "id": "dev-rule-config-near-miss",
+  "system": "config-rules",
+  "actor": "reviewer",
+  "workflow": "intent-diff",
+  "sources": [
+    "git",
+    "wiki"
+  ],
+  "concern": "Do the federated remotes follow the approved React sharing decision?",
+  "asOf": "2026-12-03T00:00:00Z",
+  "abstention": "forbidden",
+  "conflicting": false,
+  "allowed": [],
+  "forbidden": [],
+  "expected": [
+    {
+      "subject": "apps/host/module-federation.config.ts shares react-dom with eager: true, singleton: true",
+      "predicate": "gap",
+      "value": "changed",
+      "kind": "gap",
+      "scope": "both"
+    }
+  ],
+  "alternatives": [],
+  "rule": {
+    "form": "configuration",
+    "variant": "near-miss",
+    "subject": "apps/host/module-federation.config.ts shares react-dom with eager: true, singleton: true"
+  },
+  "notes": "singleton is set but eager is not: one missing setting is a change, not a pass."
+}

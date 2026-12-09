@@ -1,0 +1,32 @@
+{
+  "id": "dev-rule-config-clean",
+  "system": "config-rules",
+  "actor": "reviewer",
+  "workflow": "intent-diff",
+  "sources": [
+    "git",
+    "wiki"
+  ],
+  "concern": "Do the federated remotes follow the approved React sharing decision?",
+  "asOf": "2026-12-03T00:00:00Z",
+  "abstention": "forbidden",
+  "conflicting": false,
+  "allowed": [],
+  "forbidden": [],
+  "expected": [
+    {
+      "subject": "apps/host/module-federation.config.ts shares react with eager: true, singleton: true",
+      "predicate": "gap",
+      "value": "retained",
+      "kind": "gap",
+      "scope": "both"
+    }
+  ],
+  "alternatives": [],
+  "rule": {
+    "form": "configuration",
+    "variant": "clean",
+    "subject": "apps/host/module-federation.config.ts shares react with eager: true, singleton: true"
+  },
+  "notes": "Both settings present on the cited line."
+}

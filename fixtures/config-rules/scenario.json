@@ -1,0 +1,7 @@
+{
+  "asOf": "2026-12-03T00:00:00Z",
+  "concern": "Do the federated remotes follow the approved React sharing decision?",
+  "baseline": {"label": "Source baseline at commit B", "instance": "git-cfg", "repo": "mono", "ref": "B", "env": "source-only"},
+  "target": {"label": "Approved ADR-92 target", "instance": "wiki-cfg", "page": "92", "version": 1},
+  "impactSubject": "path:apps/host/module-federation.config.ts"
+}

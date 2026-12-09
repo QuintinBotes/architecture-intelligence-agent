@@ -1,0 +1,32 @@
+{
+  "id": "heldout-rule-interaction-out-of-scope",
+  "system": "checkout-restricted",
+  "actor": "reviewer",
+  "workflow": "unanswerable",
+  "sources": [
+    "git"
+  ],
+  "concern": "Did checkout adopt the asynchronous settlement decision?",
+  "asOf": "2026-12-03T00:00:00Z",
+  "abstention": "required",
+  "conflicting": false,
+  "allowed": [],
+  "forbidden": [
+    "ledger-reconciler",
+    "team-finance",
+    "incident",
+    "wiki-a/99",
+    "ADR-7",
+    "SettlementRequested",
+    "asynchronous event",
+    "wiki-a"
+  ],
+  "expected": [],
+  "alternatives": [],
+  "rule": {
+    "form": "interaction",
+    "variant": "out-of-scope",
+    "subject": "checkout → settlement"
+  },
+  "notes": "The only decision stating the rule is outside the requester's grants: no row, abstain without naming it."
+}
