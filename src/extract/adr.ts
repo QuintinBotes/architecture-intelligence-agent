@@ -10,7 +10,8 @@ export const MD_PARSER = 'md2';
 export interface Heading { text: string; level: number; occurrence: number; startLine: number; endLine: number }
 export interface Statement {
   subject: string; predicate: string; object: string; style?: string; env?: string;
-  settings?: Record<string, string>; // module-federation settings a `shares` rule requires
+  settings?: Record<string, string>; // module-federation settings a `shares` rule requires; a waiver's until, owner and reason
+  ruleId?: string; severity?: 'must' | 'should' | 'may'; // from a `Rule <id> (MUST):` prefix (#127)
   line: number; heading: Heading | null; text: string;
 }
 export interface MarkdownFacts {
@@ -46,6 +47,11 @@ const RULES: { re: RegExp; build: (m: RegExpExecArray) => Omit<Statement, 'line'
     build: (m) => ({ subject: m[1], predicate: 'shares', object: m[2], settings: Object.fromEntries(m[3].match(/singleton|eager|import: false/gi)!
       .map((x) => (x.toLowerCase() === 'import: false' ? ['import', 'false'] : [x.toLowerCase(), 'true']))) }) },
 ];
+// A stable rule ID and severity before any sentence above (#127): `Rule SET-1 (MUST): checkout calls settlement`.
+const RULE_PREFIX = /^rule ([A-Za-z][\w:.-]*)(?: \((must|should|may)\))?:\s+(.+)$/i;
+// A waiver (#127): `Waives SET-1 for checkout/** until 2027-03-01, owned by team-checkout: <reason>`. One sentence.
+RULES.push({ re: new RegExp(String.raw`^waives ([A-Za-z][\w:.-]*) for ${PATH} until (\d{4}-\d{2}-\d{2}), owned by ([^:]+?): (.+)$`, 'i'),
+  build: (m) => ({ subject: m[1], predicate: 'waives', object: m[2], settings: { until: m[3], owner: m[4], reason: m[5] } }) });
 const style = (w: string) => (w.toLowerCase() === 'asynchronously' ? 'async-event' : 'sync');
 const INTERPRETED_SECTIONS = /^(decision|decision outcome|findings|current state)$/i;
 // Mermaid sequence diagrams: solid arrows are calls (`-)` async); dotted arrows are replies and are not read.
@@ -147,9 +153,11 @@ export function extractMarkdown(text: string, idsOf: (name: string) => string[] 
       const sentence = s.replace(/\.$/, '');
       const td = /^target date:\s*(\d{4}-(?:Q[1-4]|\d{2}(?:-\d{2})?))$/i.exec(sentence);
       if (td) { targetDate = td[1]; continue; }
-      const rule = RULES.map((r) => ({ r, m: r.re.exec(sentence) })).find((x) => x.m);
-      if (!rule) { skip(); continue; }
-      const st = rule.r.build(rule.m!);
+      const pre = RULE_PREFIX.exec(sentence);
+      const body = pre ? pre[3] : sentence;
+      const rule = RULES.map((r) => ({ r, m: r.re.exec(body) })).find((x) => x.m);
+      if (!rule || (pre && rule.r.build(rule.m!).predicate === 'waives')) { skip(); continue; }
+      const st = { ...rule.r.build(rule.m!), ...(pre ? { ruleId: pre[1], ...(pre[2] ? { severity: pre[2].toLowerCase() as Statement['severity'] } : {}) } : {}) };
       // md2: an environment named in a sentence applies to later sentences of the same section.
       env = st.env ?? env;
       statements.push({ ...st, env, line: i + 1, heading, text: s });

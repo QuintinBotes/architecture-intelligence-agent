@@ -1,7 +1,7 @@
 // `archintel check` (#124): every rule in the target snapshot against the baseline, over the requester's
 // authorized view, as SARIF 2.1.0. A failing row whose target is due is an error and fails the run; a row
 // that cannot be decided is `review`, never a pass.
-import { compare, type GapClass, type GapRow } from '../analysis.ts';
+import { compare, globRegExp, type GapClass, type GapRow } from '../analysis.ts';
 import type { Claim, Corpus } from '../model.ts';
 import { scenarioSnapshots } from '../packet.ts';
 import { findById, PublicError } from '../util.ts';
@@ -16,18 +16,22 @@ const SCHEMA = 'https://json.schemastore.org/sarif-2.1.0.json';
  * (a target, not a fact), `unverifiable` when no row decides it. `due` is false only before its target date.
  */
 export interface RuleStatus {
-  ruleId: string; rule: string; status: 'holds' | 'aspirational' | 'unverifiable'; due: boolean; rows: number; evidence: string[];
+  /** The record's own ID from a `Rule <id> (MUST):` prefix (#127), else the target claim's ID. */
+  ruleId: string; rule: string; severity: 'must' | 'should' | 'may';
+  /** `waived` (#127): every failure is covered by an accepted waiver that has not passed its review date. */
+  status: 'holds' | 'aspirational' | 'unverifiable' | 'waived'; due: boolean; rows: number; evidence: string[];
   /** Repository globs the rule governs (#129): a configuration rule's own glob, else the directory of each code file its rows cite. */
   paths: string[];
   /** Cited source lines, `path#Lstart-Lend`. */
   locations: string[];
 }
-export interface CheckResult { sarif: Record<string, unknown>; rules: RuleStatus[]; baseline: string; asOf: string; errors: number; warnings: number; passed: number; review: number }
-/** A rule's status from the kinds of its rows: any failure is aspirational; holds needs a pass and nothing undecided. */
-export const statusOf = (kinds: Set<string>): RuleStatus['status'] => (kinds.has('fail') ? 'aspirational' : kinds.has('pass') && !kinds.has('review') ? 'holds' : 'unverifiable');
+export interface CheckResult { sarif: Record<string, unknown>; rules: RuleStatus[]; baseline: string; asOf: string; errors: number; warnings: number; passed: number; review: number; waived: number }
+/** A rule's status from the kinds of its rows: any unwaived failure is aspirational; holds needs a pass and nothing undecided. */
+export const statusOf = (kinds: Set<string>): RuleStatus['status'] =>
+  (kinds.has('fail') ? 'aspirational' : kinds.has('review') ? 'unverifiable' : kinds.has('waived') ? 'waived' : kinds.has('pass') ? 'holds' : 'unverifiable');
 /** A scorecard fact per rule (#130): `unknown` is never a pass. */
 export const facts = (r: CheckResult) => r.rules.map((x) => ({
-  ruleId: x.ruleId, rule: x.rule, status: x.status === 'holds' ? 'pass' : x.status === 'aspirational' ? 'fail' : 'unknown', due: x.due, evidence: x.evidence, baseline: r.baseline, asOf: r.asOf,
+  ruleId: x.ruleId, rule: x.rule, status: x.status === 'holds' ? 'pass' : x.status === 'aspirational' ? 'fail' : x.status === 'waived' ? 'waived' : 'unknown', severity: x.severity, due: x.due, evidence: x.evidence, baseline: r.baseline, asOf: r.asOf,
 }));
 
 export const check = (ctx: WorkflowContext): Promise<CheckResult> => authorized(ctx, READ, (view) => checkView(ctx, view));
@@ -63,21 +67,31 @@ function checkView(ctx: WorkflowContext, view: Corpus): CheckResult {
     return undefined;
   };
 
+  // Accepted waivers on the view (#127), by the rule ID they name.
+  const waivers = view.claims.filter((k) => k.predicate === 'waives' && (k.attrs.approval === 'accepted' || k.attrs.approval === 'approved'));
+  const today = asOf.slice(0, 10);
   const rows = compare(view, b, t, asOf);
-  const rules = new Map<string, { id: string; text: string; kinds: Set<string>; due: boolean; rows: number; evidence: Set<string>; paths: Set<string>; locations: Set<string> }>();
-  const counts = { errors: 0, warnings: 0, passed: 0, review: 0 };
+  const rules = new Map<string, { id: string; text: string; severity: RuleStatus['severity']; kinds: Set<string>; due: boolean; rows: number; evidence: Set<string>; paths: Set<string>; locations: Set<string> }>();
+  const counts = { errors: 0, warnings: 0, passed: 0, review: 0, waived: 0 };
   const results = rows.map((r) => {
-    const ruleId = r.target.claimIds[0]; // the target statement; a baseline-only row has none
-    const kind = PASS.includes(r.classification) ? 'pass' : FAIL.includes(r.classification) ? 'fail' : 'review';
-    const level = kind !== 'fail' ? 'none' : due(r) ? 'error' : 'warning';
-    if (level === 'error') counts.errors++; else if (level === 'warning') counts.warnings++; else if (kind === 'pass') counts.passed++; else counts.review++;
+    const claimId = r.target.claimIds[0]; // the target statement; a baseline-only row has none
+    const st = claimId ? stated(byId.get(claimId)!) : undefined;
+    const ruleId = st?.attrs.ruleId ?? claimId;
+    const severity = (st?.attrs.severity ?? 'must') as RuleStatus['severity'];
     const primary = location(r.baseline.claimIds) ?? location(r.target.claimIds);
     const rule = location(r.target.claimIds);
-    if (r.target.claimIds.length) {
-      const x = rules.get(ruleId) ?? { id: ruleId, text: r.target.text, kinds: new Set(), due: false, rows: 0, evidence: new Set(), paths: new Set(), locations: new Set() };
+    let kind = PASS.includes(r.classification) ? 'pass' : FAIL.includes(r.classification) ? 'fail' : 'review';
+    const uri = primary?.physicalLocation.artifactLocation.uri as string | undefined;
+    const waiver = kind === 'fail' && st?.attrs.ruleId && uri ? waivers.find((w) => w.subject === `rule:${st.attrs.ruleId}` && globRegExp(w.object).test(uri)) : undefined;
+    const active = waiver && today <= waiver.attrs.until;
+    const level = kind !== 'fail' ? 'none' : severity === 'may' ? 'note' : severity === 'should' || !due(r) ? 'warning' : 'error';
+    if (active) { counts.waived++; kind = 'waived'; }
+    else if (level === 'error') counts.errors++; else if (level === 'warning' || level === 'note') counts.warnings++; else if (kind === 'pass') counts.passed++; else counts.review++;
+    if (claimId) {
+      const x = rules.get(ruleId) ?? { id: ruleId, text: r.target.text, severity, kinds: new Set(), due: false, rows: 0, evidence: new Set(), paths: new Set(), locations: new Set() };
       x.kinds.add(kind); x.rows++; x.due ||= due(r);
       for (const l of [primary, rule]) if (l) x.evidence.add(l.properties.spanHandle);
-      const subject = byId.get(ruleId)?.subject ?? '';
+      const subject = byId.get(claimId)?.subject ?? '';
       // shortcut: a component rule is scoped to the directories of the files cited, not the component's mapped paths; widen when entities carry paths.
       const file = primary && primary !== rule && !primary.physicalLocation.artifactLocation.uri.includes(':') ? primary.physicalLocation : undefined;
       // A glob with no slash is root-only in md2 but would match anywhere in Claude Code, so it gets a leading '/'.
@@ -86,8 +100,10 @@ function checkView(ctx: WorkflowContext, view: Corpus): CheckResult {
       if (file) x.locations.add(`${file.artifactLocation.uri}${file.region ? `#L${file.region.startLine}-L${file.region.endLine}` : ''}`);
       rules.set(ruleId, x);
     }
+    const expired = waiver && !active ? `Waiver expired on ${waiver.attrs.until}. ` : '';
     return {
-      ...(ruleId ? { ruleId } : {}), kind, level, message: { text: `${r.subject}: ${r.verdict}` },
+      ...(ruleId ? { ruleId } : {}), kind: kind === 'waived' ? 'fail' : kind, level, message: { text: `${expired}${r.subject}: ${r.verdict}` },
+      ...(active ? { suppressions: [{ kind: 'external', status: 'accepted', justification: `${waiver.attrs.reason} (owner ${waiver.attrs.owner}, review by ${waiver.attrs.until})` }] } : {}),
       ...(primary ? { locations: [primary] } : {}),
       ...(rule && rule.properties.spanHandle !== primary?.properties.spanHandle ? { relatedLocations: [{ id: 0, ...rule, message: { text: r.target.text } }] } : {}),
       partialFingerprints: { gapRow: r.id },
@@ -95,7 +111,7 @@ function checkView(ctx: WorkflowContext, view: Corpus): CheckResult {
     };
   });
   const statuses: RuleStatus[] = [...rules.values()].map((x) => ({
-    ruleId: x.id, rule: x.text, status: statusOf(x.kinds),
+    ruleId: x.id, rule: x.text, severity: x.severity, status: statusOf(x.kinds),
     due: x.due, rows: x.rows, evidence: [...x.evidence].sort(), paths: [...x.paths].sort(), locations: [...x.locations].sort(),
   }));
   return {
@@ -103,7 +119,10 @@ function checkView(ctx: WorkflowContext, view: Corpus): CheckResult {
     sarif: {
       $schema: SCHEMA, version: '2.1.0',
       runs: [{
-        tool: { driver: { name: 'archintel', informationUri: 'https://github.com/QuintinBotes/architecture-intelligence-agent', rules: statuses.map((x) => ({ id: x.ruleId, shortDescription: { text: x.rule }, properties: { baselineStatus: x.status, due: x.due } })) } },
+        tool: { driver: { name: 'archintel', informationUri: 'https://github.com/QuintinBotes/architecture-intelligence-agent', rules: statuses.map((x) => ({
+          id: x.ruleId, shortDescription: { text: x.rule }, defaultConfiguration: { level: x.severity === 'must' ? 'error' : x.severity === 'should' ? 'warning' : 'note' },
+          properties: { baselineStatus: x.status, severity: x.severity, due: x.due },
+        })) } },
         properties: { baseline: b.id, target: t.id, asOf, versions: ctx.ingest.versions },
         results,
       }],
@@ -115,6 +134,7 @@ const MEANING: Record<RuleStatus['status'], string> = {
   holds: 'Holds on the baseline: the source keeps this rule. Keep it that way.',
   aspirational: 'Aspirational: the baseline source breaks this rule, so it describes a target, not the code as it is. Do not assume the code follows it.',
   unverifiable: 'Unverifiable on the baseline: not every file it covers could be checked. Do not assume the code follows it.',
+  waived: 'Waived on the baseline: the source breaks this rule only where an accepted waiver allows it, until the waiver\'s review date. Do not extend the exception.',
 };
 
 /**
@@ -126,7 +146,7 @@ export function renderRules(r: CheckResult): Record<string, string> {
   return Object.fromEntries(r.rules.filter((x) => x.paths.length).map((x) => [
     `archintel-${x.ruleId.replace(/[^A-Za-z0-9]+/g, '-').slice(-16).replace(/^-/, '')}.md`,
     ['---', 'paths:', ...x.paths.map((p) => `  - ${JSON.stringify(p)}`), '---', '',
-      '# Architecture rule (archintel)', '', `> ${x.rule.replace(/\s+/g, ' ')}`, '',
+      `# Architecture rule ${x.ruleId.length <= 24 ? `${x.ruleId} ` : ''}(${x.severity.toUpperCase()}, archintel)`, '', `> ${x.rule.replace(/\s+/g, ' ')}`, '',
       MEANING[x.status] + (x.status === 'aspirational' ? (x.due ? ' Its target date has passed.' : ' Its target date is not yet due.') : ''), '',
       ...(x.locations.length ? ['Cited source:', '', ...x.locations.map((l) => `- \`${l}\``), ''] : []),
       `Checked against baseline \`${r.baseline}\` as of ${r.asOf} by \`archintel check\`. Regenerate with \`archintel check --format rules --out .claude/rules/archintel\`; do not edit by hand.`, ''].join('\n'),

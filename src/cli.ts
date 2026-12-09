@@ -249,7 +249,7 @@ async function main(argv: string[]): Promise<number> {
         const body = stableStringify(v.format === 'facts' ? facts(res) : res.sarif);
         if (v.out) writeFileSync(v.out, body); else process.stdout.write(body);
       }
-      process.stderr.write(`check: ${res.errors} failing, ${res.warnings} not yet due, ${res.review} to review, ${res.passed} passing\n`);
+      process.stderr.write(`check: ${res.errors} failing, ${res.warnings} not yet due or not MUST, ${res.review} to review, ${res.passed} passing, ${res.waived} waived\n`);
     });
     return errors ? 1 : 0;
   }

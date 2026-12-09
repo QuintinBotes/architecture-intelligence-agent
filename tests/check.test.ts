@@ -2,11 +2,12 @@
 // and fails only on a due rule the source breaks; a row that cannot be decided is review, never pass.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { ingestFixture, type FixtureRun } from '../src/demo.ts';
+import { extractMarkdown } from '../src/extract/adr.ts';
 import { fixturePath } from '../src/ingest.ts';
 import { check, facts, renderRules, statusOf } from '../src/workflows/check.ts';
 
@@ -49,7 +50,7 @@ test('CLI: SARIF on stdout, exit 0 without due failures; a missing option is a u
     const ok = cli('check', '--ledger', join(dir, 'ledger'), '--authority', fixturePath('checkout', 'authority.json'), '--principal', 'reviewer');
     assert.equal(ok.status, 0, ok.stderr);
     assert.equal(results(JSON.parse(ok.stdout)).length, 3);
-    assert.match(ok.stderr, /0 failing, 1 not yet due, 2 to review, 0 passing/);
+    assert.match(ok.stderr, /0 failing, 1 not yet due or not MUST, 2 to review, 0 passing, 0 waived/);
     const f = cli('check', '--ledger', join(dir, 'ledger'), '--authority', fixturePath('checkout', 'authority.json'), '--principal', 'reviewer', '--format', 'facts');
     assert.deepEqual(JSON.parse(f.stdout).map((x: { status: string }) => x.status), ['fail']);
     assert.match(cli('check', '--ledger', 'L', '--authority', 'A', '--principal', 'reviewer', '--format', 'csv').stderr, /--format must be sarif, facts or rules/);
@@ -92,4 +93,46 @@ test('#129: a path-scoped Claude Code rules file per rule; a rule with no path i
   assert.match(text, /Aspirational: the baseline source breaks this rule.*not yet due/);
   assert.match(text, /- `checkout\/pay\.py#L10-L14`/);
   assert.deepEqual(renderRules({ ...r, rules: [{ ...r.rules[0], paths: [] }] }), {});
+});
+
+test('#127 md2: a rule ID and severity prefix any sentence form; a waiver is one sentence; anything else is counted', () => {
+  const md = extractMarkdown(['## Decision', '',
+    'Rule SET-1 (MUST): checkout publishes SettlementRequested.',
+    'Rule SET-2: settlement consumes SettlementRequested.',
+    'Rule SET-3 (SHOULD): checkout is owned by team-checkout.',
+    'Waives SET-1 for checkout/** until 2027-06-30, owned by team-checkout: the queue client ships in Q2.',
+    'Rule SET-4 (MUST): checkout is fast.', // a body no form reads
+    'Rule SET-5 (MUST): Waives SET-1 for x until 2027-01-01, owned by a: b.', // a waiver is not a rule
+  ].join('\n'));
+  assert.deepEqual(md.statements.map((x) => [x.predicate, x.ruleId, x.severity, x.settings]), [
+    ['publishes', 'SET-1', 'must', undefined], ['consumes', 'SET-2', undefined, undefined], ['owned_by', 'SET-3', 'should', undefined],
+    ['waives', undefined, undefined, { until: '2027-06-30', owner: 'team-checkout', reason: 'the queue client ships in Q2' }],
+  ]);
+  assert.deepEqual(md.uninterpreted, { Decision: 2 });
+});
+
+test('#127 check: the record\'s rule ID; an accepted waiver suppresses a due failure until its review date, then it fails again', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'archintel-waiver-'));
+  const fx = join(dir, 'checkout');
+  cpSync(fixturePath('checkout'), fx, { recursive: true });
+  const adr = join(fx, 'wiki', 'pages', '81', '7.md');
+  writeFileSync(adr, readFileSync(adr, 'utf8')
+    .replace('In production, checkout publishes', 'Rule SET-1 (MUST): In production, checkout publishes')
+    .replace('Target date: 2027-Q1.', 'Target date: 2027-Q1.\nWaives SET-1 for checkout/** until 2027-06-30, owned by team-checkout: the queue client ships in Q2.'));
+  const w = await ingestFixture(fx);
+  try {
+    const at = (asOf: string) => check({ ingest: { ...w.ingest, scenario: { ...w.ingest.scenario, asOf } }, authority: w.authority, principal: w.authority.principal('reviewer') });
+    const during = await at('2027-05-01T00:00:00Z');
+    const change = results(during.sarif)[0];
+    assert.equal(change.ruleId, 'SET-1');
+    assert.deepEqual([change.level, change.suppressions?.[0]?.status, during.errors, during.waived], ['error', 'accepted', 0, 1]);
+    assert.match(change.suppressions[0].justification, /queue client ships in Q2 \(owner team-checkout, review by 2027-06-30\)/);
+    assert.deepEqual(during.rules.map((x) => [x.ruleId, x.severity, x.status]), [['SET-1', 'must', 'waived']]);
+    assert.equal(facts(during)[0].status, 'waived');
+    const expired = await at('2027-08-01T00:00:00Z');
+    assert.deepEqual([results(expired.sarif)[0].suppressions, expired.errors, expired.rules[0].status], [undefined, 1, 'aspirational']);
+    assert.match(results(expired.sarif)[0].message.text, /^Waiver expired on 2027-06-30\. /);
+    const before = await at('2026-12-01T00:00:00Z');
+    assert.deepEqual([results(before.sarif)[0].level, before.errors], ['warning', 0], 'not yet due');
+  } finally { await w.cleanup(); rmSync(dir, { recursive: true, force: true }); }
 });
