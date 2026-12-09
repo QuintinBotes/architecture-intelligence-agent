@@ -109,12 +109,13 @@ async function requests(c: Client): Promise<Record<string, unknown>> {
     compareSnapshots: { baselineId: draft.body.baseline.id, targetId: draft.body.target.id, scope: 'component:checkout' },
     draftPacket: {},
     resolveCitation: { opaqueHandle: hit.spanHandle, purpose: 'cite' },
+    checkRules: { path: 'checkout/pay.py' },
   };
 }
 
 describe('FR-001 / FR-003 the typed service', () => {
-  test('exposes exactly the five gated operations; every answer carries the envelope', async () => {
-    assert.deepEqual(OPS, ['compareSnapshots', 'draftPacket', 'impactPaths', 'queryEvidence', 'resolveCitation']);
+  test('exposes exactly the six gated operations; every answer carries the envelope', async () => {
+    assert.deepEqual(OPS, ['checkRules', 'compareSnapshots', 'draftPacket', 'impactPaths', 'queryEvidence', 'resolveCitation']);
     const c = viaService(svcOf(run), REVIEWER);
     const reqs = await requests(c);
     for (const op of OPS) {
@@ -129,6 +130,17 @@ describe('FR-001 / FR-003 the typed service', () => {
     assert.equal(reqs.draftPacket && (await c.call('draftPacket', {})).body.reviewRequired, true);
   });
 
+  test('#152 checkRules: rule statuses for a path, through the caller\'s authorized view', async () => {
+    const c = viaService(svcOf(run), REVIEWER);
+    const pay = await c.call('checkRules', { path: 'checkout/pay.py' });
+    assert.ok(pay.ok, JSON.stringify(pay.body));
+    assert.deepEqual(pay.body.rules.map((x: { status: string; due: boolean; paths: string[] }) => [x.status, x.due, x.paths]), [['aspirational', false, ['checkout/**/*']]]);
+    assert.ok(pay.body.rules[0].evidence.length >= 2 && pay.body.rules[0].why?.text, 'evidence handles and the reason');
+    assert.deepEqual((await c.call('checkRules', { path: 'settlement/app.py' })).body.rules, [], 'a path no rule governs');
+    assert.equal((await c.call('checkRules', {})).body.rules.length, 1, 'without a path, every visible rule');
+    assert.equal((await c.call('checkRules', { principal: 'sre' })).ok, false, 'no caller-supplied identity');
+  });
+
   test('every request appends a private-text-free audit trail', async () => {
     const before = (await run.ledger.audit('t1')).length;
     await viaService(svcOf(run), REVIEWER).call('queryEvidence', { concern: 'ledger-reconciler settlement' });
@@ -141,7 +153,7 @@ describe('FR-001 / FR-003 the typed service', () => {
 });
 
 describe('T14 parity: CLI, HTTP and MCP give the same answer', () => {
-  test('in process: all five operations answer identically through service, HTTP and MCP', async () => {
+  test('in process: all six operations answer identically through service, HTTP and MCP', async () => {
     const clients = await allClients(svcOf(run), REVIEWER);
     try {
       const reqs = await requests(clients[0]);

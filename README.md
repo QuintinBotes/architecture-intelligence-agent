@@ -38,7 +38,7 @@ The query step also accepts a signed token instead of a fixture principal name: 
 
 ## Interfaces
 
-The CLI, a local HTTP API and a read-only MCP server all call one typed service (`src/service.ts`) with five gated operations: `queryEvidence`, `impactPaths`, `compareSnapshots`, `draftPacket` and `resolveCitation`. Each takes a bearer token, which the service verifies before it reads input or opens the ledger; the principal and tenant come from that token, and a request naming a `principal` or `tenant` is refused. Every answer carries `schemaVersion`, `requestId`, `asOf`, `coverage` and `partial`.
+The CLI, a local HTTP API and a read-only MCP server all call one typed service (`src/service.ts`) with six gated operations: `queryEvidence`, `impactPaths`, `compareSnapshots`, `draftPacket`, `resolveCitation` and `checkRules` (each rule's baseline status, optionally only those governing one path, #152). Each takes a bearer token, which the service verifies before it reads input or opens the ledger; the principal and tenant come from that token, and a request naming a `principal` or `tenant` is refused. Every answer carries `schemaVersion`, `requestId`, `asOf`, `coverage` and `partial`.
 
 ```sh
 TOKEN=$(node fixtures/checkout/idp/idp.ts sub-0001)        # TEST-ONLY synthetic IdP

@@ -19,7 +19,7 @@ archintel checks the rules that decision records (ADRs) declare against the code
 
 ## Before you finish a change under a governed path
 
-1. If the `archintel` MCP server is connected, call `compareSnapshots` for the component you changed, or `queryEvidence` for the concern, and read the cited spans.
+1. If the `archintel` MCP server is connected, call `checkRules` with each path you changed for the rules that govern it and their status. Then call `compareSnapshots` for the component, or `queryEvidence` for the concern, and read the cited spans.
 2. Or run `archintel check` (SARIF) and read the results for the files you touched. Exit 1 means a rule whose target date has passed is broken.
 3. In your summary, name each rule you relied on by its decision record and line. A row that is `review` or `not-comparable` is unknown, never a pass: say it is unchecked.
 
