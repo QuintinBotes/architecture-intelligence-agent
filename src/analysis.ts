@@ -211,8 +211,9 @@ function importRows(view: Corpus, baseline: Snapshot, B: Claim[], tDecl: Claim[]
     const target = { text: `${what}, per ${targetText(rule)}.`, claimIds: [rule.id] };
     const row = (key: string, subject: string, classification: GapClass, baseline: GapRow['baseline'], verdict: string, nextAction: string): GapRow =>
       ({ id: hid('gap', rule.id, key), subject, classification, baseline, target, verdict, nextAction, unknowns });
-    // An inbound allowlist governs every possible importer, so only files a language adapter read can break it.
-    const matched = files.filter((f) => inScope(f) && ((rule.predicate !== 'allows-importers' && rule.predicate !== 'entry-point') || reads.has(f))).sort();
+    // A file whose language has no imports takes no part (#176); one no adapter read stays unknown, except as a
+    // possible importer for an inbound allowlist or an entry point, where only files an adapter read count.
+    const matched = files.filter((f) => inScope(f) && reads.get(f)?.attrs.outcome !== 'none' && ((rule.predicate !== 'allows-importers' && rule.predicate !== 'entry-point') || reads.has(f))).sort();
     // One retained row over the files read in full when nothing breaks the rule, one not-comparable row for the rest.
     const pushHeldAndOpen = (anyBroken: boolean, over = matched) => {
       const full = over.filter((f) => reads.get(f)?.attrs.outcome === 'read');
@@ -256,7 +257,7 @@ function importRows(view: Corpus, baseline: Snapshot, B: Claim[], tDecl: Claim[]
       }
       if (found.length > MAX_PATHS) rows.push(row('more', `${what}: more paths`, 'not-comparable', { text: `${found.length - MAX_PATHS} more files reach it; they are not listed.`, claimIds: [] }, 'Unknown beyond the listed paths.', 'Remove the listed paths and check again.'));
       const inSnap = new Set(files);
-      pushHeldAndOpen(found.length > 0, [...reached].filter((f) => inSnap.has(f)).sort());
+      pushHeldAndOpen(found.length > 0, [...reached].filter((f) => inSnap.has(f) && reads.get(f)?.attrs.outcome !== 'none').sort());
       continue;
     }
     if (rule.predicate === 'acyclic') {

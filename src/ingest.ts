@@ -356,8 +356,8 @@ export function ingest(input: IngestInput): IngestResult {
       });
     }
 
-    // Import facts (#126): an `imports` claim per import of a repository file, citing the import, and per file a
-    // language adapter read an `imports-read` saying whether it read every import (`read`) or only some (`partial`).
+    // Import facts (#126): an `imports` claim per import of a repository file, citing the import, and per file an
+    // adapter read an `imports-read`: every import (`read`), only some (`partial`) or a file with none (`none`, #176).
     for (const f of pm.imports) {
       const spans = f.evidence.map((e) => spanFor(e, revByPath)).filter((x): x is Span => !!x);
       if (spans.length < f.evidence.length || !spans.length) continue; // unpinned evidence is no fact; the file's read below turns partial
@@ -371,11 +371,12 @@ export function ingest(input: IngestInput): IngestResult {
     for (const r of pm.importReads) {
       const span = fileSpan(r.path, revByPath);
       if (!span) continue;
-      const partial = r.status !== 'complete' || unpinned.has(r.path);
+      // #176: `none` is a file whose adapter finds no imports in its language; it neither holds nor breaks a rule.
+      const outcome = r.status === 'unsupported' ? 'none' : r.status !== 'complete' || unpinned.has(r.path) ? 'partial' : 'read';
       addClaim({
-        kind: 'observed', subject: ent(`path:${r.path}`, 'path', r.path), predicate: 'imports-read', object: partial ? 'partial' : 'read',
+        kind: kindOf('import_adapter', r.path), subject: ent(`path:${r.path}`, 'path', r.path), predicate: 'imports-read', object: outcome,
         state: 'current', env: 'source-only', validFrom: null, validTo: null, evidence: [span.id], premises: [], limitations: [],
-        attrs: { outcome: partial ? 'partial' : 'read', ...(partial ? { reason: unpinned.has(r.path) ? 'an import\'s evidence did not match the pinned blob' : 'Proofmesh resolved only some of its imports' } : {}) },
+        attrs: { outcome, ...(outcome === 'partial' ? { reason: unpinned.has(r.path) ? 'an import\'s evidence did not match the pinned blob' : 'Proofmesh resolved only some of its imports' } : {}) },
         createdBy: 'proofmesh',
       });
     }

@@ -201,10 +201,12 @@ export function readSnapshotExport(src: Buffer | string): PmSnapshot {
       const status = (JSON.parse(f.capabilities ?? '{}') as Record<string, string>).configuration as PmConfigRead['status'] | undefined;
       return status ? [{ path: f.path!, status, reason: status === 'complete' ? null : f.disposition_detail?.replace(/^configuration_partial:/, '') ?? status }] : [];
     });
-    // Files whose imports a language adapter read; `unsupported` (a manifest, a document) is not a read.
+    // Files an adapter read: `complete` or `partial` for code, `unsupported` for a file with no imports (a manifest,
+    // a workflow, SQL; #176), unless Proofmesh notes a caveat such as a template (T010). A file no adapter read
+    // (`not_run`) gets nothing, so it stays unknown.
     const importReads: PmImportRead[] = fileRows.flatMap((f) => {
       const status = (JSON.parse(f.capabilities ?? '{}') as Record<string, string>).imports;
-      return status === 'complete' || status === 'partial' ? [{ path: f.path!, status }] : [];
+      return status === 'complete' || status === 'partial' || (status === 'unsupported' && !f.disposition_detail) ? [{ path: f.path!, status }] : [];
     });
     const imports: PmImport[] = (db.prepare(`SELECT a.id, f.path, t.path AS target, a.detail, a.adapter, a.adapter_version
         FROM assertion a JOIN file f ON f.id = a.source_id JOIN file t ON t.id = a.target_id

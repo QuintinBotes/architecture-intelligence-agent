@@ -60,10 +60,11 @@ test('ingest: an imports claim per resolved repository import, citing it; an imp
   ]);
   const span = run.ingest.corpus.spans.find((s) => s.id === claims('imports').find((k) => k.object === 'path:libs/db/index.ts')!.evidence[0])!;
   assert.deepEqual(span.selector.lines, [1, 1], 'the import line');
-  // A declared package (react) is read since proofmesh#1285; one the manifest does not declare (left-pad) and Python imports leave the file partial; a manifest is no read.
+  // A declared package (react) is read since proofmesh#1285; one the manifest does not declare (left-pad) and Python imports leave the file partial;
+  // a manifest is read and has no imports (`none`, #176), so it takes no part in any rule.
   assert.deepEqual(Object.fromEntries(claims('imports-read').map((k) => [k.subject, k.object])), {
     'path:apps/admin/src/page.ts': 'read', 'path:apps/api/app.py': 'partial', 'path:apps/report/src/view.ts': 'read', 'path:apps/web/src/main.ts': 'partial',
-    'path:libs/db-client/index.ts': 'read', 'path:libs/db/index.ts': 'read', 'path:libs/db/types.ts': 'read', 'path:libs/ui/button.ts': 'read',
+    'path:libs/db-client/index.ts': 'read', 'path:package.json': 'none', 'path:libs/db/index.ts': 'read', 'path:libs/db/types.ts': 'read', 'path:libs/ui/button.ts': 'read',
     'path:pkgs/a/index.ts': 'read', 'path:pkgs/b/index.ts': 'read', 'path:pkgs/c/index.ts': 'read',
   });
 });
